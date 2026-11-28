@@ -61,6 +61,26 @@ export interface ProviderStatus {
   version?: string
   path?: string
   error?: string
+  /** Epoch ms until which Worky avoids this agent because it hit a usage limit. */
+  limitedUntil?: number
+  limitReason?: string
+}
+
+export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip'
+
+export interface DoctorCheck {
+  id: 'installed' | 'version' | 'headless' | 'effort' | 'signin'
+  label: string
+  status: CheckStatus
+  detail?: string
+  /** One-line, actionable fix shown under a failing or warning check. */
+  fix?: string
+}
+
+export interface DoctorReport {
+  id: ProviderId
+  checks: DoctorCheck[]
+  checkedAt: number
 }
 
 /** What the super-agent decided for a run, shown to the user. */

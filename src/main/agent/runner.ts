@@ -9,6 +9,7 @@ import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
 import { planRun } from './router'
+import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
 import { withContext, workyInstructions } from './prompts'
 import type { ToolBridge } from '../bridge/server'
 
@@ -64,7 +65,14 @@ export function cwdForRun(runId: string): string {
 export async function availableProviders(): Promise<ProviderId[]> {
   const settings = getSettings()
   const statuses = await Promise.all(PROVIDER_IDS.filter((id) => settings.providers[id].enabled).map((id) => ensureStatus(id)))
-  return statuses.filter((s) => s.installed).map((s) => s.id)
+  return statuses.filter((s) => s.installed && !limitFor(s.id)).map((s) => s.id)
+}
+
+/** Agents that are installed and enabled but paused after hitting a usage limit. */
+async function limitedProviders(): Promise<ProviderId[]> {
+  const settings = getSettings()
+  const statuses = await Promise.all(PROVIDER_IDS.filter((id) => settings.providers[id].enabled).map((id) => ensureStatus(id)))
+  return statuses.filter((s) => s.installed && limitFor(s.id)).map((s) => s.id)
 }
 
 export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge): Promise<void> {
@@ -79,16 +87,25 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       available = await availableProviders()
     }
     const settings = getSettings()
+    // Tell the user up front when the agent they picked (or this chat's agent) is paused.
+    const wanted = req.provider && req.provider !== 'auto' ? req.provider : req.lastProvider
+    const paused = wanted ? limitFor(wanted) : undefined
+    if (wanted && paused) {
+      send({ type: 'notice', runId: req.runId, level: 'info', message: `${PROVIDERS[wanted].name} is at its usage limit until about ${formatReset(paused.until)}, so another agent will take this one.` })
+    }
     for (;;) {
       const plan = planRun(req, settings, available, tried)
       if (!plan) {
+        const limited = await limitedProviders()
         send({
           type: 'error',
           runId: req.runId,
           message:
             tried.length > 0
-              ? `None of your agents could complete this run (${tried.map((p) => PROVIDERS[p].name).join(', ')}). Check that each CLI is signed in.`
-              : 'No agent CLI is installed or enabled. Open Settings → Agents to install and sign in to Claude Code, Codex, Antigravity or OpenCode.'
+              ? `None of your agents could complete this run (${tried.map((p) => PROVIDERS[p].name).join(', ')}). Open Settings → Agents and run the checks.`
+              : limited.length > 0
+                ? `Every available agent is at its usage limit (${limited.map((p) => `${PROVIDERS[p].name} until ${formatReset(limitFor(p)!.until)}`).join(', ')}).`
+                : 'No agent CLI is installed or enabled. Open Settings → Agents to install and sign in to Claude Code, Codex, Antigravity or OpenCode.'
         })
         send({ type: 'done', runId: req.runId, status: 'error', durationMs: Date.now() - run.started })
         return
@@ -97,6 +114,21 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       run.plan = plan
       send({ type: 'plan', runId: req.runId, plan })
       const { outcome, errors } = await execute(req, plan, run, send, bridge)
+      if (outcome === 'limit' && !run.canceled) {
+        const until = limitFor(plan.provider)?.until
+        const next = settings.autoFallback ? planRun(req, settings, available, tried) : null
+        const when = until ? ` until about ${formatReset(until)}` : ''
+        if (next) {
+          send({
+            type: 'notice',
+            runId: req.runId,
+            level: 'warn',
+            message: `${PROVIDERS[plan.provider].name} hit its usage limit — paused${when}. Continuing with ${PROVIDERS[next.provider].name}.`
+          })
+          continue
+        }
+        errors.push(`${PROVIDERS[plan.provider].name} hit its usage limit${when ? ` and is paused${when}` : ''}. No other agent is available to take over.`)
+      }
       if (outcome === 'retry' && settings.autoFallback && !run.canceled) {
         const next = planRun(req, settings, available, tried)
         if (next) {
@@ -126,7 +158,15 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   }
 }
 
-type Outcome = { outcome: 'ok' | 'error' | 'retry'; errors: string[] }
+type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit'; errors: string[] }
+
+const FIX: Record<FailureKind, (p: ProviderId) => string> = {
+  auth: (p) => `Sign in once from a terminal: ${PROVIDERS[p].loginHint}`,
+  network: () => 'Check your internet connection, then try again.',
+  missing: (p) => `Install it with \`${PROVIDERS[p].installCommand[process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux']}\`.`,
+  limit: () => '',
+  unknown: () => 'Open Settings → Agents and run the checks for details.'
+}
 
 /**
  * Runs one agent attempt. Resolves 'ok', 'error' (the agent ran but failed) or 'retry'
@@ -224,14 +264,16 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       const errorSeen = errors.length > 0
       if (code === 0 && !errorSeen) return resolve('ok')
       const tail = stderrTail.slice(-6).join('\n').trim()
-      const quickFail = Date.now() - attemptStart < 15000 && !parser.hadOutput()
-      if (!errorSeen) {
-        const hint = /auth|login|log in|sign in|unauthori[sz]ed|credential|api key/i.test(tail)
-          ? `\n\nSign in once from a terminal: ${PROVIDERS[plan.provider].loginHint}`
-          : ''
-        errors.push(`${PROVIDERS[plan.provider].name} exited with code ${code}.${tail ? `\n\n${tail}` : ''}${hint}`)
+      const kind = classifyFailure([...errors, tail].join('\n'))
+      if (kind === 'limit') {
+        markLimited(plan.provider, [...errors, tail].join('\n'))
+        return resolve('limit')
       }
-      resolve(quickFail ? 'retry' : 'error')
+      const quickFail = Date.now() - attemptStart < 15000 && !parser.hadOutput()
+      const fix = FIX[kind](plan.provider)
+      if (!errorSeen) errors.push(`${PROVIDERS[plan.provider].name} exited with code ${code}.${tail ? `\n\n${tail}` : ''}`)
+      if (fix) errors.push(fix)
+      resolve(quickFail || kind === 'auth' || kind === 'missing' ? 'retry' : 'error')
     })
   })
 }

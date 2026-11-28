@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { toast as sonner } from 'sonner'
-import type { ProviderId, ProviderStatus, Settings } from '@shared/types'
+import type { DoctorReport, ProviderId, ProviderStatus, Settings } from '@shared/types'
 
 export type PanelTab = 'files' | 'browser'
 export type SettingsSection = 'general' | 'agents' | 'models' | 'appearance' | 'browser' | 'about'
@@ -16,6 +16,10 @@ interface AppState {
   settings: Settings | null
   providers: Partial<Record<ProviderId, ProviderStatus>>
   scanning: boolean
+  /** Agent doctor results and the sign-in tests in flight. */
+  doctor: Partial<Record<ProviderId, DoctorReport>>
+  checking: boolean
+  signinTesting: Partial<Record<ProviderId, boolean>>
   sidebarOpen: boolean
   panelOpen: boolean
   panelTab: PanelTab
@@ -30,6 +34,9 @@ interface AppState {
   load(): Promise<void>
   update(patch: Partial<Settings>): Promise<Settings>
   scan(): Promise<void>
+  setProviders(list: ProviderStatus[]): void
+  runDoctor(): Promise<void>
+  testSignIn(id: ProviderId): Promise<void>
   setSidebar(open: boolean): void
   setPanel(open: boolean, tab?: PanelTab): void
   setPanelWidth(w: number): void
@@ -64,6 +71,9 @@ export const useApp = create<AppState>((set, get) => ({
   settings: null,
   providers: {},
   scanning: false,
+  doctor: {},
+  checking: false,
+  signinTesting: {},
   ...readLayout(),
   panelTab: 'files',
   settingsOpen: false,
@@ -81,6 +91,37 @@ export const useApp = create<AppState>((set, get) => ({
     const settings = await window.worky.settings.update(patch)
     set({ settings })
     return settings
+  },
+  setProviders(list) {
+    const providers: Partial<Record<ProviderId, ProviderStatus>> = {}
+    for (const s of list) providers[s.id] = s
+    set({ providers })
+  },
+  async runDoctor() {
+    set({ checking: true })
+    try {
+      const reports = await window.worky.providers.doctor()
+      const doctor: Partial<Record<ProviderId, DoctorReport>> = {}
+      for (const r of reports) {
+        // Keep a sign-in result the user already ran; the cheap checks never redo it.
+        const prev = get().doctor[r.id]?.checks.find((c) => c.id === 'signin' && c.status !== 'skip')
+        doctor[r.id] = prev ? { ...r, checks: r.checks.map((c) => (c.id === 'signin' ? prev : c)) } : r
+      }
+      set({ doctor })
+      await get().scan()
+    } finally {
+      set({ checking: false })
+    }
+  },
+  async testSignIn(id) {
+    set({ signinTesting: { ...get().signinTesting, [id]: true } })
+    try {
+      const check = await window.worky.providers.testSignIn(id)
+      const report = get().doctor[id]
+      if (report) set({ doctor: { ...get().doctor, [id]: { ...report, checks: report.checks.map((c) => (c.id === 'signin' ? check : c)) } } })
+    } finally {
+      set({ signinTesting: { ...get().signinTesting, [id]: false } })
+    }
   },
   async scan() {
     set({ scanning: true })

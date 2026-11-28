@@ -1,0 +1,6 @@
+{"type":"system","subtype":"init","session_id":"claude-browser-fixture"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_10","name":"mcp__worky__browser_search","input":{"query":"best note taking apps 2026"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_10","content":[{"type":"text","text":"Top results for \"best note taking apps 2026\":\n\n1. Example"}]}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_11","name":"mcp__worky__browser_click","input":{"id":12}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_11","content":"Could not find element [12].","is_error":true}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"claude-browser-fixture","usage":{"input_tokens":10,"output_tokens":5}}

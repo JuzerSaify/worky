@@ -23,10 +23,12 @@ export function useAgentEvents() {
     const off = window.worky.agent.onEvent((e) => useThreads.getState().apply(e))
     const offReveal = window.worky.browser.onReveal(() => useApp.getState().setPanel(true, 'browser'))
     const offFile = window.worky.browser.onOpenFile((path) => useApp.getState().showFile(path))
+    const offStatus = window.worky.providers.onStatus((list) => useApp.getState().setProviders(list))
     return () => {
       off()
       offReveal()
       offFile()
+      offStatus()
     }
   }, [])
 }

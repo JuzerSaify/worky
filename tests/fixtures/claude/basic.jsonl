@@ -1,0 +1,8 @@
+{"type":"system","subtype":"init","session_id":"0b9a6d2e-claude-fixture","model":"claude-opus","tools":["Bash","Read"]}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I'll run the tests."}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"I'll run the tests."},{"type":"tool_use","id":"toolu_01","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"Tests: 3 passed","is_error":false}]}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"All green."}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"All 3 tests pass."}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"All 3 tests pass."}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"All 3 tests pass.","session_id":"0b9a6d2e-claude-fixture","total_cost_usd":0.0042,"usage":{"input_tokens":120,"cache_read_input_tokens":2000,"output_tokens":40}}

@@ -2,6 +2,7 @@ import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type ProviderId, type ProviderStatus } from '@shared/types'
 import { getSettings } from '../settings'
 import { probe, resolveCommand } from '../util/exec'
+import { limitFor } from '../agent/limits'
 
 const cache = new Map<ProviderId, ProviderStatus>()
 
@@ -29,6 +30,16 @@ export async function detectProvider(id: ProviderId): Promise<ProviderStatus> {
 
 export async function detectAll(): Promise<ProviderStatus[]> {
   return Promise.all(PROVIDER_IDS.map(detectProvider))
+}
+
+/** A status with its current usage-limit pause, if any (for the UI). */
+export function withLimit(status: ProviderStatus): ProviderStatus {
+  const limit = limitFor(status.id)
+  return limit ? { ...status, limitedUntil: limit.until, limitReason: limit.reason } : { ...status, limitedUntil: undefined, limitReason: undefined }
+}
+
+export function cachedAll(): ProviderStatus[] {
+  return PROVIDER_IDS.map((id) => cache.get(id)).filter((s): s is ProviderStatus => Boolean(s))
 }
 
 export function cachedStatus(id: ProviderId): ProviderStatus | undefined {

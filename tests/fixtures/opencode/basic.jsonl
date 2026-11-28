@@ -1,0 +1,5 @@
+{"type":"step_start","timestamp":1764300000000,"sessionID":"ses_abc123","part":{"type":"step-start"}}
+{"type":"tool_use","timestamp":1764300000100,"sessionID":"ses_abc123","part":{"type":"tool","tool":"bash","callID":"call_1","state":{"status":"completed","input":{"command":"ls"},"output":"src\n","title":"ls"}}}
+{"type":"tool_use","timestamp":1764300000200,"sessionID":"ses_abc123","part":{"type":"tool","tool":"worky_browser_navigate","callID":"call_2","state":{"status":"completed","input":{"url":"example.com"},"output":"URL: https://example.com/"}}}
+{"type":"text","timestamp":1764300000300,"sessionID":"ses_abc123","part":{"type":"text","text":"The project has a src folder."}}
+{"type":"step_finish","timestamp":1764300000400,"sessionID":"ses_abc123","part":{"type":"step-finish","tokens":{"input":900,"output":30,"reasoning":10,"cache":{"read":100,"write":0}},"cost":0.001}}

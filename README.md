@@ -74,8 +74,12 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 npm install
 npm run dev        # run with hot reload
 npm run typecheck
+npm test           # adapter, router and usage-limit tests (replays tests/fixtures)
 npm run dist:win   # Windows installer + portable exe in release/
 ```
+
+To check an adapter against your own installed CLI, record a real session and add it to the tests:
+`npm run record:session -- claude basic-real "List the files in this folder"` (see `tests/fixtures/README.md`).
 
 Pushing a tag like `v0.1.0` runs the GitHub Actions workflow, which builds the Windows `.exe` files and attaches them to a GitHub Release.
 

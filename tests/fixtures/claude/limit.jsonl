@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"claude-limit-fixture"}
+{"type":"result","subtype":"success","is_error":true,"result":"Claude usage limit reached. Your limit will reset at 3pm.","session_id":"claude-limit-fixture","usage":{"input_tokens":0,"output_tokens":0}}

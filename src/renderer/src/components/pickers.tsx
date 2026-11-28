@@ -14,6 +14,7 @@ import {
 } from './ui/dropdown-menu'
 import { Button } from './ui/button'
 import { Logo, ProviderIcon } from './brand'
+import { resetTime } from './providers'
 
 function Row({ icon, title, detail, selected }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; selected?: boolean }) {
   return (
@@ -62,7 +63,15 @@ export function ModelPicker() {
               <Row
                 icon={<ProviderIcon id={id} size={18} />}
                 title={PROVIDERS[id].name}
-                detail={ready ? `${PROVIDERS[id].vendor}${st?.version ? ' · v' + st.version : ''}` : st?.installed ? 'Turned off' : 'Not installed'}
+                detail={
+                  ready && st?.limitedUntil && st.limitedUntil > Date.now()
+                    ? `Usage limit · back about ${resetTime(st.limitedUntil)}`
+                    : ready
+                      ? `${PROVIDERS[id].vendor}${st?.version ? ' · v' + st.version : ''}`
+                      : st?.installed
+                        ? 'Turned off'
+                        : 'Not installed'
+                }
                 selected={current === id}
               />
             </DropdownMenuItem>

@@ -4,7 +4,9 @@ import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, r
 import { writeFile, rename } from 'node:fs/promises'
 import { PROVIDER_IDS, type AppInfo, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
-import { detectAll, detectProvider } from './providers/detect'
+import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
+import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
+import { onLimitsChanged } from './agent/limits'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
 import { browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
@@ -148,9 +150,19 @@ function registerIpc() {
     return next
   })
 
+  const isProvider = (id: unknown): id is (typeof PROVIDER_IDS)[number] => typeof id === 'string' && (PROVIDER_IDS as string[]).includes(id)
   ipcMain.handle('providers:detect', async (_e, id?: string) => {
-    if (id && (PROVIDER_IDS as string[]).includes(id)) return [await detectProvider(id as any)]
-    return detectAll()
+    if (isProvider(id)) return [withLimit(await detectProvider(id))]
+    return (await detectAll()).map(withLimit)
+  })
+  ipcMain.handle('providers:doctor', async (_e, id?: string) => (isProvider(id) ? [await diagnose(id)] : diagnoseAll()))
+  ipcMain.handle('providers:testSignIn', async (_e, id: string) => {
+    if (!isProvider(id)) throw new Error('Unknown agent')
+    return testSignIn(id)
+  })
+  // Push usage-limit pauses to the UI as they happen (and when they clear after a sign-in test).
+  onLimitsChanged(() => {
+    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
   })
 
   ipcMain.handle('agent:run', (e, req: RunRequest) => {

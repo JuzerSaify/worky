@@ -14,7 +14,9 @@ interface Classification {
 }
 
 const RX = {
-  url: /\bhttps?:\/\/\S+|\bwww\.\S+\.\w{2,}/i,
+  // Full URLs, www hosts, and bare domains on common TLDs ("open github.com"), but not file
+  // names like app.ts or package.json.
+  url: /\bhttps?:\/\/\S+|\bwww\.\S+\.\w{2,}|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|gov|edu|me|so|sh|xyz|tech|cloud|news|shop|site|store|in|uk|de|fr|jp|ca|au|us|es|nl|br|ch|se|pk|ae|sg)\b(?:\/\S*)?/i,
   browser:
     /\b(browse|browser|website|web ?page|open (the )?(site|page|url)|click|fill (in |out )?(the )?form|log ?in to|sign ?in to|scrape|navigate to|go to \w+\.\w+|book (a|an|the)|add to cart|screenshot of)\b/i,
   research:

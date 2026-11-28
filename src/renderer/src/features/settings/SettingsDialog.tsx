@@ -115,14 +115,19 @@ function Agents() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   const scan = useApp((s) => s.scan)
-  const scanning = useApp((s) => s.scanning)
+  const runDoctor = useApp((s) => s.runDoctor)
+  const checking = useApp((s) => s.checking)
+  useEffect(() => {
+    void runDoctor()
+  }, [runDoctor])
   const setProvider = (id: ProviderId, patch: Partial<(typeof settings.providers)[ProviderId]>) =>
     update({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...patch } } })
   return (
     <Section title="Agents" description="Worky drives the coding agents you already subscribe to. No API keys — each CLI uses its own sign-in.">
-      <div className="mb-4 flex justify-end">
-        <Button size="sm" variant="outline" onClick={() => void scan()} disabled={scanning}>
-          {scanning ? 'Scanning…' : 'Re-scan'}
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <p className="text-[13px] text-muted-foreground">Checks run locally. “Test” sends one short prompt to confirm the agent is signed in and has usage left.</p>
+        <Button size="sm" variant="outline" onClick={() => void runDoctor()} disabled={checking}>
+          {checking ? 'Checking…' : 'Run checks'}
         </Button>
       </div>
       <div className="space-y-3">
