@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react'
+import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from 'lucide-react'
+import { EFFORT_META, PROVIDERS } from '@shared/providers'
+import type { Message, Part } from '@/store/threads'
+import { Markdown } from '@/components/markdown'
+import { ProviderDot, Logo } from '@/components/brand'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useApp } from '@/store/app'
+import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
+import { retryLast } from '@/lib/run'
+import { WorkGroup } from './WorkGroup'
+
+export function UserMessage({ message }: { message: Message }) {
+  return (
+    <div className="flex justify-end">
+      <div className="selectable max-w-[80%] rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
+    </div>
+  )
+}
+
+type Block = { kind: 'text'; text: string } | { kind: 'work'; parts: Part[] } | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+
+function toBlocks(parts: Part[]): Block[] {
+  const out: Block[] = []
+  for (const p of parts) {
+    if (p.kind === 'text') out.push({ kind: 'text', text: p.text })
+    else if (p.kind === 'notice') out.push({ kind: 'notice', level: p.level, text: p.text })
+    else {
+      const last = out[out.length - 1]
+      if (last?.kind === 'work') last.parts.push(p)
+      else out.push({ kind: 'work', parts: [p] })
+    }
+  }
+  return out
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return <span className="tabular-nums">{formatDuration(Math.max(0, now - since))}</span>
+}
+
+function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-xs" className="size-7 text-muted-foreground" onClick={onClick} aria-label={label}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function AssistantMessage({ message, threadId, isLast }: { message: Message; threadId: string; isLast: boolean }) {
+  const running = message.status === 'running'
+  const plan = message.plan
+  const blocks = toBlocks(message.parts)
+  const [copied, setCopied] = useState(false)
+  const openSettings = useApp((s) => s.openSettings)
+
+  return (
+    <div className="group/msg">
+      {/* Which agent answered, at what effort. Hover for the super-agent's reasoning. */}
+      <div className="mb-2.5 flex items-center gap-2 text-[13px]">
+        {plan ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="flex cursor-default items-center gap-2">
+                <ProviderDot id={plan.provider} className="size-[7px]" />
+                <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
+                <span className="text-muted-foreground">{EFFORT_META[plan.effort].label} effort</span>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
+              {plan.reason}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className="flex items-center gap-2">
+            <Logo size={16} />
+            <span className="shimmer-text font-medium">Choosing the best agent…</span>
+          </span>
+        )}
+        {running && plan && (
+          <span className="text-muted-foreground">
+            · <Elapsed since={message.createdAt} />
+          </span>
+        )}
+      </div>
+
+      {blocks.map((b, i) =>
+        b.kind === 'text' ? (
+          <Markdown key={i} text={b.text} />
+        ) : b.kind === 'work' ? (
+          <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} />
+        ) : (
+          <div key={i} className={cn('my-2.5 flex items-start gap-2 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
+            {b.level === 'warn' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}
+            {b.text}
+          </div>
+        )
+      )}
+
+      {plan && running && blocks.length === 0 && <div className="shimmer-text text-[15px]">Thinking…</div>}
+
+      {message.error && (
+        <div className="mt-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-destructive">
+            <CircleAlert className="size-4" /> Something went wrong
+          </div>
+          <pre className="selectable scroll-thin mt-2 max-h-44 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            {message.error}
+          </pre>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => retryLast(threadId)}>
+              <RotateCw /> Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => openSettings('agents')}>
+              Check agents
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {message.status === 'canceled' && (
+        <div className="mt-2 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <Ban className="size-3.5" /> Stopped
+        </div>
+      )}
+
+      {!running && message.status !== 'canceled' && message.text && (
+        <div
+          className={cn('-ml-1.5 mt-2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100', isLast && 'opacity-100')}
+        >
+          <IconAction
+            label={copied ? 'Copied' : 'Copy'}
+            onClick={async () => {
+              if (await copyText(message.text)) {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1400)
+              }
+            }}
+          >
+            {copied ? <Check /> : <Copy />}
+          </IconAction>
+          {isLast && (
+            <IconAction label="Regenerate" onClick={() => retryLast(threadId)}>
+              <RotateCw />
+            </IconAction>
+          )}
+          <span className="ml-2 text-xs text-muted-foreground/80">
+            {message.durationMs != null && formatDuration(message.durationMs)}
+            {message.usage?.outputTokens ? ` · ${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}

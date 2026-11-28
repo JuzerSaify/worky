@@ -1,0 +1,346 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sparkles, Sun, User, SlidersHorizontal } from 'lucide-react'
+import { EFFORT_META, PROVIDERS } from '@shared/providers'
+import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
+import { useApp, type SettingsSection } from '@/store/app'
+import { useThreads } from '@/store/threads'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Field, OptionCard, Segmented } from '@/components/form'
+import { AUTONOMY_META } from '@/components/pickers'
+import { ProviderCard } from '@/components/providers'
+import { ProviderDot } from '@/components/brand'
+import { cn, shortPath } from '@/lib/utils'
+
+const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
+  { id: 'general', label: 'General', icon: <User /> },
+  { id: 'agents', label: 'Agents', icon: <Cpu /> },
+  { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
+  { id: 'appearance', label: 'Appearance', icon: <Palette /> },
+  { id: 'browser', label: 'Browser', icon: <Globe /> },
+  { id: 'about', label: 'About', icon: <Info /> }
+]
+
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <div>
+      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+      <div className="mt-6">{children}</div>
+    </div>
+  )
+}
+
+function Group({ children }: { children: ReactNode }) {
+  return <div className="divide-y rounded-xl border bg-card px-5">{children}</div>
+}
+
+export function ThemeCards({ value, onChange }: { value: ThemePref; onChange: (t: ThemePref) => void }) {
+  const opts: Array<{ id: ThemePref; label: string; icon: ReactNode }> = [
+    { id: 'system', label: 'System', icon: <Monitor /> },
+    { id: 'light', label: 'Light', icon: <Sun /> },
+    { id: 'dark', label: 'Dark', icon: <Moon /> }
+  ]
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {opts.map((o) => (
+        <button
+          key={o.id}
+          onClick={() => onChange(o.id)}
+          className={cn(
+            'overflow-hidden rounded-xl border text-left transition-all',
+            value === o.id ? 'border-foreground/80 ring-1 ring-foreground/80' : 'hover:border-foreground/25'
+          )}
+        >
+          <div
+            className={cn(
+              'flex h-20 gap-1.5 p-2.5',
+              o.id === 'dark' ? 'bg-[#1f1f1f]' : o.id === 'light' ? 'bg-[#f6f6f6]' : 'bg-[linear-gradient(90deg,#f6f6f6_50%,#1f1f1f_50%)]'
+            )}
+          >
+            <div className={cn('w-1/3 rounded-md', o.id === 'dark' ? 'bg-[#171717]' : 'bg-[#ececec]')} />
+            <div className="flex flex-1 flex-col justify-end gap-1.5">
+              <div className={cn('h-2 w-2/3 self-end rounded-full', o.id === 'dark' ? 'bg-[#333]' : 'bg-[#e4e4e4]')} />
+              <div className={cn('h-5 rounded-lg', o.id === 'light' ? 'bg-white shadow-sm' : 'bg-[#2a2a2a]')} />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 border-t bg-card px-3 py-2 text-[13px] font-medium [&_svg]:size-3.5">
+            {o.icon}
+            {o.label}
+          </div>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function General() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const [name, setName] = useState(settings.userName)
+  return (
+    <Section title="General" description="Your profile and where agents work.">
+      <Group>
+        <Field label="Name" description="Shown on your profile and in greetings.">
+          <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => void update({ userName: name.trim() })} className="w-56" placeholder="Your name" />
+        </Field>
+        <Field label="Workspace folder" description={settings.workspace ? shortPath(settings.workspace, 56) : 'Agents work in your home folder.'}>
+          <div className="flex gap-2">
+            {settings.workspace && (
+              <Button size="sm" variant="ghost" onClick={() => void update({ workspace: null })}>
+                Clear
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const dir = await window.worky.dialog.pickFolder()
+                if (dir) void update({ workspace: dir })
+              }}
+            >
+              <Folder /> Choose…
+            </Button>
+          </div>
+        </Field>
+      </Group>
+    </Section>
+  )
+}
+
+function Agents() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const scan = useApp((s) => s.scan)
+  const scanning = useApp((s) => s.scanning)
+  const setProvider = (id: ProviderId, patch: Partial<(typeof settings.providers)[ProviderId]>) =>
+    update({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...patch } } })
+  return (
+    <Section title="Agents" description="Worky drives the coding agents you already subscribe to. No API keys — each CLI uses its own sign-in.">
+      <div className="mb-4 flex justify-end">
+        <Button size="sm" variant="outline" onClick={() => void scan()} disabled={scanning}>
+          {scanning ? 'Scanning…' : 'Re-scan'}
+        </Button>
+      </div>
+      <div className="space-y-3">
+        {PROVIDER_IDS.map((id) => (
+          <div key={id}>
+            <ProviderCard id={id} />
+            <Collapsible>
+              <CollapsibleTrigger className="mt-1.5 ml-1 text-xs font-medium text-muted-foreground hover:text-foreground">Advanced options</CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">Model override</span>
+                    <Input defaultValue={settings.providers[id].model} placeholder="CLI default" onBlur={(e) => void setProvider(id, { model: e.target.value.trim() })} className="font-mono text-xs" />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">Binary path</span>
+                    <Input
+                      defaultValue={settings.providers[id].binPath}
+                      placeholder={`Auto-detect “${PROVIDERS[id].command}”`}
+                      onBlur={async (e) => {
+                        await setProvider(id, { binPath: e.target.value.trim() })
+                        void scan()
+                      }}
+                      className="font-mono text-xs"
+                    />
+                  </label>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
+function Models() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const providers = useApp((s) => s.providers)
+  return (
+    <Section title="Models & effort" description="How the Worky super-agent routes work and how hard agents think.">
+      <div className="space-y-8">
+        <div>
+          <div className="mb-3 text-sm font-medium">Default model</div>
+          <div className="grid grid-cols-2 gap-2">
+            <OptionCard selected={settings.defaultProvider === 'auto'} onClick={() => void update({ defaultProvider: 'auto' })} icon={<Sparkles className="text-brand" />} title="Auto" description="Best agent per task" />
+            {PROVIDER_IDS.map((id) => (
+              <OptionCard
+                key={id}
+                selected={settings.defaultProvider === id}
+                disabled={!providers[id]?.installed}
+                onClick={() => void update({ defaultProvider: id })}
+                icon={<ProviderDot id={id} />}
+                title={PROVIDERS[id].name}
+                description={providers[id]?.installed ? PROVIDERS[id].strengths[0] : 'Not installed'}
+              />
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="mb-3 text-sm font-medium">Effort</div>
+          <Segmented<EffortMode>
+            value={settings.effort}
+            onChange={(v) => void update({ effort: v })}
+            options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].short }))]}
+          />
+          <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
+            {settings.effort === 'auto'
+              ? 'Auto scores every task: quick questions get low effort, architecture and hard bugs get extra high. It never spends Max unless you choose it.'
+              : EFFORT_META[settings.effort].description}
+          </p>
+        </div>
+        <div>
+          <div className="mb-3 text-sm font-medium">Permissions</div>
+          <div className="space-y-2">
+            {(Object.keys(AUTONOMY_META) as Autonomy[]).map((a) => (
+              <OptionCard key={a} selected={settings.autonomy === a} onClick={() => void update({ autonomy: a })} icon={AUTONOMY_META[a].icon} title={AUTONOMY_META[a].label} description={AUTONOMY_META[a].description} />
+            ))}
+          </div>
+        </div>
+        <Group>
+          <Field label="Automatic fallback" description="If an agent can’t start, retry with the next best one.">
+            <Switch checked={settings.autoFallback} onCheckedChange={(v) => void update({ autoFallback: v })} />
+          </Field>
+          <Field label="Browser tools" description="Let agents control the Worky browser when a task needs the web.">
+            <Switch checked={settings.browserTools} onCheckedChange={(v) => void update({ browserTools: v })} />
+          </Field>
+        </Group>
+      </div>
+    </Section>
+  )
+}
+
+function Appearance() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  return (
+    <Section title="Appearance" description="Worky follows your system theme by default.">
+      <ThemeCards value={settings.theme} onChange={(t) => void update({ theme: t })} />
+    </Section>
+  )
+}
+
+function BrowserSettings() {
+  const toast = useApp((s) => s.toast)
+  return (
+    <Section title="Browser" description="The agent browser uses its own isolated profile, separate from your everyday browser.">
+      <Group>
+        <Field label="Clear browsing data" description="Signs the agent browser out of every site and clears cookies, cache and storage.">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              await window.worky.browser.clearData()
+              toast({ title: 'Browser data cleared', tone: 'success' })
+            }}
+          >
+            Clear data
+          </Button>
+        </Field>
+      </Group>
+    </Section>
+  )
+}
+
+function About() {
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const update = useApp((s) => s.update)
+  const close = useApp((s) => s.closeSettings)
+  const clearAll = useThreads((s) => s.clearAll)
+  const toast = useApp((s) => s.toast)
+  useEffect(() => {
+    void window.worky.app.info().then(setInfo)
+  }, [])
+  return (
+    <Section title="About Worky" description="A desktop super-agent for code and everyday work.">
+      <Group>
+        <Field label="Version">
+          <span className="font-mono text-xs text-muted-foreground">{info ? `${info.version} · Electron ${info.electron} · ${info.platform}-${info.arch}` : '…'}</span>
+        </Field>
+        <Field label="Source code" description="Open source on GitHub.">
+          <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky')}>
+            GitHub <ExternalLink />
+          </Button>
+        </Field>
+        <Field label="Data folder" description={info?.userData}>
+          <Button size="sm" variant="ghost" onClick={() => info && window.worky.shell.openPath(info.userData)}>
+            Open
+          </Button>
+        </Field>
+        <Field label="Replay onboarding" description="Walk through the first-launch setup again.">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              close()
+              void update({ onboarded: false })
+            }}
+          >
+            Replay
+          </Button>
+        </Field>
+        <Field label="Delete all chats" description="Removes every conversation from this computer.">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={() => {
+              if (confirm('Delete all chats? This cannot be undone.')) {
+                clearAll()
+                toast({ title: 'All chats deleted' })
+              }
+            }}
+          >
+            Delete all
+          </Button>
+        </Field>
+      </Group>
+    </Section>
+  )
+}
+
+export function SettingsDialog() {
+  const open = useApp((s) => s.settingsOpen)
+  const section = useApp((s) => s.settingsSection)
+  const openSettings = useApp((s) => s.openSettings)
+  const close = useApp((s) => s.closeSettings)
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="flex h-[min(660px,88vh)] max-w-[min(920px,94vw)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[min(920px,94vw)]">
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        <DialogDescription className="sr-only">Configure Worky</DialogDescription>
+        <nav className="w-56 shrink-0 border-r bg-sidebar p-3">
+          <div className="px-3 pt-2 pb-4 text-base font-semibold">Settings</div>
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => openSettings(s.id)}
+              className={cn(
+                'mb-0.5 flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors [&_svg]:size-4',
+                section === s.id ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+              )}
+            >
+              {s.icon}
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-10 py-9">
+          {section === 'general' && <General />}
+          {section === 'agents' && <Agents />}
+          {section === 'models' && <Models />}
+          {section === 'appearance' && <Appearance />}
+          {section === 'browser' && <BrowserSettings />}
+          {section === 'about' && <About />}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,182 @@
+import { EFFORT_META, PROVIDERS, clampEffort } from '@shared/providers'
+import type { EffortLevel, ProviderId, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
+
+/**
+ * The Worky super-agent's routing brain. It reads the task, decides what kind of work it is,
+ * how hard it is, which of the user's subscribed agents is the best fit, and how much
+ * reasoning effort to spend — so people get great results without tuning knobs.
+ */
+
+interface Classification {
+  category: TaskCategory
+  score: number
+  signals: string[]
+}
+
+const RX = {
+  url: /\bhttps?:\/\/\S+|\bwww\.\S+\.\w{2,}/i,
+  browser:
+    /\b(browse|browser|website|web ?page|open (the )?(site|page|url)|click|fill (in |out )?(the )?form|log ?in to|sign ?in to|scrape|navigate to|go to \w+\.\w+|book (a|an|the)|add to cart|screenshot of)\b/i,
+  research:
+    /\b(research|compare|comparison|find out|look up|latest|news|market|competitors?|sources|cite|investigate|what is the best|pros and cons|summari[sz]e (this|the) (article|paper|page|video))\b/i,
+  writing:
+    /\b(write|draft|email|letter|essay|blog|post|report|proposal|rewrite|proofread|translate|tone|copy ?writing|cover letter|resume|cv|tweet|linkedin|press release|memo|meeting notes)\b/i,
+  files:
+    /\b(organi[sz]e|rename|folders?|my files|downloads|desktop|spreadsheet|csv|excel|xlsx|pdf|docx|slides|pptx|move (the |my |these )?files|clean ?up (my|the) (downloads|desktop|folder)|dedupe|invoices?|receipts?)\b/i,
+  debug:
+    /\b(bug|error|exception|stack ?trace|traceback|fails?|failing|failed|crash(es|ing)?|broken|doesn'?t work|not working|regression|flaky|undefined is not|segfault|panic|fix (the|this|my))\b/i,
+  architecture:
+    /\b(architect(ure)?|system design|design (the|a) system|refactor|migrat(e|ion)|restructure|monorepo|scal(e|ability)|across the (code ?base|repo)|entire (app|code ?base|project)|whole (app|code ?base|project)|from scratch|rewrite (the|it) in|framework upgrade|performance audit|security audit)\b/i,
+  code:
+    /\b(code|function|class|component|api|endpoint|unit tests?|test suite|build|compile|typescript|javascript|python|rust|golang|java|kotlin|swift|react|vue|svelte|next\.?js|node|django|flask|sql|schema|implement|feature|repo(sitory)?|commit|pull request|lint|cli|script|regex|dockerfile|ci)\b|\.(tsx?|jsx?|py|go|rs|java|kt|swift|cs|cpp|c|h|rb|php|css|scss|html|json|ya?ml|toml|sql|sh)\b/i,
+  intense:
+    /\b(carefully|thorough(ly)?|deep(ly)?|complex|production|robust|perfect(ly)?|comprehensive|end[- ]to[- ]end|full[- ]stack|complete|enterprise|bullet ?proof|optimi[sz]e)\b/i,
+  light: /\b(quick(ly)?|simple|just|tiny|small|typo|one[- ]liner|briefly|short)\b/i,
+  steps: /(\bthen\b|\bafter that\b|\bnext,|\bfinally\b|^\s*(\d+[.)]|[-*•])\s)/gim
+}
+
+export function classify(prompt: string, mode: WorkMode): Classification {
+  const p = prompt.trim()
+  const signals: string[] = []
+  const has = (k: keyof typeof RX) => RX[k].test(p)
+
+  let category: TaskCategory
+  if (has('url') || has('browser')) category = 'browser'
+  else if (has('architecture')) category = 'architecture'
+  else if (has('debug') && (has('code') || mode === 'code')) category = 'debug'
+  else if (has('code')) category = 'code'
+  else if (has('files')) category = 'files'
+  else if (has('research')) category = 'research'
+  else if (has('writing')) category = 'writing'
+  else if (p.length < 90 && /\?\s*$/.test(p)) category = 'quick'
+  else category = mode === 'code' ? 'code' : 'writing'
+
+  const base: Record<TaskCategory, number> = {
+    quick: 0,
+    writing: 2,
+    files: 2,
+    research: 3,
+    browser: 3,
+    code: 3,
+    debug: 4,
+    architecture: 6
+  }
+  let score = base[category]
+  signals.push(category)
+
+  if (p.length > 280) {
+    score += 1
+    signals.push('detailed brief')
+  }
+  if (p.length > 1200) {
+    score += 1
+    signals.push('long spec')
+  }
+  const steps = p.match(RX.steps)?.length ?? 0
+  if (steps >= 2) {
+    score += 1
+    signals.push('multi-step')
+  }
+  if (has('intense')) {
+    score += 1
+    signals.push('quality bar')
+  }
+  if (has('light')) {
+    score -= 2
+    signals.push('light touch')
+  }
+  return { category, score: Math.max(0, Math.min(10, score)), signals }
+}
+
+export function effortForScore(score: number): EffortLevel {
+  if (score <= 1) return 'low'
+  if (score <= 3) return 'medium'
+  if (score <= 5) return 'high'
+  return 'xhigh' // Auto never burns "max"; users can pick it explicitly.
+}
+
+/** Which subscribed agent is strongest for each kind of work, best first. */
+const RANKING: Record<TaskCategory, ProviderId[]> = {
+  code: ['claude', 'codex', 'opencode', 'agy'],
+  debug: ['codex', 'claude', 'opencode', 'agy'],
+  architecture: ['claude', 'codex', 'agy', 'opencode'],
+  research: ['agy', 'claude', 'codex', 'opencode'],
+  browser: ['claude', 'codex', 'opencode', 'agy'],
+  writing: ['claude', 'agy', 'codex', 'opencode'],
+  files: ['claude', 'codex', 'opencode', 'agy'],
+  quick: ['agy', 'claude', 'codex', 'opencode']
+}
+
+const WHY: Record<TaskCategory, string> = {
+  code: 'strong at multi-file implementation',
+  debug: 'precise at reproducing and fixing bugs',
+  architecture: 'best at large-scale design and refactors',
+  research: 'fast with very large context',
+  browser: 'can drive the Worky browser',
+  writing: 'excellent long-form writing',
+  files: 'reliable with file and document work',
+  quick: 'quickest for short answers'
+}
+
+const CATEGORY_LABEL: Record<TaskCategory, string> = {
+  quick: 'Quick question',
+  code: 'Coding task',
+  debug: 'Debugging task',
+  architecture: 'Architecture task',
+  research: 'Research task',
+  browser: 'Browser task',
+  writing: 'Writing task',
+  files: 'Files & documents'
+}
+
+export function rankProviders(category: TaskCategory, available: ProviderId[]): ProviderId[] {
+  return RANKING[category].filter((p) => available.includes(p))
+}
+
+export function planRun(req: RunRequest, settings: Settings, available: ProviderId[], exclude: ProviderId[] = []): RunPlan | null {
+  const pool = available.filter((p) => !exclude.includes(p))
+  if (pool.length === 0) return null
+
+  const mode = req.workMode ?? settings.workMode
+  const cls = classify(req.prompt, mode)
+  const requested = req.provider ?? settings.defaultProvider
+  const effortMode = req.effort ?? settings.effort
+
+  let provider: ProviderId
+  let why: string
+  if (requested !== 'auto' && pool.includes(requested)) {
+    provider = requested
+    why = 'your pick'
+  } else if (req.lastProvider && pool.includes(req.lastProvider) && !(cls.category === 'browser' && !PROVIDERS[req.lastProvider].supportsBrowserTools)) {
+    provider = req.lastProvider
+    why = 'continuing the same conversation'
+  } else {
+    provider = rankProviders(cls.category, pool)[0] ?? pool[0]
+    why = WHY[cls.category]
+    if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
+  }
+
+  const desired = effortMode === 'auto' ? effortForScore(cls.score) : effortMode
+  const effort = clampEffort(desired, PROVIDERS[provider].efforts)
+  // Only attach the browser MCP server when the task plausibly needs the web: fewer tool
+  // definitions in context means faster, cheaper, more focused runs.
+  const needsBrowser =
+    cls.category === 'browser' ||
+    cls.category === 'research' ||
+    /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
+  const browserTools = settings.browserTools && PROVIDERS[provider].supportsBrowserTools && needsBrowser
+  const model = settings.providers[provider].model || undefined
+
+  const extra = cls.signals.filter((s) => s !== cls.category)
+  const effortLabel = EFFORT_META[effort].label
+  const effortWhy =
+    effortMode === 'auto' ? `${effortLabel} effort${extra.length ? ` — ${extra.join(', ')}` : ''}` : `${effortLabel} effort, as you set`
+  return {
+    provider,
+    effort,
+    model,
+    category: cls.category,
+    browserTools,
+    reason: `${CATEGORY_LABEL[cls.category]} → ${PROVIDERS[provider].name} · ${why}. ${effortWhy}.`
+  }
+}

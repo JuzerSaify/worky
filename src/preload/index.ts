@@ -1,0 +1,58 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { AgentEvent, AppInfo, CursorCommand, ProviderStatus, RunRequest, Settings } from '@shared/types'
+
+function listen<T>(channel: string, cb: (payload: T) => void): () => void {
+  const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
+const api = {
+  platform: process.platform,
+  settings: {
+    get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+    update: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:update', patch),
+    reset: (): Promise<Settings> => ipcRenderer.invoke('settings:reset')
+  },
+  providers: {
+    detect: (id?: string): Promise<ProviderStatus[]> => ipcRenderer.invoke('providers:detect', id)
+  },
+  agent: {
+    run: (req: RunRequest): Promise<boolean> => ipcRenderer.invoke('agent:run', req),
+    cancel: (runId: string): Promise<void> => ipcRenderer.invoke('agent:cancel', runId),
+    onEvent: (cb: (e: AgentEvent) => void) => listen<AgentEvent>('agent:event', cb)
+  },
+  browser: {
+    attach: (webContentsId: number): Promise<void> => ipcRenderer.invoke('browser:attach', webContentsId),
+    onCursor: (cb: (c: CursorCommand) => void) => listen<CursorCommand>('browser:cursor', cb),
+    onActivity: (cb: (label: string | null) => void) => listen<string | null>('browser:activity', cb),
+    onReveal: (cb: () => void) => listen<void>('browser:reveal', cb),
+    clearData: (): Promise<boolean> => ipcRenderer.invoke('app:clearBrowserData')
+  },
+  dialog: {
+    pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickFolder')
+  },
+  fs: {
+    isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('fs:isDir', p),
+    list: (dir: string): Promise<Array<{ name: string; path: string; dir: boolean }>> => ipcRenderer.invoke('fs:list', dir),
+    read: (file: string): Promise<{ size: number; truncated: boolean; binary: boolean; text: string; error?: string }> =>
+      ipcRenderer.invoke('fs:read', file)
+  },
+  shell: {
+    openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:openExternal', url),
+    openPath: (p: string): Promise<string> => ipcRenderer.invoke('shell:openPath', p),
+    showItem: (p: string): Promise<void> => ipcRenderer.invoke('shell:showItem', p)
+  },
+  app: {
+    info: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
+    onShortcut: (cb: (action: string) => void) => listen<string>('app:shortcut', cb)
+  },
+  store: {
+    get: (key: string): Promise<string | null> => ipcRenderer.invoke('store:get', key),
+    set: (key: string, value: string): Promise<void> => ipcRenderer.invoke('store:set', key, value)
+  }
+}
+
+export type WorkyApi = typeof api
+
+contextBridge.exposeInMainWorld('worky', api)

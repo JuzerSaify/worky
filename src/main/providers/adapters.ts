@@ -1,0 +1,648 @@
+import type { AgentEvent, Autonomy, ProviderId, RunPlan } from '@shared/types'
+
+export interface McpLaunch {
+  command: string
+  args: string[]
+  env: Record<string, string>
+  /** Claude Code reads MCP servers from a JSON file. */
+  claudeConfigFile: string
+}
+
+export interface AdapterContext {
+  runId: string
+  /** The user's message, already prefixed with Worky context when needed. */
+  prompt: string
+  /** Worky instructions, for CLIs that accept a system prompt flag. */
+  instructions: string
+  /** Whether `instructions` must be folded into the prompt instead of passed as a flag. */
+  foldInstructions: boolean
+  plan: RunPlan
+  cwd: string
+  sessionId?: string
+  autonomy: Autonomy
+  mcp?: McpLaunch
+  /** False when the CLI is a Windows .cmd shim; long text must then go through stdin. */
+  argsSafe: boolean
+}
+
+export interface Invocation {
+  args: string[]
+  stdin?: string
+  env?: Record<string, string>
+}
+
+export type Emit = (e: AgentEvent) => void
+
+export interface Parser {
+  line(line: string): void
+  /** Called once the process exits; may flush buffered output. */
+  end(): void
+  /** True once the agent produced any user-visible output. */
+  hadOutput(): boolean
+}
+
+export interface Adapter {
+  id: ProviderId
+  /** Whether the prompt should include the Worky context block. */
+  foldsContext(ctx: { argsSafe: boolean }): boolean
+  build(ctx: AdapterContext): Invocation
+  parser(runId: string, emit: Emit): Parser
+}
+
+// ───────────────────────────── helpers ─────────────────────────────
+
+const MAX_OUT = 6000
+
+function clip(s: unknown, n = MAX_OUT): string {
+  const str = typeof s === 'string' ? s : s == null ? '' : JSON.stringify(s, null, 2)
+  return str.length > n ? str.slice(0, n) + `\n… (${str.length - n} more characters)` : str
+}
+
+function safeJson(line: string): any | null {
+  const t = line.trim()
+  if (!t.startsWith('{')) return null
+  try {
+    return JSON.parse(t)
+  } catch {
+    return null
+  }
+}
+
+function toolTitle(name: string, input: any): string {
+  const i = input ?? {}
+  const short = (v: unknown) => clip(String(v ?? ''), 120).replace(/\s+/g, ' ')
+  const n = name.replace(/^mcp__worky__/, '')
+  switch (n) {
+    case 'Bash':
+    case 'run_command':
+    case 'bash':
+      return short(i.command ?? i.CommandLine ?? i.cmd)
+    case 'Read':
+    case 'read':
+    case 'view_file':
+      return short(i.file_path ?? i.filePath ?? i.path ?? i.AbsolutePath)
+    case 'Edit':
+    case 'MultiEdit':
+    case 'Write':
+    case 'edit':
+    case 'write':
+    case 'write_to_file':
+    case 'replace_file_content':
+      return short(i.file_path ?? i.filePath ?? i.path ?? i.TargetFile)
+    case 'Grep':
+    case 'grep':
+    case 'Glob':
+    case 'glob':
+      return short(i.pattern ?? i.Pattern ?? i.query)
+    case 'WebFetch':
+    case 'webfetch':
+    case 'browser_navigate':
+      return short(i.url ?? i.Url)
+    case 'WebSearch':
+    case 'websearch':
+      return short(i.query)
+    case 'Task':
+    case 'task':
+      return short(i.description ?? i.prompt)
+    case 'browser_click':
+      return i.id ? `element ${i.id}` : short(i.text ?? i.selector ?? '')
+    case 'browser_type':
+      return short(i.text)
+    case 'browser_press':
+      return short(i.key)
+    case 'browser_scroll':
+      return short(i.direction ?? 'down')
+    default: {
+      const first = Object.values(i).find((v) => typeof v === 'string')
+      return first ? short(first) : ''
+    }
+  }
+}
+
+function prettyToolName(name: string): string {
+  if (name.startsWith('mcp__worky__browser_')) return 'Browser · ' + name.slice('mcp__worky__browser_'.length)
+  if (name.startsWith('browser_')) return 'Browser · ' + name.slice('browser_'.length)
+  if (name.startsWith('mcp__')) {
+    const [, server, tool] = name.split('__')
+    return `${server} · ${tool}`
+  }
+  const map: Record<string, string> = {
+    Bash: 'Run command',
+    bash: 'Run command',
+    run_command: 'Run command',
+    Read: 'Read file',
+    read: 'Read file',
+    view_file: 'Read file',
+    Edit: 'Edit file',
+    edit: 'Edit file',
+    MultiEdit: 'Edit file',
+    replace_file_content: 'Edit file',
+    Write: 'Write file',
+    write: 'Write file',
+    write_to_file: 'Write file',
+    Grep: 'Search code',
+    grep: 'Search code',
+    Glob: 'Find files',
+    glob: 'Find files',
+    WebFetch: 'Fetch page',
+    webfetch: 'Fetch page',
+    WebSearch: 'Web search',
+    websearch: 'Web search',
+    TodoWrite: 'Update plan',
+    todowrite: 'Update plan',
+    Task: 'Sub-agent',
+    task: 'Sub-agent'
+  }
+  return map[name] ?? name
+}
+
+/** Joins consecutive text segments with a paragraph break when a tool ran in between. */
+class TextJoiner {
+  private last: 'text' | 'other' | 'none' = 'none'
+  constructor(
+    private runId: string,
+    private emit: Emit
+  ) {}
+  text(delta: string) {
+    if (!delta) return
+    if (this.last === 'other') delta = '\n\n' + delta.replace(/^\n+/, '')
+    this.last = 'text'
+    this.emit({ type: 'text', runId: this.runId, delta })
+  }
+  other() {
+    if (this.last === 'text') this.last = 'other'
+  }
+}
+
+function autonomyClaude(a: Autonomy): string[] {
+  if (a === 'full') return ['--dangerously-skip-permissions']
+  if (a === 'readonly') return ['--permission-mode', 'plan']
+  const allowed = [
+    'mcp__worky',
+    'Read',
+    'Glob',
+    'Grep',
+    'LS',
+    'WebSearch',
+    'WebFetch',
+    'TodoWrite',
+    'Task',
+    'Bash(npm:*)',
+    'Bash(npx:*)',
+    'Bash(pnpm:*)',
+    'Bash(yarn:*)',
+    'Bash(bun:*)',
+    'Bash(node:*)',
+    'Bash(python:*)',
+    'Bash(python3:*)',
+    'Bash(pip:*)',
+    'Bash(pytest:*)',
+    'Bash(cargo:*)',
+    'Bash(go:*)',
+    'Bash(dotnet:*)',
+    'Bash(make:*)',
+    'Bash(git status:*)',
+    'Bash(git diff:*)',
+    'Bash(git log:*)',
+    'Bash(git show:*)',
+    'Bash(git branch:*)',
+    'Bash(git add:*)',
+    'Bash(git commit:*)',
+    'Bash(ls:*)',
+    'Bash(dir:*)',
+    'Bash(cat:*)',
+    'Bash(type:*)',
+    'Bash(mkdir:*)',
+    'Bash(rg:*)',
+    'Bash(find:*)'
+  ]
+  return ['--permission-mode', 'acceptEdits', '--allowedTools', ...allowed]
+}
+
+// ───────────────────────────── Claude Code ─────────────────────────────
+
+const claude: Adapter = {
+  id: 'claude',
+  foldsContext: ({ argsSafe }) => !argsSafe,
+  build(ctx) {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--effort', ctx.plan.effort]
+    if (ctx.plan.model) args.push('--model', ctx.plan.model)
+    if (ctx.sessionId) args.push('--resume', ctx.sessionId)
+    if (!ctx.foldInstructions) args.push('--append-system-prompt', ctx.instructions)
+    args.push(...autonomyClaude(ctx.autonomy))
+    if (ctx.mcp) args.push('--mcp-config', ctx.mcp.claudeConfigFile)
+    return { args, stdin: ctx.prompt }
+  },
+  parser(runId, emit) {
+    const join = new TextJoiner(runId, emit)
+    let partial = false
+    let output = false
+    const toolNames = new Map<string, string>()
+    return {
+      hadOutput: () => output,
+      end() {},
+      line(raw) {
+        const ev = safeJson(raw)
+        if (!ev) return
+        switch (ev.type) {
+          case 'system':
+            if (ev.subtype === 'init' && ev.session_id) emit({ type: 'session', runId, provider: 'claude', sessionId: ev.session_id })
+            break
+          case 'stream_event': {
+            const e = ev.event
+            if (e?.type === 'content_block_delta') {
+              if (e.delta?.type === 'text_delta') {
+                partial = true
+                output = true
+                join.text(e.delta.text)
+              } else if (e.delta?.type === 'thinking_delta') {
+                partial = true
+                emit({ type: 'thinking', runId, delta: e.delta.thinking })
+              }
+            }
+            break
+          }
+          case 'assistant': {
+            for (const block of ev.message?.content ?? []) {
+              if (block.type === 'tool_use') {
+                output = true
+                join.other()
+                toolNames.set(block.id, block.name)
+                emit({
+                  type: 'tool',
+                  runId,
+                  toolId: block.id,
+                  name: prettyToolName(block.name),
+                  title: toolTitle(block.name, block.input),
+                  input: clip(block.input, 2000),
+                  status: 'running'
+                })
+              } else if (block.type === 'text' && !partial) {
+                output = true
+                join.text(block.text)
+              } else if (block.type === 'thinking' && !partial) {
+                emit({ type: 'thinking', runId, delta: block.thinking })
+              }
+            }
+            break
+          }
+          case 'user': {
+            const content = ev.message?.content
+            if (!Array.isArray(content)) break
+            for (const block of content) {
+              if (block.type !== 'tool_result') continue
+              const out = Array.isArray(block.content)
+                ? block.content.map((c: any) => (c.type === 'text' ? c.text : c.type === 'image' ? '[image]' : '')).join('\n')
+                : block.content
+              const name = toolNames.get(block.tool_use_id) ?? 'tool'
+              emit({
+                type: 'tool',
+                runId,
+                toolId: block.tool_use_id,
+                name: prettyToolName(name),
+                output: clip(out),
+                status: block.is_error ? 'error' : 'done'
+              })
+            }
+            break
+          }
+          case 'result': {
+            const u = ev.usage ?? {}
+            emit({
+              type: 'usage',
+              runId,
+              inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+              outputTokens: u.output_tokens,
+              costUsd: ev.total_cost_usd
+            })
+            if (ev.session_id) emit({ type: 'session', runId, provider: 'claude', sessionId: ev.session_id })
+            if (ev.is_error || (ev.subtype && ev.subtype !== 'success')) {
+              emit({ type: 'error', runId, message: typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code stopped: ${ev.subtype}` })
+            } else if (!output && typeof ev.result === 'string') {
+              output = true
+              join.text(ev.result)
+            }
+            break
+          }
+        }
+      }
+    }
+  }
+}
+
+// ───────────────────────────── Codex ─────────────────────────────
+
+function toml(v: string): string {
+  return JSON.stringify(v) // JSON string escapes are valid TOML basic-string escapes
+}
+
+const codex: Adapter = {
+  id: 'codex',
+  foldsContext: () => true,
+  build(ctx) {
+    const sandbox = ctx.autonomy === 'full' ? 'danger-full-access' : ctx.autonomy === 'readonly' ? 'read-only' : 'workspace-write'
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', ctx.cwd, '--sandbox', sandbox, '-c', `model_reasoning_effort=${ctx.plan.effort}`]
+    if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    if (ctx.mcp) {
+      const env = Object.entries(ctx.mcp.env)
+        .map(([k, v]) => `${k}=${toml(v)}`)
+        .join(',')
+      args.push(
+        '-c',
+        `mcp_servers.worky.command=${toml(ctx.mcp.command)}`,
+        '-c',
+        `mcp_servers.worky.args=[${ctx.mcp.args.map(toml).join(',')}]`,
+        '-c',
+        `mcp_servers.worky.env={${env}}`
+      )
+    }
+    if (ctx.sessionId) args.push('resume', ctx.sessionId)
+    if (ctx.argsSafe) {
+      args.push(ctx.prompt)
+      return { args }
+    }
+    args.push('-')
+    return { args, stdin: ctx.prompt }
+  },
+  parser(runId, emit) {
+    const join = new TextJoiner(runId, emit)
+    let output = false
+    const started = new Set<string>()
+    return {
+      hadOutput: () => output,
+      end() {},
+      line(raw) {
+        const ev = safeJson(raw)
+        if (!ev) return
+        switch (ev.type) {
+          case 'thread.started':
+            if (ev.thread_id) emit({ type: 'session', runId, provider: 'codex', sessionId: ev.thread_id })
+            break
+          case 'item.started':
+          case 'item.updated':
+          case 'item.completed': {
+            const item = ev.item ?? {}
+            const done = ev.type === 'item.completed'
+            const id = String(item.id ?? Math.random())
+            switch (item.type) {
+              case 'agent_message':
+                if (done && item.text) {
+                  output = true
+                  join.text(item.text)
+                }
+                break
+              case 'reasoning':
+                if (done && item.text) emit({ type: 'thinking', runId, delta: item.text + '\n' })
+                break
+              case 'command_execution': {
+                output = true
+                join.other()
+                const failed = done && typeof item.exit_code === 'number' && item.exit_code !== 0
+                if (!done && started.has(id)) break
+                started.add(id)
+                emit({
+                  type: 'tool',
+                  runId,
+                  toolId: id,
+                  name: 'Run command',
+                  title: clip(item.command, 160),
+                  input: item.command,
+                  output: done ? clip(item.aggregated_output ?? '') : undefined,
+                  status: done ? (failed || item.status === 'failed' ? 'error' : 'done') : 'running'
+                })
+                break
+              }
+              case 'file_change': {
+                output = true
+                join.other()
+                const changes: any[] = item.changes ?? []
+                emit({
+                  type: 'tool',
+                  runId,
+                  toolId: id,
+                  name: changes.length > 1 ? 'Edit files' : 'Edit file',
+                  title: changes.map((c) => c.path).join(', ').slice(0, 160),
+                  output: changes.map((c) => `${c.kind ?? 'update'}  ${c.path}`).join('\n'),
+                  status: done ? (item.status === 'failed' ? 'error' : 'done') : 'running'
+                })
+                break
+              }
+              case 'mcp_tool_call': {
+                output = true
+                join.other()
+                const name = item.server === 'worky' ? `browser_${String(item.tool).replace(/^browser_/, '')}` : `mcp__${item.server}__${item.tool}`
+                const result = item.result?.content?.map((c: any) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n')
+                emit({
+                  type: 'tool',
+                  runId,
+                  toolId: id,
+                  name: prettyToolName(name),
+                  title: toolTitle(name, item.arguments),
+                  input: clip(item.arguments, 2000),
+                  output: done ? clip(item.error?.message ?? result ?? '') : undefined,
+                  status: done ? (item.error || item.status === 'failed' ? 'error' : 'done') : 'running'
+                })
+                break
+              }
+              case 'web_search':
+                output = true
+                join.other()
+                emit({ type: 'tool', runId, toolId: id, name: 'Web search', title: clip(item.query, 160), status: done ? 'done' : 'running' })
+                break
+              case 'todo_list': {
+                const items: any[] = item.items ?? []
+                emit({
+                  type: 'tool',
+                  runId,
+                  toolId: id,
+                  name: 'Update plan',
+                  title: `${items.filter((t) => t.completed).length}/${items.length} done`,
+                  output: items.map((t) => `${t.completed ? '☑' : '☐'} ${t.text}`).join('\n'),
+                  status: 'done'
+                })
+                break
+              }
+              case 'error':
+                emit({ type: 'notice', runId, level: 'warn', message: item.message ?? 'Codex reported an error' })
+                break
+            }
+            break
+          }
+          case 'turn.completed': {
+            const u = ev.usage ?? {}
+            emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.reasoning_output_tokens ?? 0) })
+            break
+          }
+          case 'turn.failed':
+            emit({ type: 'error', runId, message: ev.error?.message ?? 'Codex turn failed' })
+            break
+          case 'error':
+            emit({ type: 'error', runId, message: ev.message ?? 'Codex error' })
+            break
+        }
+      }
+    }
+  }
+}
+
+// ───────────────────────────── Antigravity (agy) ─────────────────────────────
+
+const agy: Adapter = {
+  id: 'agy',
+  foldsContext: () => true,
+  build(ctx) {
+    // Stream-json input keeps arbitrary prompt text off the command line on every platform.
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--effort', ctx.plan.effort]
+    if (ctx.plan.model) args.push('--model', ctx.plan.model)
+    if (ctx.sessionId) args.push('--conversation', ctx.sessionId)
+    if (ctx.autonomy === 'full') args.push('--dangerously-skip-permissions')
+    if (ctx.autonomy === 'readonly') args.push('--sandbox')
+    const stdin = JSON.stringify({ event: 'user', message: { content: ctx.prompt } }) + '\n'
+    return { args, stdin }
+  },
+  parser(runId, emit) {
+    const join = new TextJoiner(runId, emit)
+    let output = false
+    let session = ''
+    const toolsSeen = new Set<number>()
+    return {
+      hadOutput: () => output,
+      end() {},
+      line(raw) {
+        const ev = safeJson(raw)
+        if (!ev) return
+        const conv = ev.conversation_id ?? ev.step_update?.conversation_id ?? ev.result?.conversation_id
+        if (conv && conv !== session) {
+          session = conv
+          emit({ type: 'session', runId, provider: 'agy', sessionId: conv })
+        }
+        if (ev.event === 'step_update') {
+          const s = ev.step_update ?? {}
+          if (s.step_type === 'agent_response' && s.text_delta) {
+            output = true
+            join.text(s.text_delta)
+          } else if (s.step_type === 'tool') {
+            output = true
+            join.other()
+            const info = s.tool_info ?? {}
+            const name = info.name ?? s.tool_name ?? 'tool'
+            const idx = Number(s.step_index ?? 0)
+            if (s.state !== 'DONE' && toolsSeen.has(idx)) return
+            toolsSeen.add(idx)
+            emit({
+              type: 'tool',
+              runId,
+              toolId: `agy-${idx}`,
+              name: prettyToolName(name),
+              title: toolTitle(name, info.parameters),
+              input: clip(info.parameters, 2000),
+              output: s.state === 'DONE' ? clip(info.error?.message ?? info.output ?? '') : undefined,
+              status: s.state === 'DONE' ? (info.error ? 'error' : 'done') : 'running'
+            })
+          } else if (s.subagent_info?.subagents?.length) {
+            emit({ type: 'notice', runId, level: 'info', message: `Delegated to ${s.subagent_info.subagents.length} sub-agent(s)` })
+          }
+        } else if (ev.event === 'result') {
+          const r = ev.result ?? {}
+          const u = r.usage ?? {}
+          emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) })
+          if (r.status && r.status !== 'SUCCESS') {
+            emit({ type: 'error', runId, message: r.error || `Antigravity finished with status ${r.status}` })
+          } else if (!output && r.response) {
+            output = true
+            join.text(r.response)
+          }
+        }
+      }
+    }
+  }
+}
+
+// ───────────────────────────── OpenCode ─────────────────────────────
+
+const opencode: Adapter = {
+  id: 'opencode',
+  foldsContext: () => true,
+  build(ctx) {
+    const args = ['run', '--format', 'json']
+    if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    // Variants are model specific; high/max exist for the common reasoning models.
+    if (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') args.push('--variant', ctx.plan.effort)
+    if (ctx.sessionId) args.push('-s', ctx.sessionId)
+    if (ctx.autonomy === 'full') args.push('--dangerously-skip-permissions')
+    const env: Record<string, string> = {}
+    if (ctx.mcp) {
+      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        mcp: { worky: { type: 'local', command: [ctx.mcp.command, ...ctx.mcp.args], environment: ctx.mcp.env, enabled: true } }
+      })
+    }
+    if (ctx.argsSafe) {
+      args.push(ctx.prompt)
+      return { args, env }
+    }
+    return { args, env, stdin: ctx.prompt }
+  },
+  parser(runId, emit) {
+    const join = new TextJoiner(runId, emit)
+    let output = false
+    let session = ''
+    let tokensIn = 0
+    let tokensOut = 0
+    let cost = 0
+    return {
+      hadOutput: () => output,
+      end() {
+        if (tokensIn || tokensOut) emit({ type: 'usage', runId, inputTokens: tokensIn, outputTokens: tokensOut, costUsd: cost || undefined })
+      },
+      line(raw) {
+        const ev = safeJson(raw)
+        if (!ev) return
+        if (ev.sessionID && ev.sessionID !== session) {
+          session = ev.sessionID
+          emit({ type: 'session', runId, provider: 'opencode', sessionId: session })
+        }
+        const part = ev.part ?? {}
+        switch (ev.type) {
+          case 'text':
+            if (part.text) {
+              output = true
+              join.text(part.text)
+            }
+            break
+          case 'reasoning':
+            if (part.text) emit({ type: 'thinking', runId, delta: part.text + '\n' })
+            break
+          case 'tool_use': {
+            output = true
+            join.other()
+            const state = part.state ?? {}
+            const name = String(part.tool ?? 'tool').replace(/^worky_/, '')
+            emit({
+              type: 'tool',
+              runId,
+              toolId: part.callID ?? part.id ?? String(Math.random()),
+              name: prettyToolName(name),
+              title: state.title || toolTitle(name, state.input),
+              input: clip(state.input, 2000),
+              output: clip(state.error ?? state.output ?? ''),
+              status: state.status === 'error' ? 'error' : state.status === 'completed' ? 'done' : 'running'
+            })
+            break
+          }
+          case 'step_finish': {
+            const t = part.tokens ?? {}
+            tokensIn += (t.input ?? 0) + (t.cache?.read ?? 0)
+            tokensOut += (t.output ?? 0) + (t.reasoning ?? 0)
+            cost += part.cost ?? 0
+            break
+          }
+          case 'error':
+            emit({ type: 'error', runId, message: ev.error?.data?.message ?? ev.error?.message ?? ev.error?.name ?? 'OpenCode error' })
+            break
+        }
+      }
+    }
+  }
+}
+
+export const ADAPTERS: Record<ProviderId, Adapter> = { claude, codex, agy, opencode }

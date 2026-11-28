@@ -1,0 +1,255 @@
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, session, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
+import { writeFile, rename } from 'node:fs/promises'
+import { PROVIDER_IDS, type AppInfo, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { getSettings, updateSettings, resetSettings } from './settings'
+import { detectAll, detectProvider } from './providers/detect'
+import { BrowserController } from './browser/controller'
+import { ToolBridge } from './bridge/server'
+import { cancelAll, cancelRun, labelForRun, startRun } from './agent/runner'
+
+let win: BrowserWindow | null = null
+const browser = new BrowserController(() => win)
+const bridge = new ToolBridge(browser, labelForRun)
+
+const AGENT_PARTITION = 'persist:worky-agent'
+const isMac = process.platform === 'darwin'
+
+const CHROME = {
+  light: { bg: '#ffffff', symbol: '#3f3f46' },
+  dark: { bg: '#1b1b1d', symbol: '#d4d4d8' }
+}
+
+function effectiveDark(pref: ThemePref): boolean {
+  return pref === 'dark' || (pref === 'system' && nativeTheme.shouldUseDarkColors)
+}
+
+function applyTheme(pref: ThemePref) {
+  nativeTheme.themeSource = pref
+  if (!win || win.isDestroyed()) return
+  const c = effectiveDark(pref) ? CHROME.dark : CHROME.light
+  win.setBackgroundColor(c.bg)
+  if (!isMac) {
+    try {
+      win.setTitleBarOverlay({ color: c.bg, symbolColor: c.symbol, height: 48 })
+    } catch {
+      /* overlay unsupported on this platform */
+    }
+  }
+}
+
+function createWindow() {
+  const settings = getSettings()
+  const c = effectiveDark(settings.theme) ? CHROME.dark : CHROME.light
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 980,
+    minHeight: 640,
+    show: false,
+    title: 'Worky',
+    backgroundColor: c.bg,
+    titleBarStyle: 'hidden',
+    ...(isMac
+      ? { trafficLightPosition: { x: 16, y: 17 } }
+      : { titleBarOverlay: { color: c.bg, symbolColor: c.symbol, height: 48 } }),
+    ...(existsSync(join(__dirname, '../../build/icon.png')) ? { icon: join(__dirname, '../../build/icon.png') } : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: true,
+      spellcheck: true
+    }
+  })
+
+  win.once('ready-to-show', () => win?.show())
+
+  // App shortcuts are routed from main: Chromium reserves some (Ctrl/Cmd+N) before the page sees them.
+  const SHORTCUTS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings' }
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt || input.shift) return
+    const action = SHORTCUTS[input.key.toLowerCase()]
+    if (!action) return
+    e.preventDefault()
+    win?.webContents.send('app:shortcut', action)
+  })
+  win.on('closed', () => {
+    win = null
+  })
+
+  // External links from the app UI open in the user's default browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    const devUrl = process.env.ELECTRON_RENDERER_URL
+    if (devUrl && url.startsWith(devUrl)) return
+    if (url.startsWith('file:')) return
+    e.preventDefault()
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+  })
+
+  // Lock down the agent browser <webview>: no node, no preload, isolated persistent profile.
+  win.webContents.on('will-attach-webview', (_e, prefs, params) => {
+    delete (prefs as any).preload
+    prefs.nodeIntegration = false
+    prefs.contextIsolation = true
+    prefs.sandbox = true
+    params.partition = AGENT_PARTITION
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function guardWebview(contents: WebContents) {
+  if (contents.getType() !== 'webview') return
+  // Popups and target=_blank links stay inside the agent browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) contents.loadURL(url)
+    return { action: 'deny' }
+  })
+}
+
+function registerIpc() {
+  ipcMain.handle('settings:get', () => getSettings())
+  ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
+    const next = updateSettings(patch)
+    if (patch.theme) applyTheme(next.theme)
+    return next
+  })
+  ipcMain.handle('settings:reset', () => {
+    const next = resetSettings()
+    applyTheme(next.theme)
+    return next
+  })
+
+  ipcMain.handle('providers:detect', async (_e, id?: string) => {
+    if (id && (PROVIDER_IDS as string[]).includes(id)) return [await detectProvider(id as any)]
+    return detectAll()
+  })
+
+  ipcMain.handle('agent:run', (e, req: RunRequest) => {
+    const sender = e.sender
+    void startRun(
+      req,
+      (event) => {
+        if (!sender.isDestroyed()) sender.send('agent:event', event)
+      },
+      bridge
+    )
+    return true
+  })
+  ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
+
+  ipcMain.handle('dialog:pickFolder', async () => {
+    if (!win) return null
+    const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: 'Choose a workspace folder' })
+    return res.canceled ? null : res.filePaths[0] ?? null
+  })
+  ipcMain.handle('fs:isDir', (_e, p: string) => {
+    try {
+      return existsSync(p) && statSync(p).isDirectory()
+    } catch {
+      return false
+    }
+  })
+  // Files panel: list a directory and read a file for preview.
+  const HIDDEN = new Set(['.git', '.DS_Store', 'Thumbs.db', 'desktop.ini'])
+  ipcMain.handle('fs:list', (_e, dir: string) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((d) => !HIDDEN.has(d.name))
+        .map((d) => ({ name: d.name, path: join(dir, d.name), dir: d.isDirectory() }))
+        .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) : a.dir ? -1 : 1))
+    } catch {
+      return []
+    }
+  })
+  ipcMain.handle('fs:read', (_e, file: string) => {
+    const LIMIT = 256 * 1024
+    try {
+      const size = statSync(file).size
+      const fd = openSync(file, 'r')
+      const buf = Buffer.alloc(Math.min(size, LIMIT))
+      readSync(fd, buf, 0, buf.length, 0)
+      closeSync(fd)
+      const binary = buf.subarray(0, 8000).includes(0)
+      return { size, truncated: size > LIMIT, binary, text: binary ? '' : buf.toString('utf8') }
+    } catch (err: any) {
+      return { size: 0, truncated: false, binary: false, text: '', error: String(err?.message ?? err) }
+    }
+  })
+  ipcMain.handle('shell:showItem', (_e, p: string) => shell.showItemInFolder(p))
+  ipcMain.handle('shell:openExternal', (_e, url: string) => {
+    if (/^https?:/i.test(url)) return shell.openExternal(url)
+  })
+  ipcMain.handle('shell:openPath', (_e, p: string) => shell.openPath(p))
+
+  ipcMain.handle('browser:attach', (_e, id: number) => browser.attach(id))
+
+  // File-backed storage for renderer state (tasks can outgrow localStorage).
+  const storeFile = (key: string) => join(app.getPath('userData'), 'store', key.replace(/[^\w.-]/g, '_') + '.json')
+  ipcMain.handle('store:get', (_e, key: string) => {
+    try {
+      return readFileSync(storeFile(key), 'utf8')
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('store:set', async (_e, key: string, value: string) => {
+    const file = storeFile(key)
+    mkdirSync(join(app.getPath('userData'), 'store'), { recursive: true })
+    await writeFile(file + '.tmp', value)
+    await rename(file + '.tmp', file)
+  })
+
+  ipcMain.handle('app:info', (): AppInfo => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron,
+    userData: app.getPath('userData')
+  }))
+  ipcMain.handle('app:clearBrowserData', async () => {
+    await session.fromPartition(AGENT_PARTITION).clearStorageData()
+    return true
+  })
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+
+  app.whenReady().then(async () => {
+    app.setAppUserModelId('com.juzersaify.worky')
+    if (!isMac) Menu.setApplicationMenu(null)
+    nativeTheme.themeSource = getSettings().theme
+    nativeTheme.on('updated', () => applyTheme(getSettings().theme))
+    app.on('web-contents-created', (_e, contents) => guardWebview(contents))
+    registerIpc()
+    await bridge.start()
+    createWindow()
+    void detectAll()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('before-quit', () => {
+    cancelAll()
+    bridge.stop()
+  })
+  app.on('window-all-closed', () => {
+    if (!isMac) app.quit()
+  })
+}

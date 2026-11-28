@@ -1,0 +1,159 @@
+// Types shared by the main process, the preload bridge and the renderer.
+
+export type ProviderId = 'claude' | 'codex' | 'agy' | 'opencode'
+export const PROVIDER_IDS: ProviderId[] = ['claude', 'codex', 'agy', 'opencode']
+
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type EffortMode = 'auto' | EffortLevel
+export const EFFORT_LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/** Code = software engineering in a repo. Cowork = documents, research, files, browser work. */
+export type WorkMode = 'code' | 'cowork'
+
+/** How much the agent may do without asking. */
+export type Autonomy = 'readonly' | 'balanced' | 'full'
+
+export type ThemePref = 'system' | 'light' | 'dark'
+
+export interface ProviderConfig {
+  enabled: boolean
+  /** Optional model override passed with --model / -m. Empty = the CLI's own default. */
+  model: string
+  /** Optional absolute path to the CLI binary. Empty = look it up on PATH. */
+  binPath: string
+}
+
+export interface Settings {
+  onboarded: boolean
+  userName: string
+  theme: ThemePref
+  workMode: WorkMode
+  /** 'auto' lets the Worky super-agent choose the best agent for each task. */
+  defaultProvider: ProviderId | 'auto'
+  effort: EffortMode
+  autonomy: Autonomy
+  workspace: string | null
+  recentWorkspaces: string[]
+  /** Expose the Worky browser to agents through the built-in MCP server. */
+  browserTools: boolean
+  /** Fall back to the next available agent when one fails to start. */
+  autoFallback: boolean
+  providers: Record<ProviderId, ProviderConfig>
+}
+
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  vendor: string
+  command: string
+  installHint: string
+  installCommand: { windows: string; mac: string; linux: string }
+  loginHint: string
+  docsUrl: string
+  efforts: EffortLevel[]
+  supportsBrowserTools: boolean
+  strengths: string[]
+}
+
+export interface ProviderStatus {
+  id: ProviderId
+  installed: boolean
+  version?: string
+  path?: string
+  error?: string
+}
+
+/** What the super-agent decided for a run, shown to the user. */
+export interface RunPlan {
+  provider: ProviderId
+  effort: EffortLevel
+  model?: string
+  category: TaskCategory
+  reason: string
+  browserTools: boolean
+}
+
+export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'writing' | 'files'
+
+export interface RunRequest {
+  runId: string
+  threadId: string
+  prompt: string
+  /** Overrides for this run; undefined = use settings. */
+  provider?: ProviderId | 'auto'
+  effort?: EffortMode
+  autonomy?: Autonomy
+  workMode?: WorkMode
+  cwd?: string | null
+  /** Provider session ids already used in this thread, to resume context. */
+  sessions?: Partial<Record<ProviderId, string>>
+  /** Provider used for the previous turn in this thread (for continuity). */
+  lastProvider?: ProviderId
+}
+
+export type ToolStatus = 'running' | 'done' | 'error'
+
+export type AgentEvent =
+  | { type: 'plan'; runId: string; plan: RunPlan }
+  | { type: 'text'; runId: string; delta: string }
+  | { type: 'thinking'; runId: string; delta: string }
+  | {
+      type: 'tool'
+      runId: string
+      toolId: string
+      name: string
+      title?: string
+      input?: string
+      output?: string
+      status: ToolStatus
+    }
+  | { type: 'session'; runId: string; provider: ProviderId; sessionId: string }
+  | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
+  | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
+  | { type: 'log'; runId: string; line: string }
+  | { type: 'error'; runId: string; message: string }
+  | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
+
+export interface BrowserState {
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+/** Sent from main to renderer so the agent cursor can animate before an action fires. */
+export interface CursorCommand {
+  action: 'move' | 'click' | 'type' | 'scroll' | 'hide'
+  x?: number
+  y?: number
+  label?: string
+}
+
+export interface AppInfo {
+  version: string
+  platform: NodeJS.Platform
+  arch: string
+  electron: string
+  userData: string
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  onboarded: false,
+  userName: '',
+  theme: 'system',
+  workMode: 'code',
+  defaultProvider: 'auto',
+  effort: 'auto',
+  autonomy: 'balanced',
+  workspace: null,
+  recentWorkspaces: [],
+  browserTools: true,
+  autoFallback: true,
+  providers: {
+    claude: { enabled: true, model: '', binPath: '' },
+    codex: { enabled: true, model: '', binPath: '' },
+    agy: { enabled: true, model: '', binPath: '' },
+    opencode: { enabled: true, model: '', binPath: '' }
+  }
+}

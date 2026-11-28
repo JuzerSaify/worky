@@ -1,0 +1,237 @@
+import { app } from 'electron'
+import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { PROVIDERS } from '@shared/providers'
+import { PROVIDER_IDS, type AgentEvent, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
+import { ADAPTERS, type McpLaunch } from '../providers/adapters'
+import { detectProvider, ensureStatus } from '../providers/detect'
+import { getSettings } from '../settings'
+import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
+import { planRun } from './router'
+import { withContext, workyInstructions } from './prompts'
+import type { ToolBridge } from '../bridge/server'
+
+type Send = (e: AgentEvent) => void
+
+interface ActiveRun {
+  id: string
+  proc?: SpawnedProcess
+  canceled: boolean
+  plan?: RunPlan
+  started: number
+}
+
+const runs = new Map<string, ActiveRun>()
+
+function mcpScriptPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'worky-mcp.cjs') : join(app.getAppPath(), 'resources', 'worky-mcp.cjs')
+}
+
+function runDir(): string {
+  const dir = join(app.getPath('userData'), 'runs')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+function buildMcp(runId: string, bridge: ToolBridge): McpLaunch {
+  const env = {
+    ELECTRON_RUN_AS_NODE: '1',
+    WORKY_BRIDGE_URL: bridge.url,
+    WORKY_BRIDGE_TOKEN: bridge.token,
+    WORKY_RUN_ID: runId
+  }
+  const launch = { command: process.execPath, args: [mcpScriptPath()], env }
+  const file = join(runDir(), `mcp-${runId}.json`)
+  writeFileSync(file, JSON.stringify({ mcpServers: { worky: { type: 'stdio', ...launch } } }, null, 2))
+  return { ...launch, claudeConfigFile: file }
+}
+
+export function labelForRun(runId: string): string {
+  const plan = runs.get(runId)?.plan
+  return plan ? PROVIDERS[plan.provider].name : 'Worky'
+}
+
+export async function availableProviders(): Promise<ProviderId[]> {
+  const settings = getSettings()
+  const statuses = await Promise.all(PROVIDER_IDS.filter((id) => settings.providers[id].enabled).map((id) => ensureStatus(id)))
+  return statuses.filter((s) => s.installed).map((s) => s.id)
+}
+
+export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge): Promise<void> {
+  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now() }
+  runs.set(req.runId, run)
+  const tried: ProviderId[] = []
+  try {
+    // Re-detect lazily so an agent installed while Worky was open is picked up.
+    let available = await availableProviders()
+    if (available.length === 0) {
+      await Promise.all(PROVIDER_IDS.map(detectProvider))
+      available = await availableProviders()
+    }
+    const settings = getSettings()
+    for (;;) {
+      const plan = planRun(req, settings, available, tried)
+      if (!plan) {
+        send({
+          type: 'error',
+          runId: req.runId,
+          message:
+            tried.length > 0
+              ? `None of your agents could complete this run (${tried.map((p) => PROVIDERS[p].name).join(', ')}). Check that each CLI is signed in.`
+              : 'No agent CLI is installed or enabled. Open Settings → Agents to install and sign in to Claude Code, Codex, Antigravity or OpenCode.'
+        })
+        send({ type: 'done', runId: req.runId, status: 'error', durationMs: Date.now() - run.started })
+        return
+      }
+      tried.push(plan.provider)
+      run.plan = plan
+      send({ type: 'plan', runId: req.runId, plan })
+      const { outcome, errors } = await execute(req, plan, run, send, bridge)
+      if (outcome === 'retry' && settings.autoFallback && !run.canceled) {
+        const next = planRun(req, settings, available, tried)
+        if (next) {
+          // The first agent never really started, so its error becomes a notice, not a failure.
+          const why = errors[0]?.split('\n')[0]?.slice(0, 160)
+          send({
+            type: 'notice',
+            runId: req.runId,
+            level: 'warn',
+            message: `${PROVIDERS[plan.provider].name} couldn't start${why ? ` (${why})` : ''} — switching to ${PROVIDERS[next.provider].name}.`
+          })
+          continue
+        }
+      }
+      for (const message of errors) send({ type: 'error', runId: req.runId, message })
+      const status = run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error'
+      send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - run.started })
+      return
+    }
+  } catch (err: any) {
+    send({ type: 'error', runId: req.runId, message: String(err?.message ?? err) })
+    send({ type: 'done', runId: req.runId, status: 'error', durationMs: Date.now() - run.started })
+  } finally {
+    runs.delete(req.runId)
+    const cfg = join(runDir(), `mcp-${req.runId}.json`)
+    if (existsSync(cfg)) rmSync(cfg, { force: true })
+  }
+}
+
+type Outcome = { outcome: 'ok' | 'error' | 'retry'; errors: string[] }
+
+/**
+ * Runs one agent attempt. Resolves 'ok', 'error' (the agent ran but failed) or 'retry'
+ * (it never really started). Errors are returned, not sent, so a fallback can soften them.
+ */
+function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bridge: ToolBridge): Promise<Outcome> {
+  return new Promise(async (done) => {
+    const attemptStart = Date.now()
+    const errors: string[] = []
+    let settled = false
+    const resolve = (outcome: Outcome['outcome']) => {
+      if (settled) return
+      settled = true
+      done({ outcome, errors })
+    }
+    const settings = getSettings()
+    const status = await ensureStatus(plan.provider)
+    if (!status.path) return resolve('retry')
+    const adapter = ADAPTERS[plan.provider]
+    const cwd = req.cwd || settings.workspace || homedir()
+    const argsSafe = canPassArgsSafely(status.path)
+    const sessionId = req.sessions?.[plan.provider]
+    // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
+    const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
+    const instructions = workyInstructions({ mode, cwd, plan, userName: settings.userName })
+    const fold = adapter.foldsContext({ argsSafe })
+    const prompt = fold && !sessionId ? withContext(req.prompt, instructions) : req.prompt
+    const mcp = plan.browserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
+
+    const inv = adapter.build({
+      runId: req.runId,
+      prompt,
+      instructions,
+      foldInstructions: fold,
+      plan,
+      cwd,
+      sessionId,
+      autonomy: req.autonomy ?? settings.autonomy,
+      mcp,
+      argsSafe
+    })
+
+    const relay: Send = (e) => {
+      if (e.type === 'error') errors.push(e.message)
+      else send(e)
+    }
+    const parser = adapter.parser(req.runId, relay)
+    let stderrTail: string[] = []
+    let stdoutBuf = ''
+    let proc: SpawnedProcess
+    try {
+      proc = spawnCli(status.path, inv.args, { cwd, env: childEnv(inv.env), stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (err: any) {
+      errors.push(`Couldn't launch ${PROVIDERS[plan.provider].name}: ${err?.message ?? err}`)
+      return resolve('retry')
+    }
+    run.proc = proc
+    const child = proc.child
+
+    child.on('error', (err) => {
+      errors.push(`Couldn't launch ${PROVIDERS[plan.provider].name}: ${err.message}`)
+      resolve('retry')
+    })
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdoutBuf += chunk
+      let nl: number
+      while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
+        const line = stdoutBuf.slice(0, nl)
+        stdoutBuf = stdoutBuf.slice(nl + 1)
+        if (line.trim()) parser.line(line)
+      }
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      for (const line of chunk.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        stderrTail.push(line)
+        if (stderrTail.length > 40) stderrTail = stderrTail.slice(-40)
+        send({ type: 'log', runId: req.runId, line })
+      }
+    })
+    if (inv.stdin !== undefined) {
+      child.stdin?.on('error', () => {})
+      child.stdin?.write(inv.stdin)
+    }
+    child.stdin?.end()
+
+    child.on('close', (code) => {
+      if (stdoutBuf.trim()) parser.line(stdoutBuf)
+      parser.end()
+      if (run.canceled) return resolve('error')
+      const errorSeen = errors.length > 0
+      if (code === 0 && !errorSeen) return resolve('ok')
+      const tail = stderrTail.slice(-6).join('\n').trim()
+      const quickFail = Date.now() - attemptStart < 15000 && !parser.hadOutput()
+      if (!errorSeen) {
+        const hint = /auth|login|log in|sign in|unauthori[sz]ed|credential|api key/i.test(tail)
+          ? `\n\nSign in once from a terminal: ${PROVIDERS[plan.provider].loginHint}`
+          : ''
+        errors.push(`${PROVIDERS[plan.provider].name} exited with code ${code}.${tail ? `\n\n${tail}` : ''}${hint}`)
+      }
+      resolve(quickFail ? 'retry' : 'error')
+    })
+  })
+}
+
+export function cancelRun(runId: string) {
+  const run = runs.get(runId)
+  if (!run) return
+  run.canceled = true
+  if (run.proc) killTree(run.proc.child)
+}
+
+export function cancelAll() {
+  for (const id of runs.keys()) cancelRun(id)
+}

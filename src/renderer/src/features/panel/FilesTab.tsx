@@ -1,0 +1,280 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  File,
+  FileBraces,
+  FileCode,
+  FileImage,
+  FilePenLine,
+  FileText,
+  Folder,
+  FolderOpen,
+  RotateCw
+} from 'lucide-react'
+import { useApp } from '@/store/app'
+import { useThreads, type Thread } from '@/store/threads'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Spinner } from '@/components/form'
+import { cn, copyText, folderName } from '@/lib/utils'
+
+type Entry = { name: string; path: string; dir: boolean }
+
+const CODE = /\.(tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|vue|svelte|css|scss|less|html|sql|sh|ps1|bat|lua|dart|zig)$/i
+const DATA = /\.(json|jsonc|ya?ml|toml|xml|ini|env|lock)$/i
+const DOC = /\.(md|mdx|txt|rst|csv|log|pdf|docx?)$/i
+const IMG = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i
+
+function iconFor(name: string) {
+  if (CODE.test(name)) return <FileCode className="text-sky-500" />
+  if (DATA.test(name)) return <FileBraces className="text-amber-500" />
+  if (DOC.test(name)) return <FileText className="text-muted-foreground" />
+  if (IMG.test(name)) return <FileImage className="text-emerald-500" />
+  return <File className="text-muted-foreground" />
+}
+
+const sep = (p: string) => (p.includes('\\') ? '\\' : '/')
+const isAbs = (p: string) => p.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('\\\\')
+
+function relative(path: string, root: string): string {
+  return path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, '') : path
+}
+
+/** Files the agent created or edited in this chat, newest first. */
+function changedFiles(thread: Thread | undefined, root: string | null): string[] {
+  if (!thread) return []
+  const out: string[] = []
+  for (const m of thread.messages) {
+    for (const p of m.parts) {
+      if (p.kind !== 'tool' || !/edit|write/i.test(p.tool.name) || !p.tool.title || p.tool.status === 'error') continue
+      for (const raw of p.tool.title.split(/,\s*/)) {
+        const f = raw.trim()
+        if (!f) continue
+        const abs = isAbs(f) || !root ? f : root + sep(root) + f
+        if (!out.includes(abs)) out.unshift(abs)
+      }
+    }
+  }
+  return out.slice(0, 30)
+}
+
+function Row({ depth, active, onClick, children }: { depth: number; active?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{ paddingLeft: 10 + depth * 14 }}
+      className={cn(
+        'flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] transition-colors [&_svg]:size-4 [&_svg]:shrink-0',
+        active ? 'bg-accent text-foreground' : 'text-foreground/85 hover:bg-accent/60'
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Dir({ path, depth, version, selected, onOpen }: { path: string; depth: number; version: number; selected: string | null; onOpen: (p: string) => void }) {
+  const [entries, setEntries] = useState<Entry[] | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.worky.fs.list(path).then((e) => alive && setEntries(e))
+    return () => {
+      alive = false
+    }
+  }, [path, version])
+
+  if (!entries) return <div style={{ paddingLeft: 12 + depth * 14 }} className="py-1"><Spinner className="size-3.5" /></div>
+  if (entries.length === 0 && depth === 0) return <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">This folder is empty.</p>
+  return (
+    <>
+      {entries.map((e) =>
+        e.dir ? (
+          <DirNode key={e.path} entry={e} depth={depth} version={version} selected={selected} onOpen={onOpen} />
+        ) : (
+          <Row key={e.path} depth={depth} active={selected === e.path} onClick={() => onOpen(e.path)}>
+            <span className="w-3.5 shrink-0" />
+            {iconFor(e.name)}
+            <span className="truncate">{e.name}</span>
+          </Row>
+        )
+      )}
+    </>
+  )
+}
+
+function DirNode({ entry, depth, version, selected, onOpen }: { entry: Entry; depth: number; version: number; selected: string | null; onOpen: (p: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Row depth={depth} onClick={() => setOpen(!open)}>
+        <ChevronRight className={cn('!size-3.5 text-muted-foreground transition-transform', open && 'rotate-90')} />
+        {open ? <FolderOpen className="text-muted-foreground" /> : <Folder className="text-muted-foreground" />}
+        <span className="truncate">{entry.name}</span>
+      </Row>
+      {open && <Dir path={entry.path} depth={depth + 1} version={version} selected={selected} onOpen={onOpen} />}
+    </>
+  )
+}
+
+function Preview({ path, root, version, onBack }: { path: string; root: string; version: number; onBack: () => void }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof window.worky.fs.read>> | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    setData(null)
+    void window.worky.fs.read(path).then(setData)
+  }, [path, version])
+  const lines = useMemo(() => (data?.text ? data.text.split('\n').slice(0, 6000) : []), [data])
+  const name = path.split(/[\\/]/).pop()
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
+        <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label="Back to files">
+          <ArrowLeft />
+        </Button>
+        <span className="flex size-4 items-center [&_svg]:size-4">{iconFor(name ?? '')}</span>
+        <div className="min-w-0 flex-1 px-1">
+          <div className="truncate text-[13px] font-medium">{name}</div>
+        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              onClick={async () => {
+                if (await copyText(path)) {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1400)
+                }
+              }}
+              aria-label="Copy path"
+            >
+              {copied ? <Check /> : <Copy />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{copied ? 'Copied' : 'Copy path'}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => window.worky.shell.openPath(path)} aria-label="Open">
+              <ExternalLink />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Open with default app</TooltipContent>
+        </Tooltip>
+      </div>
+      <div className="truncate border-b bg-muted/30 px-4 py-1.5 font-mono text-[11px] text-muted-foreground">{relative(path, root)}</div>
+      {!data ? (
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner />
+        </div>
+      ) : data.error || data.binary ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
+          <p className="text-sm text-muted-foreground">{data.error ? 'This file can’t be read.' : 'Preview isn’t available for this file type.'}</p>
+          <Button variant="outline" size="sm" onClick={() => window.worky.shell.openPath(path)}>
+            <ExternalLink /> Open with default app
+          </Button>
+        </div>
+      ) : (
+        <div className="scroll-thin selectable flex-1 overflow-auto py-2 font-mono text-[12px] leading-[1.65]">
+          {lines.map((l, i) => (
+            <div key={i} className="flex hover:bg-muted/40">
+              <span className="w-12 shrink-0 pr-4 text-right text-muted-foreground/50 select-none">{i + 1}</span>
+              <span className="pr-4 whitespace-pre">{l || ' '}</span>
+            </div>
+          ))}
+          {data.truncated && <div className="px-4 pt-3 font-sans text-xs text-muted-foreground">Showing the first 256 KB.</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function FilesTab() {
+  const workspace = useApp((s) => s.settings?.workspace ?? null)
+  const update = useApp((s) => s.update)
+  const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
+  const running = useThreads((s) => Object.keys(s.runs).length)
+  const [version, setVersion] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
+  const changed = useMemo(() => changedFiles(thread, workspace), [thread, workspace])
+
+  // Refresh the tree whenever an agent run finishes — that's when files change.
+  useEffect(() => {
+    if (running === 0) setVersion((v) => v + 1)
+  }, [running])
+  useEffect(() => setSelected(null), [workspace])
+
+  if (!workspace) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center px-10 text-center">
+        <span className="flex size-12 items-center justify-center rounded-2xl bg-muted">
+          <FolderOpen className="size-5 text-muted-foreground" />
+        </span>
+        <div className="mt-4 text-sm font-medium">No folder open</div>
+        <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">Open a project folder to browse its files and see what the agent changes.</p>
+        <Button
+          className="mt-5"
+          onClick={async () => {
+            const dir = await window.worky.dialog.pickFolder()
+            if (dir) void update({ workspace: dir })
+          }}
+        >
+          <FolderOpen /> Open folder
+        </Button>
+      </div>
+    )
+  }
+
+  if (selected) return <Preview path={selected} root={workspace} version={version} onBack={() => setSelected(null)} />
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+        <Folder className="size-4 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={workspace}>
+          {folderName(workspace)}
+        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setVersion((v) => v + 1)} aria-label="Refresh">
+              <RotateCw />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Refresh</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => window.worky.shell.openPath(workspace)} aria-label="Open in file manager">
+              <ExternalLink />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Open in file manager</TooltipContent>
+        </Tooltip>
+      </div>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <div className="p-2">
+          {changed.length > 0 && (
+            <div className="mb-3">
+              <div className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Changed in this chat</div>
+              {changed.map((f) => (
+                <Row key={f} depth={0} active={selected === f} onClick={() => setSelected(f)}>
+                  <FilePenLine className="text-brand" />
+                  <span className="truncate">{f.split(/[\\/]/).pop()}</span>
+                  <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">{relative(f, workspace).split(/[\\/]/).slice(0, -1).join('/')}</span>
+                </Row>
+              ))}
+              <div className="mx-2.5 mt-3 border-t" />
+            </div>
+          )}
+          <Dir path={workspace} depth={0} version={version} selected={selected} onOpen={setSelected} />
+        </div>
+      </div>
+    </div>
+  )
+}

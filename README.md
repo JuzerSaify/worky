@@ -1,0 +1,87 @@
+<div align="center">
+
+<img src="build/icon.png" width="88" alt="Worky" />
+
+# Worky
+
+**One desktop super-agent for code and everything else.**
+Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you already pay for.
+
+[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest) · [Build from source](#build-from-source)
+
+</div>
+
+![Worky home](docs/screenshots/home.png)
+
+## What it does
+
+- **A super-agent that routes every task.** Worky reads each request, works out what kind of task it is (coding, debugging, architecture, research, browser, writing, files) and how hard it is, then sends it to the best agent you have installed at the right reasoning effort. You can also pick a model and effort yourself in the composer.
+- **Uses your existing plans.** Worky drives the official CLIs — `claude`, `codex`, `agy` and `opencode` — using the sessions you’re already signed in to. No API keys, no proxy, nothing leaves your machine except what those CLIs already send.
+- **Its own browser, with a live agent cursor.** When a task needs the web, the agent drives a built-in browser through Worky’s MCP tools (navigate, snapshot, click, type, press, scroll, screenshot). You watch its cursor glide, click and type in the side panel. Sign-ins persist in an isolated profile.
+- **Agent workspace.** A right-hand panel with **Files** (browse the project, preview files, see what the agent changed in this chat) and **Browser**.
+- **Automatic fallback.** If an agent can’t start (not signed in, quota hit), Worky switches to the next best one and tells you why.
+- **Built for first launch.** A guided onboarding detects your installed agents, shows install commands for the missing ones, and sets sensible defaults.
+
+<table>
+<tr>
+<td><img src="docs/screenshots/browser.png" alt="Agent browser with live cursor" /></td>
+<td><img src="docs/screenshots/files.png" alt="Files panel" /></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/onboarding.png" alt="Onboarding" /></td>
+<td><img src="docs/screenshots/dark.png" alt="Dark mode" /></td>
+</tr>
+</table>
+
+## Install
+
+1. Download **Worky-Setup-x.y.z.exe** from [Releases](https://github.com/JuzerSaify/worky/releases/latest) (or the portable `.exe`).
+2. Install at least one agent CLI and sign in once in a terminal:
+
+| Agent | Install | Sign in |
+| --- | --- | --- |
+| Claude Code | `irm https://claude.ai/install.ps1 \| iex` | run `claude` |
+| Codex | `npm install -g @openai/codex` | `codex login` |
+| Antigravity | `winget install Google.AntigravityCLI` | run `agy` |
+| OpenCode | `npm install -g opencode-ai` | `opencode auth login` |
+
+3. Launch Worky — onboarding finds the agents automatically.
+
+> The Windows build isn’t code-signed yet, so SmartScreen may warn on first run: choose **More info → Run anyway**.
+
+## How it works
+
+```
+ You ─► Composer ─► Super-agent router ──► claude -p --output-format stream-json --effort …
+                     (task type + difficulty)  codex exec --json -c model_reasoning_effort=…
+                                               agy --input-format stream-json --effort …
+                                               opencode run --format json --variant …
+                              │
+           unified event stream (text, tool calls, sessions, usage) ─► chat UI
+                              │
+   Worky MCP server (stdio) ◄─┴─► loopback bridge ─► built-in browser + agent cursor
+```
+
+- **Router** (`src/main/agent/router.ts`) — classifies the task, scores difficulty, ranks agents per task type, keeps conversations on the same agent for context, and maps effort to what each CLI supports.
+- **Adapters** (`src/main/providers/adapters.ts`) — build each CLI’s headless command and translate its JSON stream into one event format. Sessions are resumed per chat.
+- **Browser tools** (`src/main/browser`, `resources/worky-mcp.cjs`) — an MCP server launched by the agent CLI (run by the Worky executable itself, so no Node install is needed). Real input events are dispatched with `sendInputEvent`; the cursor animates before each action.
+- **Permissions** — Read-only, Balanced (edits + common dev commands) or Full access, mapped to each CLI’s own permission/sandbox flags.
+
+## Build from source
+
+```bash
+npm install
+npm run dev        # run with hot reload
+npm run typecheck
+npm run dist:win   # Windows installer + portable exe in release/
+```
+
+Pushing a tag like `v0.1.0` runs the GitHub Actions workflow, which builds the Windows `.exe` files and attaches them to a GitHub Release.
+
+## Tech
+
+Electron · React 19 · TypeScript · Tailwind CSS v4 · [shadcn/ui](https://ui.shadcn.com) (Radix) · Lucide icons · Zustand · electron-vite · electron-builder
+
+## License
+
+MIT

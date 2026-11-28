@@ -1,0 +1,74 @@
+import { useRef, useState } from 'react'
+import { FolderTree, Globe, X } from 'lucide-react'
+import { useApp, type PanelTab } from '@/store/app'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn, isMac } from '@/lib/utils'
+import { AgentBrowser } from './AgentBrowser'
+import { FilesTab } from './FilesTab'
+
+/**
+ * The agent workspace: Files and Browser. It stays mounted while hidden so the browser keeps
+ * its page and sign-ins; the agent re-opens it automatically when it needs the browser.
+ */
+export function AgentPanel() {
+  const open = useApp((s) => s.panelOpen)
+  const tab = useApp((s) => s.panelTab)
+  const width = useApp((s) => s.panelWidth)
+  const setPanel = useApp((s) => s.setPanel)
+  const setWidth = useApp((s) => s.setPanelWidth)
+  const [dragging, setDragging] = useState(false)
+  const start = useRef({ x: 0, w: 0 })
+
+  return (
+    <aside
+      className={cn('relative flex shrink-0 flex-col overflow-hidden bg-background', open && 'border-l', !dragging && 'transition-[width] duration-200 ease-out')}
+      style={{ width: open ? width : 0 }}
+      aria-hidden={!open}
+    >
+      <div
+        onPointerDown={(e) => {
+          start.current = { x: e.clientX, w: width }
+          setDragging(true)
+          ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          if (!dragging) return
+          const max = Math.max(440, window.innerWidth * 0.62)
+          setWidth(Math.min(max, Math.max(360, start.current.w + (start.current.x - e.clientX))))
+        }}
+        onPointerUp={() => setDragging(false)}
+        className={cn('absolute inset-y-0 left-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-ring/40', dragging && 'bg-ring/50')}
+      />
+      {dragging && <div className="fixed inset-0 z-30 cursor-col-resize" />}
+
+      <header className={cn('drag flex h-12 shrink-0 items-center gap-2 border-b px-3', !isMac && 'pr-[148px]')} style={{ minWidth: 360 }}>
+        <Tabs value={tab} onValueChange={(v) => setPanel(true, v as PanelTab)}>
+          <TabsList className="h-8">
+            <TabsTrigger value="files" className="gap-1.5 px-3 text-[13px]">
+              <FolderTree /> Files
+            </TabsTrigger>
+            <TabsTrigger value="browser" className="gap-1.5 px-3 text-[13px]">
+              <Globe /> Browser
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex-1" />
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setPanel(false)} aria-label="Close workspace">
+          <X />
+        </Button>
+      </header>
+
+      <div className="relative flex-1" style={{ minWidth: 360 }}>
+        {tab === 'files' && (
+          <div className="absolute inset-0">
+            <FilesTab />
+          </div>
+        )}
+        <div className={cn('absolute inset-0', tab === 'browser' ? 'visible' : 'invisible')}>
+          <AgentBrowser />
+        </div>
+      </div>
+    </aside>
+  )
+}

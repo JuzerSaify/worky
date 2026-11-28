@@ -1,0 +1,261 @@
+import { create } from 'zustand'
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
+import type { AgentEvent, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
+import { uid } from '@/lib/utils'
+
+export interface ToolCall {
+  id: string
+  name: string
+  title?: string
+  input?: string
+  output?: string
+  status: ToolStatus
+  startedAt: number
+  endedAt?: number
+}
+
+export type Part =
+  | { kind: 'text'; text: string }
+  | { kind: 'thinking'; text: string }
+  | { kind: 'tool'; tool: ToolCall }
+  | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+
+export type RunStatus = 'running' | 'success' | 'error' | 'canceled'
+
+export interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  parts: Part[]
+  createdAt: number
+  runId?: string
+  plan?: RunPlan
+  status?: RunStatus
+  error?: string
+  durationMs?: number
+  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
+  logs?: string[]
+}
+
+export interface Thread {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  workspace: string | null
+  mode: WorkMode
+  sessions: Partial<Record<ProviderId, string>>
+  lastProvider?: ProviderId
+  messages: Message[]
+}
+
+interface ThreadState {
+  threads: Record<string, Thread>
+  activeId: string | null
+  /** runId → [threadId, messageId] */
+  runs: Record<string, [string, string]>
+
+  create(opts: { workspace: string | null; mode: WorkMode }): string
+  setActive(id: string | null): void
+  rename(id: string, title: string): void
+  remove(id: string): void
+  clearAll(): void
+  addTurn(threadId: string, prompt: string): { runId: string; messageId: string }
+  apply(e: AgentEvent): void
+}
+
+/** Persists tasks to a JSON file in the app data folder, debounced so streaming stays smooth. */
+const fileStorage: StateStorage = (() => {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let pending: [string, string] | null = null
+  const flush = () => {
+    if (pending) void window.worky.store.set(pending[0], pending[1])
+    pending = null
+  }
+  window.addEventListener('beforeunload', flush)
+  return {
+    getItem: async (k) => (await window.worky.store.get(k)) ?? localStorage.getItem(k),
+    setItem: (k, v) => {
+      pending = [k, v]
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(flush, 600)
+    },
+    removeItem: (k) => void window.worky.store.set(k, '{}')
+  }
+})()
+
+function titleFrom(prompt: string): string {
+  const t = prompt.replace(/\s+/g, ' ').trim()
+  return t.length > 52 ? t.slice(0, 50).trimEnd() + '…' : t || 'New task'
+}
+
+function patchMessage(state: ThreadState, runId: string, fn: (m: Message, t: Thread) => void): Partial<ThreadState> | ThreadState {
+  const ref = state.runs[runId]
+  if (!ref) return state
+  const [threadId, messageId] = ref
+  const thread = state.threads[threadId]
+  if (!thread) return state
+  const idx = thread.messages.findIndex((m) => m.id === messageId)
+  if (idx < 0) return state
+  const msg: Message = { ...thread.messages[idx], parts: [...thread.messages[idx].parts] }
+  const nextThread: Thread = { ...thread, sessions: { ...thread.sessions }, messages: [...thread.messages] }
+  fn(msg, nextThread)
+  nextThread.messages[idx] = msg
+  nextThread.updatedAt = Date.now()
+  return { threads: { ...state.threads, [threadId]: nextThread } }
+}
+
+export const useThreads = create<ThreadState>()(
+  persist(
+    (set, get) => ({
+      threads: {},
+      activeId: null,
+      runs: {},
+
+      create({ workspace, mode }) {
+        const id = uid('th')
+        const now = Date.now()
+        const thread: Thread = { id, title: 'New task', createdAt: now, updatedAt: now, workspace, mode, sessions: {}, messages: [] }
+        set({ threads: { ...get().threads, [id]: thread }, activeId: id })
+        return id
+      },
+      setActive(id) {
+        set({ activeId: id })
+      },
+      rename(id, title) {
+        const t = get().threads[id]
+        if (!t) return
+        set({ threads: { ...get().threads, [id]: { ...t, title: title.trim() || t.title } } })
+      },
+      remove(id) {
+        const threads = { ...get().threads }
+        delete threads[id]
+        const activeId = get().activeId === id ? null : get().activeId
+        set({ threads, activeId })
+      },
+      clearAll() {
+        set({ threads: {}, activeId: null, runs: {} })
+      },
+      addTurn(threadId, prompt) {
+        const t = get().threads[threadId]
+        const runId = uid('run')
+        const now = Date.now()
+        const user: Message = { id: uid('m'), role: 'user', text: prompt, parts: [], createdAt: now }
+        const assistant: Message = { id: uid('m'), role: 'assistant', text: '', parts: [], createdAt: now, runId, status: 'running' }
+        const next: Thread = {
+          ...t,
+          title: t.messages.length === 0 ? titleFrom(prompt) : t.title,
+          updatedAt: now,
+          messages: [...t.messages, user, assistant]
+        }
+        set({ threads: { ...get().threads, [threadId]: next }, runs: { ...get().runs, [runId]: [threadId, assistant.id] } })
+        return { runId, messageId: assistant.id }
+      },
+      apply(e) {
+        set((state) =>
+          patchMessage(state, e.runId, (m, t) => {
+            const last = m.parts[m.parts.length - 1]
+            switch (e.type) {
+              case 'plan':
+                m.plan = e.plan
+                t.lastProvider = e.plan.provider
+                break
+              case 'text':
+                if (last?.kind === 'text') m.parts[m.parts.length - 1] = { kind: 'text', text: last.text + e.delta }
+                else m.parts.push({ kind: 'text', text: e.delta.replace(/^\n+/, '') })
+                m.text += e.delta
+                break
+              case 'thinking':
+                if (last?.kind === 'thinking') m.parts[m.parts.length - 1] = { kind: 'thinking', text: last.text + e.delta }
+                else m.parts.push({ kind: 'thinking', text: e.delta })
+                break
+              case 'tool': {
+                const i = m.parts.findIndex((p) => p.kind === 'tool' && p.tool.id === e.toolId)
+                if (i >= 0) {
+                  const prev = (m.parts[i] as { kind: 'tool'; tool: ToolCall }).tool
+                  m.parts[i] = {
+                    kind: 'tool',
+                    tool: {
+                      ...prev,
+                      name: prev.name === 'tool' ? e.name : prev.name,
+                      title: e.title || prev.title,
+                      input: e.input ?? prev.input,
+                      output: e.output ?? prev.output,
+                      status: e.status,
+                      endedAt: e.status === 'running' ? undefined : Date.now()
+                    }
+                  }
+                } else {
+                  m.parts.push({
+                    kind: 'tool',
+                    tool: {
+                      id: e.toolId,
+                      name: e.name,
+                      title: e.title,
+                      input: e.input,
+                      output: e.output,
+                      status: e.status,
+                      startedAt: Date.now(),
+                      endedAt: e.status === 'running' ? undefined : Date.now()
+                    }
+                  })
+                }
+                break
+              }
+              case 'session':
+                t.sessions[e.provider] = e.sessionId
+                break
+              case 'usage':
+                m.usage = {
+                  inputTokens: e.inputTokens ?? m.usage?.inputTokens,
+                  outputTokens: e.outputTokens ?? m.usage?.outputTokens,
+                  costUsd: e.costUsd ?? m.usage?.costUsd
+                }
+                break
+              case 'notice':
+                m.parts.push({ kind: 'notice', level: e.level, text: e.message })
+                break
+              case 'log':
+                m.logs = [...(m.logs ?? []), e.line].slice(-80)
+                break
+              case 'error':
+                m.error = m.error ? `${m.error}\n\n${e.message}` : e.message
+                break
+              case 'done':
+                m.status = e.status
+                m.durationMs = e.durationMs
+                // Close any tool rows the agent never reported back on.
+                m.parts = m.parts.map((p) =>
+                  p.kind === 'tool' && p.tool.status === 'running' ? { kind: 'tool', tool: { ...p.tool, status: e.status === 'success' ? 'done' : 'error', endedAt: Date.now() } } : p
+                )
+                break
+            }
+          })
+        )
+        if (e.type === 'done') {
+          const runs = { ...get().runs }
+          delete runs[e.runId]
+          set({ runs })
+        }
+      }
+    }),
+    {
+      name: 'worky.threads.v1',
+      storage: createJSONStorage(() => fileStorage),
+      partialize: (s) => ({ threads: s.threads, activeId: s.activeId }),
+      onRehydrateStorage: () => (state) => {
+        // Runs can't survive a restart; mark anything left running as canceled.
+        if (!state) return
+        for (const t of Object.values(state.threads)) {
+          t.messages = t.messages.map((m) => (m.status === 'running' ? { ...m, status: 'canceled' } : m))
+        }
+      }
+    }
+  )
+)
+
+export function activeRunFor(thread: Thread | undefined): Message | undefined {
+  if (!thread) return undefined
+  const last = thread.messages[thread.messages.length - 1]
+  return last?.role === 'assistant' && last.status === 'running' ? last : undefined
+}
