@@ -23,6 +23,8 @@ interface AppState {
   settingsOpen: boolean
   settingsSection: SettingsSection
   paletteOpen: boolean
+  /** A file the agent asked to show in the Files panel. */
+  preview: { path: string; nonce: number } | null
   toasts: Toast[]
 
   load(): Promise<void>
@@ -34,6 +36,7 @@ interface AppState {
   openSettings(section?: SettingsSection): void
   closeSettings(): void
   setPalette(open: boolean): void
+  showFile(path: string): void
   toast(t: Omit<Toast, 'id'>): void
   dismissToast(id: string): void
 }
@@ -66,6 +69,7 @@ export const useApp = create<AppState>((set, get) => ({
   settingsOpen: false,
   settingsSection: 'general',
   paletteOpen: false,
+  preview: null,
   toasts: [],
 
   async load() {
@@ -109,6 +113,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setPalette(open) {
     set({ paletteOpen: open })
+  },
+  showFile(path) {
+    set({ preview: { path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
+    saveLayout(get())
   },
   toast(t) {
     const fn = t.tone === 'success' ? sonner.success : t.tone === 'danger' ? sonner.error : sonner

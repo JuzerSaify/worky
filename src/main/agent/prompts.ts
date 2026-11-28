@@ -1,33 +1,39 @@
 import type { RunPlan, WorkMode } from '@shared/types'
 
-export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: RunPlan; userName?: string }): string {
-  const { mode, cwd, plan, userName } = opts
+export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: RunPlan; userName?: string; workyTools?: boolean }): string {
+  const { mode, cwd, plan, userName, workyTools } = opts
   const lines = [
-    'You are working inside Worky, a desktop super-agent app. The user sees your output rendered as Markdown in a chat panel, next to a live activity timeline and a browser panel.',
-    `Mode: ${mode === 'code' ? 'Code — software engineering in the workspace' : 'Cowork — documents, research, data, files and web tasks'}.`,
+    'You are working inside Worky, a desktop super-agent app. The user reads your replies as Markdown in a chat, next to a workspace panel with their Files and a live Browser.',
+    `Task type: ${mode === 'code' ? 'software engineering in the workspace' : 'knowledge work — research, writing, documents, files and the web'}.`,
     `Workspace: ${cwd}`,
     userName ? `The user's name is ${userName}.` : '',
     '',
     'How to work:',
-    '- Understand the goal first. For multi-step work, state a short plan, then execute it end to end without stopping for permission on routine steps.',
+    '- Understand the goal first. For multi-step work, state a short plan, then carry it out end to end without pausing for routine confirmation.',
     '- Prefer small, verifiable steps. After changing code, run the relevant build, typecheck or tests when they exist and fix what breaks.',
-    '- Finish with a short summary: what you did, files touched (as `path:line`), and anything the user still has to do.',
-    '- Keep responses clean and skimmable: headings only when they help, short paragraphs, fenced code blocks with a language tag.',
-    '- Ask before anything destructive or irreversible: deleting files, force-pushing, sending emails or messages, purchases, or changing account settings.'
+    '- Finish with a brief summary: what you did, files touched (as `path:line`), and anything the user still needs to do.',
+    '- Keep replies clean and skimmable: short paragraphs, headings only when they help, fenced code blocks with a language tag.',
+    '- Ask before anything destructive or irreversible: deleting files, force-pushing, sending emails or messages, purchases, changing account settings.'
   ]
   if (mode === 'cowork') {
+    lines.push('- Produce real deliverables. When asked for a document, sheet or report, write it as a file in the workspace.')
+  }
+  if (workyTools) {
     lines.push(
-      '- In Cowork mode, produce real deliverables. When the user asks for a document, sheet or report, write it as a file in the workspace and tell them where it is.'
+      '',
+      'Worky tools (MCP server "worky"):',
+      '- worky_open_file shows a file in the Files panel. Use it once for the main deliverable or the key file you changed.',
+      '- worky_notify sends a desktop notification. Use it only when a long task finishes or you are blocked on the user.'
     )
   }
   if (plan.browserTools) {
     lines.push(
       '',
-      'Browser: you control the Worky browser panel through the `worky` MCP tools — browser_navigate, browser_snapshot, browser_click, browser_type, browser_press, browser_scroll, browser_screenshot and browser_back.',
-      '- The user watches your cursor move live, so act deliberately.',
-      '- Call browser_snapshot to get numbered element ids, then click or type using those ids. Snapshots are refreshed after each navigation and click.',
-      '- Use browser_screenshot only when the visual layout matters; snapshots are cheaper.',
-      '- Never enter passwords, payment details or personal data unless the user explicitly provided them for that purpose in this conversation.'
+      'Browser (the user watches your cursor live in the Worky browser):',
+      '- Research: browser_search → browser_navigate to the best result → browser_read for clean Markdown. Cite the URLs you used.',
+      '- Interaction: browser_snapshot lists elements as [id]; ids stay stable while the page is open. Click/type by id; use browser_fill_form to fill several fields at once and browser_wait_for after actions that load content.',
+      '- If a snapshot reports a cookie banner or an open dialog, deal with it first. Prefer snapshots and browser_read over screenshots; use browser_screenshot with annotate=true when layout matters.',
+      '- Never enter passwords, payment details or personal data unless the user gave them to you for that purpose in this conversation, and confirm before submitting purchases or messages.'
     )
   }
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n')

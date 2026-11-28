@@ -27,6 +27,7 @@ const api = {
     onCursor: (cb: (c: CursorCommand) => void) => listen<CursorCommand>('browser:cursor', cb),
     onActivity: (cb: (label: string | null) => void) => listen<string | null>('browser:activity', cb),
     onReveal: (cb: () => void) => listen<void>('browser:reveal', cb),
+    onOpenFile: (cb: (path: string) => void) => listen<string>('panel:open-file', cb),
     clearData: (): Promise<boolean> => ipcRenderer.invoke('app:clearBrowserData')
   },
   dialog: {

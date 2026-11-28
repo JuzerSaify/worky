@@ -71,7 +71,7 @@ function safeJson(line: string): any | null {
 function toolTitle(name: string, input: any): string {
   const i = input ?? {}
   const short = (v: unknown) => clip(String(v ?? ''), 120).replace(/\s+/g, ' ')
-  const n = name.replace(/^mcp__worky__/, '')
+  const n = name.replace(/^mcp__worky__/, '').replace(/^worky_(browser_)/, '$1')
   switch (n) {
     case 'Bash':
     case 'run_command':
@@ -104,14 +104,31 @@ function toolTitle(name: string, input: any): string {
     case 'Task':
     case 'task':
       return short(i.description ?? i.prompt)
-    case 'browser_click':
-      return i.id ? `element ${i.id}` : short(i.text ?? i.selector ?? '')
-    case 'browser_type':
+    case 'browser_search':
+      return short(i.query)
+    case 'browser_find':
       return short(i.text)
+    case 'browser_read':
+      return short(i.selector ?? '')
+    case 'browser_click':
+    case 'browser_hover':
+      return i.text ? short(i.text) : i.id != null ? `#${i.id}` : short(i.selector ?? '')
+    case 'browser_type':
+      return short(i.value ?? i.text)
+    case 'browser_fill_form':
+      return Array.isArray(i.fields) ? `${i.fields.length} field${i.fields.length === 1 ? '' : 's'}` : ''
+    case 'browser_select_option':
+      return short(i.option)
+    case 'browser_wait_for':
+      return short(i.text ?? i.selector ?? '')
     case 'browser_press':
       return short(i.key)
     case 'browser_scroll':
-      return short(i.direction ?? 'down')
+      return i.id != null ? `to #${i.id}` : short(i.direction ?? 'down')
+    case 'worky_open_file':
+      return short(i.path)
+    case 'worky_notify':
+      return short(i.title)
     default: {
       const first = Object.values(i).find((v) => typeof v === 'string')
       return first ? short(first) : ''
@@ -119,9 +136,29 @@ function toolTitle(name: string, input: any): string {
   }
 }
 
+const WORKY_NAMES: Record<string, string> = {
+  browser_search: 'Search the web',
+  browser_navigate: 'Open page',
+  browser_snapshot: 'Inspect page',
+  browser_read: 'Read page',
+  browser_find: 'Find on page',
+  browser_click: 'Click',
+  browser_type: 'Type',
+  browser_fill_form: 'Fill form',
+  browser_select_option: 'Choose option',
+  browser_hover: 'Hover',
+  browser_press: 'Press key',
+  browser_scroll: 'Scroll',
+  browser_wait_for: 'Wait for page',
+  browser_screenshot: 'Screenshot',
+  browser_back: 'Go back',
+  worky_open_file: 'Show file',
+  worky_notify: 'Notify'
+}
+
 function prettyToolName(name: string): string {
-  if (name.startsWith('mcp__worky__browser_')) return 'Browser · ' + name.slice('mcp__worky__browser_'.length)
-  if (name.startsWith('browser_')) return 'Browser · ' + name.slice('browser_'.length)
+  const bare = name.replace(/^mcp__worky__/, '')
+  if (WORKY_NAMES[bare]) return WORKY_NAMES[bare]
   if (name.startsWith('mcp__')) {
     const [, server, tool] = name.split('__')
     return `${server} · ${tool}`
@@ -144,6 +181,8 @@ function prettyToolName(name: string): string {
     grep: 'Search code',
     Glob: 'Find files',
     glob: 'Find files',
+    list: 'List files',
+    LS: 'List files',
     WebFetch: 'Fetch page',
     webfetch: 'Fetch page',
     WebSearch: 'Web search',
@@ -430,7 +469,7 @@ const codex: Adapter = {
               case 'mcp_tool_call': {
                 output = true
                 join.other()
-                const name = item.server === 'worky' ? `browser_${String(item.tool).replace(/^browser_/, '')}` : `mcp__${item.server}__${item.tool}`
+                const name = item.server === 'worky' ? String(item.tool) : `mcp__${item.server}__${item.tool}`
                 const result = item.result?.content?.map((c: any) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n')
                 emit({
                   type: 'tool',

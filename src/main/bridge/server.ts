@@ -1,7 +1,35 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { BROWSER_TOOLS, type BrowserController } from '../browser/controller'
+import { BROWSER_TOOLS, type BrowserController, type ToolDef, type ToolResult } from '../browser/controller'
+
+/** App-level tools every MCP-capable agent gets, browser task or not. */
+export const WORKY_TOOLS: ToolDef[] = [
+  {
+    name: 'worky_open_file',
+    description:
+      "Show a file to the user in Worky's Files panel. Use it to point them at the main deliverable or the key file you changed (a report you wrote, the component you built). Paths may be relative to the workspace.",
+    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }
+  },
+  {
+    name: 'worky_notify',
+    description: 'Send a desktop notification. Use once when a long task (several minutes) finishes or when you are blocked on the user.',
+    inputSchema: {
+      type: 'object',
+      properties: { title: { type: 'string' }, message: { type: 'string' } },
+      required: ['title', 'message']
+    }
+  }
+]
+
+export interface BridgeHooks {
+  /** Provider label shown on the agent cursor. */
+  labelForRun(runId: string): string
+  /** Whether this run's task needs the browser tools. */
+  browserForRun(runId: string): boolean
+  /** Handles worky_* tools. */
+  callWorkyTool(name: string, args: any, runId: string): Promise<ToolResult>
+}
 
 /**
  * Local loopback bridge between the stdio MCP server that agent CLIs spawn
@@ -14,7 +42,7 @@ export class ToolBridge {
 
   constructor(
     private browser: BrowserController,
-    private labelForRun: (runId: string) => string
+    private hooks: BridgeHooks
   ) {}
 
   async start(): Promise<void> {
@@ -24,12 +52,18 @@ export class ToolBridge {
         res.end(JSON.stringify(body))
       }
       if (!this.authorized(req)) return json(401, { error: 'unauthorized' })
+      const runId = String(req.headers['x-worky-run'] ?? '')
       try {
-        if (req.method === 'GET' && req.url === '/tools') return json(200, { tools: BROWSER_TOOLS })
+        if (req.method === 'GET' && req.url === '/tools') {
+          return json(200, { tools: this.hooks.browserForRun(runId) ? [...BROWSER_TOOLS, ...WORKY_TOOLS] : WORKY_TOOLS })
+        }
         if (req.method === 'POST' && req.url === '/call') {
           const body = JSON.parse(await readBody(req))
-          const runId = String(req.headers['x-worky-run'] ?? '')
-          const result = await this.browser.call(String(body.name), body.arguments ?? {}, this.labelForRun(runId))
+          const name = String(body.name)
+          const args = body.arguments ?? {}
+          const result = name.startsWith('worky_')
+            ? await this.hooks.callWorkyTool(name, args, runId)
+            : await this.browser.call(name, args, this.hooks.labelForRun(runId))
           return json(200, result)
         }
         json(404, { error: 'not found' })

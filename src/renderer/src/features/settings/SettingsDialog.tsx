@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sparkles, Sun, User, SlidersHorizontal } from 'lucide-react'
+import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
@@ -12,7 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Field, OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
 import { ProviderCard } from '@/components/providers'
-import { ProviderDot } from '@/components/brand'
+import { Logo, ProviderIcon } from '@/components/brand'
 import { cn, shortPath } from '@/lib/utils'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
@@ -169,14 +169,14 @@ function Models() {
         <div>
           <div className="mb-3 text-sm font-medium">Default model</div>
           <div className="grid grid-cols-2 gap-2">
-            <OptionCard selected={settings.defaultProvider === 'auto'} onClick={() => void update({ defaultProvider: 'auto' })} icon={<Sparkles className="text-brand" />} title="Auto" description="Best agent per task" />
+            <OptionCard selected={settings.defaultProvider === 'auto'} onClick={() => void update({ defaultProvider: 'auto' })} icon={<Logo size={20} />} title="Auto" description="Best agent per task" />
             {PROVIDER_IDS.map((id) => (
               <OptionCard
                 key={id}
                 selected={settings.defaultProvider === id}
                 disabled={!providers[id]?.installed}
                 onClick={() => void update({ defaultProvider: id })}
-                icon={<ProviderDot id={id} />}
+                icon={<ProviderIcon id={id} size={18} />}
                 title={PROVIDERS[id].name}
                 description={providers[id]?.installed ? PROVIDERS[id].strengths[0] : 'Not installed'}
               />

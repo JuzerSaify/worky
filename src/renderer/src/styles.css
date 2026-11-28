@@ -162,6 +162,11 @@
   }
 }
 
+/* Refined iconography: a lighter, consistent stroke for every Lucide icon. */
+svg.lucide {
+  stroke-width: 1.75;
+}
+
 /* Custom title bar: draggable regions, with interactive children opted out. */
 .drag {
   -webkit-app-region: drag;

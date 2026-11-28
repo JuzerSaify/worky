@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, House, Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, House, Settings2, Shield, ShieldAlert, ShieldCheck, Gauge } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode } from '@shared/types'
 import { useApp } from '@/store/app'
@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger
 } from './ui/dropdown-menu'
 import { Button } from './ui/button'
-import { ProviderDot } from './brand'
+import { Logo, ProviderIcon } from './brand'
 
 function Row({ icon, title, detail, selected }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; selected?: boolean }) {
   return (
@@ -43,7 +43,7 @@ export function ModelPicker() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className={pill}>
-          {current === 'auto' ? <Sparkles className="size-3.5 text-brand" /> : <ProviderDot id={current} className="mx-0.5 size-[7px]" />}
+          {current === 'auto' ? <Logo size={15} className="rounded-[4px]" /> : <ProviderIcon id={current} size={15} />}
           {current === 'auto' ? 'Auto' : PROVIDERS[current].name}
           <ChevronDown className="size-3 opacity-50" />
         </Button>
@@ -51,7 +51,7 @@ export function ModelPicker() {
       <DropdownMenuContent align="start" side="top" className="w-72 rounded-xl p-1.5">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Model</DropdownMenuLabel>
         <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void update({ defaultProvider: 'auto' })}>
-          <Row icon={<Sparkles className="text-brand" />} title="Auto" detail="Best agent for each task" selected={current === 'auto'} />
+          <Row icon={<Logo size={18} />} title="Auto" detail="Best agent for each task" selected={current === 'auto'} />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {PROVIDER_IDS.map((id) => {
@@ -60,7 +60,7 @@ export function ModelPicker() {
           return (
             <DropdownMenuItem key={id} disabled={!ready} className="gap-3 rounded-lg py-2" onSelect={() => void update({ defaultProvider: id })}>
               <Row
-                icon={<ProviderDot id={id} />}
+                icon={<ProviderIcon id={id} size={18} />}
                 title={PROVIDERS[id].name}
                 detail={ready ? `${PROVIDERS[id].vendor}${st?.version ? ' · v' + st.version : ''}` : st?.installed ? 'Turned off' : 'Not installed'}
                 selected={current === id}
@@ -104,7 +104,7 @@ export function EffortPicker() {
       <DropdownMenuContent align="start" side="top" className="w-72 rounded-xl p-1.5">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Effort</DropdownMenuLabel>
         <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void update({ effort: 'auto' })}>
-          <Row icon={<Sparkles className="text-brand" />} title="Auto" detail="Matched to how hard each task is" selected={current === 'auto'} />
+          <Row icon={<Gauge className="text-muted-foreground" />} title="Auto" detail="Matched to how hard each task is" selected={current === 'auto'} />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {EFFORT_LEVELS.map((e) => (

@@ -1,63 +1,61 @@
-import { PROVIDERS, PROVIDER_COLORS } from '@shared/providers'
+import { useId } from 'react'
+import { PROVIDERS } from '@shared/providers'
 import type { ProviderId } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import claudeSvg from '@/assets/providers/claude.svg?raw'
+import codexSvg from '@/assets/providers/codex.svg?raw'
+import agySvg from '@/assets/providers/agy.svg?raw'
+import opencodeSvg from '@/assets/providers/opencode.svg?raw'
 
-/** The Worky mark: a soft tile with a continuous "W" stroke and a spark. */
+/** The Worky mark: a monochrome tile with a single continuous "W" stroke. Inverts with the theme. */
 export function Logo({ size = 28, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" className={cn('shrink-0', className)} aria-label="Worky">
-      <defs>
-        <linearGradient id="worky-g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#7676f0" />
-          <stop offset="1" stopColor="#4848c4" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8.5" fill="url(#worky-g)" />
-      <path d="M7.6 11.2 11.6 21.6 16 13.4 20.4 21.6 24.4 11.2" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="24.6" cy="7.6" r="1.7" fill="#fff" opacity="0.92" />
+    <svg width={size} height={size} viewBox="0 0 32 32" className={cn('shrink-0 text-foreground', className)} aria-label="Worky">
+      <rect width="32" height="32" rx="9" fill="currentColor" />
+      <path
+        d="M8 11.5 11.9 21 16 13.6 20.1 21 24 11.5"
+        fill="none"
+        stroke="var(--background)"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
 
-const MONO: Record<ProviderId, string> = { claude: 'C', codex: 'X', agy: 'A', opencode: 'O' }
+const ICONS: Record<ProviderId, string> = { claude: claudeSvg, codex: codexSvg, agy: agySvg, opencode: opencodeSvg }
 
-export function providerMonogram(id: ProviderId): string {
-  return MONO[id]
-}
-
-/** Neutral monogram tile per agent (no third-party logos). */
-export function ProviderMark({ id, size = 28, className }: { id: ProviderId; size?: number; className?: string }) {
-  const color = PROVIDER_COLORS[id]
+/** The provider's real brand mark (from their favicon / brand kit). */
+export function ProviderIcon({ id, size = 16, className }: { id: ProviderId; size?: number; className?: string }) {
+  // Masks and gradients inside the SVGs need ids that are unique per instance.
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const svg = ICONS[id].replace(/lobe-icons-[\w-]+/g, (m) => `${m}-${uid}`)
   return (
     <span
-      title={PROVIDERS[id].name}
-      className={cn('inline-flex shrink-0 items-center justify-center rounded-[28%] font-semibold', className)}
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.44,
-        color,
-        background: `color-mix(in oklab, ${color} 13%, transparent)`
-      }}
-    >
-      {MONO[id]}
-    </span>
-  )
-}
-
-/** Compact agent indicator: a coloured dot with a soft halo. */
-export function ProviderDot({ id, className }: { id: ProviderId; className?: string }) {
-  const color = PROVIDER_COLORS[id]
-  return (
-    <span
-      className={cn('inline-block size-2 shrink-0 rounded-full', className)}
-      style={{ background: color, boxShadow: `0 0 0 3px color-mix(in oklab, ${color} 20%, transparent)` }}
+      role="img"
+      aria-label={PROVIDERS[id].name}
+      className={cn('inline-flex shrink-0 items-center justify-center text-foreground [&>svg]:size-full', className)}
+      style={{ width: size, height: size }}
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   )
 }
 
-/** The user's avatar: initials on the brand gradient (shadcn Avatar). */
+/** Provider mark on a soft neutral tile, for cards and lists. */
+export function ProviderTile({ id, size = 36, className }: { id: ProviderId; size?: number; className?: string }) {
+  return (
+    <span
+      className={cn('inline-flex shrink-0 items-center justify-center rounded-[10px] border bg-background', className)}
+      style={{ width: size, height: size }}
+    >
+      <ProviderIcon id={id} size={Math.round(size * 0.5)} />
+    </span>
+  )
+}
+
+/** The user's avatar: initials on a neutral tile (shadcn Avatar). */
 export function UserAvatar({ name, className }: { name: string; className?: string }) {
   const initials =
     name
@@ -68,9 +66,7 @@ export function UserAvatar({ name, className }: { name: string; className?: stri
       .join('') || 'Y'
   return (
     <Avatar className={cn('size-8', className)}>
-      <AvatarFallback className="bg-gradient-to-br from-[#8b8bf5] via-[#5b5bd6] to-[#4444b4] text-[12px] font-semibold text-white">
-        {initials}
-      </AvatarFallback>
+      <AvatarFallback className="bg-foreground text-[12px] font-semibold text-background">{initials}</AvatarFallback>
     </Avatar>
   )
 }

@@ -22,9 +22,11 @@ export function useAgentEvents() {
   useEffect(() => {
     const off = window.worky.agent.onEvent((e) => useThreads.getState().apply(e))
     const offReveal = window.worky.browser.onReveal(() => useApp.getState().setPanel(true, 'browser'))
+    const offFile = window.worky.browser.onOpenFile((path) => useApp.getState().showFile(path))
     return () => {
       off()
       offReveal()
+      offFile()
     }
   }, [])
 }

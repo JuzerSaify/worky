@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, Bug, Compass, FileText, Globe, Layers, TriangleAlert } from 'lucide-react'
+import { ArrowDown, TriangleAlert } from 'lucide-react'
 import { useApp, installedProviders } from '@/store/app'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
@@ -9,11 +9,10 @@ import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
 
 const SUGGESTIONS = [
-  { icon: <Layers />, label: 'Explain this codebase', prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
-  { icon: <Bug />, label: 'Fix a failing test', prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
-  { icon: <Compass />, label: 'Research a topic', prompt: 'Research a topic for me and write a concise brief with sources. Ask me for the topic first.' },
-  { icon: <Globe />, label: 'Do it in the browser', prompt: 'Open the browser and find the three best-rated productivity apps released this year, with a one-line summary of each.' },
-  { icon: <FileText />, label: 'Draft a document', prompt: 'Help me write a clear, well-structured document. Ask me what it is for and who will read it.' }
+  { label: 'Explain this codebase', prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
+  { label: 'Fix a failing test', prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
+  { label: 'Research a topic', prompt: 'Research a topic for me and write a concise brief with sources. Ask me for the topic first.' },
+  { label: 'Browse the web for me', prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
 ]
 
 function EmptyState() {
@@ -50,9 +49,8 @@ function EmptyState() {
               size="sm"
               disabled={ready === 0}
               onClick={() => void sendPrompt(s.prompt)}
-              className="h-9 rounded-full bg-transparent px-4 font-normal text-muted-foreground shadow-none hover:text-foreground"
+              className="h-8 rounded-full bg-transparent px-3.5 text-[13px] font-normal text-muted-foreground shadow-none hover:text-foreground"
             >
-              {s.icon}
               {s.label}
             </Button>
           ))}

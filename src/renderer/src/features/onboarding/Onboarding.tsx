@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, FolderOpen, Globe, RefreshCw, ShieldCheck, Sparkles, Folder } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, FolderOpen, Globe, RefreshCw, ShieldCheck, Folder } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { Logo, ProviderMark, ProviderDot, UserAvatar } from '@/components/brand'
+import { Logo, ProviderIcon, ProviderTile, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -144,7 +144,7 @@ export function Onboarding() {
                   return (
                     <div key={id} className="p-4">
                       <div className="flex items-center gap-3">
-                        <ProviderMark id={id} size={34} />
+                        <ProviderTile id={id} size={38} />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-medium">{PROVIDERS[id].name}</div>
                           <div className="truncate text-xs text-muted-foreground">{PROVIDERS[id].vendor} · {PROVIDERS[id].strengths[0]}</div>
@@ -152,7 +152,7 @@ export function Onboarding() {
                         {st === undefined || scanning ? <Spinner /> : <StatusBadge id={id} />}
                       </div>
                       {st && !st.installed && !scanning && (
-                        <div className="mt-3 space-y-2 pl-[46px]">
+                        <div className="mt-3 space-y-2 pl-[50px]">
                           <InstallCommand id={id} />
                           <button onClick={() => window.worky.shell.openExternal(PROVIDERS[id].docsUrl)} className="flex items-center gap-1 text-xs font-medium hover:underline">
                             Setup guide <ExternalLink className="size-3" />
@@ -177,14 +177,14 @@ export function Onboarding() {
                 <OptionCard
                   selected={provider === 'auto'}
                   onClick={() => setProvider('auto')}
-                  icon={<Sparkles className="text-brand" />}
+                  icon={<Logo size={20} />}
                   title="Auto"
                   badge={<Badge variant="secondary">Recommended</Badge>}
                   description="Best agent for each task"
                   className="col-span-2"
                 />
                 {installed.map((id) => (
-                  <OptionCard key={id} selected={provider === id} onClick={() => setProvider(id)} icon={<ProviderDot id={id} />} title={PROVIDERS[id].name} description={PROVIDERS[id].strengths[0]} />
+                  <OptionCard key={id} selected={provider === id} onClick={() => setProvider(id)} icon={<ProviderIcon id={id} size={18} />} title={PROVIDERS[id].name} description={PROVIDERS[id].strengths[0]} />
                 ))}
               </div>
 
@@ -252,7 +252,7 @@ export function Onboarding() {
                     ['Agents', installed.length ? (
                       <span className="flex items-center gap-2">
                         {installed.map((id) => (
-                          <ProviderDot key={id} id={id} />
+                          <ProviderIcon key={id} id={id} size={16} />
                         ))}
                         <span className="ml-1">{installed.length} connected</span>
                       </span>

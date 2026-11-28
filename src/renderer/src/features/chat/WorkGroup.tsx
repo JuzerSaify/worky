@@ -1,22 +1,70 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bot, Brain, ChevronRight, CircleX, FilePen, FileText, FolderSearch, Globe, ListChecks, MousePointer2, Search, Terminal, Wrench } from 'lucide-react'
+import {
+  ArrowDownUp,
+  Bell,
+  BookOpenText,
+  Bot,
+  Brain,
+  Camera,
+  ChevronRight,
+  ChevronsUpDown,
+  CircleX,
+  FilePen,
+  FileText,
+  FolderSearch,
+  Globe,
+  Hourglass,
+  Keyboard,
+  ListTodo,
+  MousePointer2,
+  MousePointerClick,
+  ScanSearch,
+  Search,
+  SquareTerminal,
+  TextCursorInput,
+  TextSearch,
+  Undo2,
+  Wrench
+} from 'lucide-react'
 import type { Part, ToolCall } from '@/store/threads'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/form'
 import { cn, formatDuration } from '@/lib/utils'
 
+const ICONS: Record<string, ReactNode> = {
+  'Search the web': <Search />,
+  'Open page': <Globe />,
+  'Inspect page': <ScanSearch />,
+  'Read page': <BookOpenText />,
+  'Find on page': <TextSearch />,
+  Click: <MousePointerClick />,
+  Type: <Keyboard />,
+  'Fill form': <TextCursorInput />,
+  'Choose option': <ChevronsUpDown />,
+  Hover: <MousePointer2 />,
+  'Press key': <Keyboard />,
+  Scroll: <ArrowDownUp />,
+  'Wait for page': <Hourglass />,
+  Screenshot: <Camera />,
+  'Go back': <Undo2 />,
+  'Show file': <FileText />,
+  Notify: <Bell />,
+  'Run command': <SquareTerminal />,
+  'Read file': <FileText />,
+  'Edit file': <FilePen />,
+  'Edit files': <FilePen />,
+  'Write file': <FilePen />,
+  'Search code': <Search />,
+  'Find files': <FolderSearch />,
+  'List files': <FolderSearch />,
+  'Fetch page': <Globe />,
+  'Web search': <Search />,
+  'Update plan': <ListTodo />,
+  'Sub-agent': <Bot />
+}
+
 export function toolIcon(name: string): ReactNode {
-  const n = name.toLowerCase()
-  if (n.startsWith('browser')) return n.includes('click') || n.includes('type') || n.includes('press') ? <MousePointer2 /> : <Globe />
-  if (n.includes('command')) return <Terminal />
-  if (n.includes('read')) return <FileText />
-  if (n.includes('edit') || n.includes('write')) return <FilePen />
-  if (n.includes('find')) return <FolderSearch />
-  if (n.includes('search code')) return <Search />
-  if (n.includes('web') || n.includes('fetch')) return <Globe />
-  if (n.includes('plan')) return <ListChecks />
-  if (n.includes('agent')) return <Bot />
-  return <Wrench />
+  return ICONS[name] ?? <Wrench />
 }
 
 type Step = { kind: 'tool'; tool: ToolCall } | { kind: 'thinking'; text: string }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -203,12 +203,25 @@ export function FilesTab() {
   const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const changed = useMemo(() => changedFiles(thread, workspace), [thread, workspace])
+  const preview = useApp((s) => s.preview)
+
+  // The agent can ask to show a file (worky_open_file).
+  useEffect(() => {
+    if (preview) setSelected(preview.path)
+  }, [preview])
 
   // Refresh the tree whenever an agent run finishes — that's when files change.
   useEffect(() => {
     if (running === 0) setVersion((v) => v + 1)
   }, [running])
-  useEffect(() => setSelected(null), [workspace])
+  // Leave any open preview when the workspace changes (but not on first mount).
+  const lastWorkspace = useRef(workspace)
+  useEffect(() => {
+    if (lastWorkspace.current !== workspace) setSelected(null)
+    lastWorkspace.current = workspace
+  }, [workspace])
+
+  if (selected && !workspace) return <Preview path={selected} root="" version={version} onBack={() => setSelected(null)} />
 
   if (!workspace) {
     return (

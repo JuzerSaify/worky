@@ -3,7 +3,7 @@ import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from 'lu
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import type { Message, Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
-import { ProviderDot, Logo } from '@/components/brand'
+import { ProviderIcon, Logo } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -72,7 +72,7 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="flex cursor-default items-center gap-2">
-                <ProviderDot id={plan.provider} className="size-[7px]" />
+                <ProviderIcon id={plan.provider} size={16} />
                 <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
                 <span className="text-muted-foreground">{EFFORT_META[plan.effort].label} effort</span>
               </span>

@@ -19,6 +19,7 @@ interface ActiveRun {
   proc?: SpawnedProcess
   canceled: boolean
   plan?: RunPlan
+  cwd?: string
   started: number
 }
 
@@ -50,6 +51,14 @@ function buildMcp(runId: string, bridge: ToolBridge): McpLaunch {
 export function labelForRun(runId: string): string {
   const plan = runs.get(runId)?.plan
   return plan ? PROVIDERS[plan.provider].name : 'Worky'
+}
+
+export function browserForRun(runId: string): boolean {
+  return Boolean(runs.get(runId)?.plan?.browserTools)
+}
+
+export function cwdForRun(runId: string): string {
+  return runs.get(runId)?.cwd ?? getSettings().workspace ?? homedir()
 }
 
 export async function availableProviders(): Promise<ProviderId[]> {
@@ -138,14 +147,16 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     if (!status.path) return resolve('retry')
     const adapter = ADAPTERS[plan.provider]
     const cwd = req.cwd || settings.workspace || homedir()
+    run.cwd = cwd
     const argsSafe = canPassArgsSafely(status.path)
     const sessionId = req.sessions?.[plan.provider]
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
     const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
-    const instructions = workyInstructions({ mode, cwd, plan, userName: settings.userName })
+    const instructions = workyInstructions({ mode, cwd, plan, userName: settings.userName, workyTools: PROVIDERS[plan.provider].supportsBrowserTools })
     const fold = adapter.foldsContext({ argsSafe })
     const prompt = fold && !sessionId ? withContext(req.prompt, instructions) : req.prompt
-    const mcp = plan.browserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
+    // Every MCP-capable agent gets the Worky tools; browser tools are added only when the task needs the web.
+    const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
 
     const inv = adapter.build({
       runId: req.runId,

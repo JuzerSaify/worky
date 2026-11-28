@@ -1,5 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, session, type WebContents } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notification, session, type WebContents } from 'electron'
+import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
 import { PROVIDER_IDS, type AppInfo, type RunRequest, type Settings, type ThemePref } from '@shared/types'
@@ -7,11 +7,31 @@ import { getSettings, updateSettings, resetSettings } from './settings'
 import { detectAll, detectProvider } from './providers/detect'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { cancelAll, cancelRun, labelForRun, startRun } from './agent/runner'
+import { browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
-const bridge = new ToolBridge(browser, labelForRun)
+const bridge = new ToolBridge(browser, {
+  labelForRun,
+  browserForRun,
+  async callWorkyTool(name, args, runId) {
+    const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError })
+    if (name === 'worky_open_file') {
+      const raw = String(args.path ?? '')
+      if (!raw) return reply('path is required', true)
+      const file = isAbsolute(raw) ? raw : resolve(cwdForRun(runId), raw)
+      if (!existsSync(file)) return reply(`File not found: ${file}`, true)
+      win?.webContents.send('panel:open-file', file)
+      return reply(`Showing ${file} in the Files panel.`)
+    }
+    if (name === 'worky_notify') {
+      if (!Notification.isSupported()) return reply('Notifications are not supported on this system.')
+      new Notification({ title: String(args.title ?? 'Worky'), body: String(args.message ?? '') }).show()
+      return reply('Notification sent.')
+    }
+    return reply(`Unknown tool ${name}`, true)
+  }
+})
 
 const AGENT_PARTITION = 'persist:worky-agent'
 const isMac = process.platform === 'darwin'

@@ -43,7 +43,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             submit()
           }
         }}
-        placeholder="Ask Worky anything — code, research, docs or the web"
+        placeholder="Ask anything"
         className="scroll-thin block max-h-[280px] min-h-[56px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/80"
       />
       <div className="flex items-center gap-0.5 px-2.5 pt-1 pb-2.5">

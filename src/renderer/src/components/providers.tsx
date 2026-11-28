@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink } from 'lucide-react'
 import { PROVIDERS } from '@shared/providers'
 import type { ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
-import { ProviderMark } from './brand'
+import { ProviderTile } from './brand'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Switch } from './ui/switch'
@@ -60,7 +60,7 @@ export function ProviderCard({ id }: { id: ProviderId }) {
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="flex items-center gap-3">
-        <ProviderMark id={id} size={36} />
+        <ProviderTile id={id} size={40} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold">{info.name}</span>
@@ -78,7 +78,7 @@ export function ProviderCard({ id }: { id: ProviderId }) {
           />
         )}
       </div>
-      <div className="mt-3 space-y-2.5 pl-12">
+      <div className="mt-3 space-y-2.5 pl-[52px]">
         {!installed && status !== undefined && <InstallCommand id={id} />}
         <p className="text-xs leading-relaxed text-muted-foreground">{info.loginHint}</p>
         <div className="flex min-w-0 items-center gap-3 text-xs">
