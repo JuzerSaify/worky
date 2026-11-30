@@ -50,7 +50,7 @@ export function ApprovalCard({ request, state, rule, agent }: { request: Approva
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-2xl border border-warning/40 bg-card shadow-xs" role="alertdialog" aria-label={`${agent} needs your approval`}>
+    <div className="rise-in my-3 overflow-hidden rounded-2xl border border-warning/40 bg-card shadow-xs" role="alertdialog" aria-label={`${agent} needs your approval`}>
       <div className="flex items-start gap-3 px-4 pt-3.5">
         <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-warning/12 text-warning [&_svg]:size-4">{KIND_ICON[request.kind]}</span>
         <div className="min-w-0 flex-1">

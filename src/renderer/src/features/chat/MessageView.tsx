@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
-import type { Message, Part } from '@/store/threads'
+import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
 import { ProviderIcon, Logo } from '@/components/brand'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import { ArtifactChip } from '../artifacts/ArtifactChip'
 
 export function UserMessage({ message }: { message: Message }) {
   return (
-    <div className="flex justify-end">
+    <div className="rise-in flex justify-end">
       <div className="selectable max-w-[80%] rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
     </div>
   )
@@ -83,6 +83,7 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
   const blocks = toBlocks(message.parts)
   const [copied, setCopied] = useState(false)
   const openSettings = useApp((s) => s.openSettings)
+  const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
 
   return (
     <div className="group/msg">
@@ -117,11 +118,13 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
 
       {blocks.map((b, i) =>
         b.kind === 'text' ? (
-          <Markdown key={i} text={b.text} />
+          <div key={i} className="rise-in">
+            <Markdown text={b.text} />
+          </div>
         ) : b.kind === 'work' ? (
-          <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} />
+          <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} root={workspace} />
         ) : b.kind === 'artifacts' ? (
-          <div key={i} className={cn('my-3 grid gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
+          <div key={i} className={cn('rise-in my-3 grid gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
             {b.items.map((a) => (
               <ArtifactChip key={a.id} threadId={threadId} id={a.id} version={a.version} />
             ))}
@@ -129,7 +132,7 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
         ) : b.kind === 'approval' ? (
           <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={plan ? PROVIDERS[plan.provider].name : 'The agent'} />
         ) : (
-          <div key={i} className={cn('my-2.5 flex items-start gap-2 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
+          <div key={i} className={cn('rise-in my-2.5 flex items-start gap-2 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
             {b.level === 'warn' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}
             {b.text}
           </div>
@@ -187,7 +190,7 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
               <RotateCw />
             </IconAction>
           )}
-          <span className="ml-2 text-xs text-muted-foreground/80">
+          <span className="ml-2 text-xs text-muted-foreground">
             {message.durationMs != null && formatDuration(message.durationMs)}
             {message.usage?.outputTokens ? ` · ${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
           </span>

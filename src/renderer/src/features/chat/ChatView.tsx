@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, TriangleAlert } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AppWindow, ArrowDown, BookOpen, FlaskConical, GitCompare, Globe, Search, TriangleAlert, Workflow } from 'lucide-react'
 import { useApp, installedProviders } from '@/store/app'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
@@ -8,11 +8,20 @@ import { sendPrompt } from '@/lib/run'
 import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
 
-const SUGGESTIONS = [
-  { label: 'Explain this codebase', prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
-  { label: 'Fix a failing test', prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
-  { label: 'Research a topic', prompt: 'Research a topic for me and write a concise brief with sources. Ask me for the topic first.' },
-  { label: 'Browse the web for me', prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
+type Suggestion = { label: string; icon: ReactNode; prompt: string }
+
+/** With a project open, suggestions are about the code; without one, about everyday work. */
+const PROJECT_SUGGESTIONS: Suggestion[] = [
+  { label: 'Explain the code', icon: <BookOpen />, prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
+  { label: 'Fix failing tests', icon: <FlaskConical />, prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
+  { label: 'Review my changes', icon: <GitCompare />, prompt: 'Review my uncommitted changes like a senior engineer: bugs, risky edge cases and simpler alternatives, most important first.' },
+  { label: 'Map the architecture', icon: <Workflow />, prompt: 'Read this project and publish a Mermaid diagram artifact of its architecture: main modules and how data flows between them.' }
+]
+const GENERAL_SUGGESTIONS: Suggestion[] = [
+  { label: 'Prototype an app', icon: <AppWindow />, prompt: 'Build an interactive React prototype of a habit tracker as an artifact: polished, responsive, with realistic sample data.' },
+  { label: 'Research a topic', icon: <Search />, prompt: 'Research a topic for me and write a concise brief with sources as a document artifact. Ask me for the topic first.' },
+  { label: 'Make a diagram', icon: <Workflow />, prompt: 'Make a clear diagram artifact for me. Ask me what it should show first.' },
+  { label: 'Browse the web for me', icon: <Globe />, prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
 ]
 
 function EmptyState() {
@@ -42,15 +51,16 @@ function EmptyState() {
         <Composer autoFocus />
 
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {SUGGESTIONS.map((s) => (
+          {(settings.workspace ? PROJECT_SUGGESTIONS : GENERAL_SUGGESTIONS).map((s) => (
             <Button
               key={s.label}
               variant="outline"
               size="sm"
               disabled={ready === 0}
               onClick={() => void sendPrompt(s.prompt)}
-              className="h-8 rounded-full bg-transparent px-3.5 text-[13px] font-normal text-muted-foreground shadow-none hover:text-foreground"
+              className="h-8 gap-1.5 rounded-full bg-transparent px-3.5 text-[13px] font-normal text-muted-foreground shadow-none hover:text-foreground [&_svg]:size-3.5 [&_svg]:opacity-70"
             >
+              {s.icon}
               {s.label}
             </Button>
           ))}
@@ -71,10 +81,27 @@ export function ChatView() {
   const lastLen = last?.parts.length ?? 0
   const lastText = last?.text.length ?? 0
 
+  const content = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef(pinned)
+  pinnedRef.current = pinned
+
   useLayoutEffect(() => {
     const el = scroller.current
     if (el && pinned) el.scrollTop = el.scrollHeight
   }, [thread?.messages.length, lastLen, lastText, pinned])
+
+  // Anything that grows the conversation (a changes bar, a highlighted code block, an expanding
+  // step list) keeps it pinned to the newest content while the reader is at the bottom.
+  useEffect(() => {
+    const el = scroller.current
+    const inner = content.current
+    if (!el || !inner) return
+    const ro = new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight
+    })
+    ro.observe(inner)
+    return () => ro.disconnect()
+  }, [activeId, thread?.messages.length === 0])
 
   useEffect(() => setPinned(true), [activeId])
 
@@ -102,7 +129,7 @@ export function ChatView() {
         }}
         className="scroll-thin flex-1 overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-[760px] space-y-8 px-8 pt-6 pb-10">
+        <div ref={content} className="mx-auto w-full max-w-[760px] space-y-8 px-8 pt-6 pb-10">
           {thread.messages.map((m, i) =>
             m.role === 'user' ? (
               <UserMessage key={m.id} message={m} />

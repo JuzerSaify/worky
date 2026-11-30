@@ -4,6 +4,7 @@ import { useApp, type PanelTab } from '@/store/app'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, isMac } from '@/lib/utils'
+import { MIN_PANEL, panelLayout, useWindowWidth } from '@/lib/layout'
 import { AgentBrowser } from './AgentBrowser'
 import { FilesTab } from './FilesTab'
 import { ArtifactsTab } from '../artifacts/ArtifactsTab'
@@ -16,7 +17,10 @@ import { useThreads } from '@/store/threads'
 export function AgentPanel() {
   const open = useApp((s) => s.panelOpen)
   const tab = useApp((s) => s.panelTab)
-  const width = useApp((s) => s.panelWidth)
+  const wanted = useApp((s) => s.panelWidth)
+  const sidebarOpen = useApp((s) => s.sidebarOpen)
+  const windowWidth = useWindowWidth()
+  const { width, overlay } = panelLayout(windowWidth, sidebarOpen, wanted)
   const setPanel = useApp((s) => s.setPanel)
   const setWidth = useApp((s) => s.setPanelWidth)
   const artifactCount = useThreads((s) => Object.keys((s.activeId && s.threads[s.activeId]?.artifacts) || {}).length)
@@ -25,7 +29,13 @@ export function AgentPanel() {
 
   return (
     <aside
-      className={cn('relative flex shrink-0 flex-col overflow-hidden bg-background', open && 'border-l', !dragging && 'transition-[width] duration-200 ease-out')}
+      className={cn(
+        'flex shrink-0 flex-col overflow-hidden bg-background',
+        overlay ? 'absolute inset-y-0 right-0 z-40' : 'relative',
+        open && 'border-l',
+        open && overlay && 'shadow-2xl',
+        !dragging && 'transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]'
+      )}
       style={{ width: open ? width : 0 }}
       aria-hidden={!open}
     >
@@ -38,7 +48,7 @@ export function AgentPanel() {
         onPointerMove={(e) => {
           if (!dragging) return
           const max = Math.max(440, window.innerWidth * 0.62)
-          setWidth(Math.min(max, Math.max(360, start.current.w + (start.current.x - e.clientX))))
+          setWidth(Math.min(max, Math.max(MIN_PANEL, start.current.w + (start.current.x - e.clientX))))
         }}
         onPointerUp={() => setDragging(false)}
         className={cn('absolute inset-y-0 left-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-ring/40', dragging && 'bg-ring/50')}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, House, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck, Gauge } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, House, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortLevel, type EffortMode, type ModelOption, type ProviderId } from '@shared/types'
 import { selectedModel, useApp } from '@/store/app'
@@ -58,6 +58,8 @@ export function ModelPicker() {
   const update = useApp((s) => s.update)
   const openSettings = useApp((s) => s.openSettings)
   const current = settings.defaultProvider
+  // Agents that aren't installed share one "Add more agents" row instead of a disabled row each.
+  const missing = Object.keys(providers).length ? PROVIDER_IDS.filter((id) => !providers[id]?.installed) : []
   const currentModel = current === 'auto' ? undefined : selectedModel({ models, settings }, current)
 
   const pick = (id: ProviderId, m: ModelOption) => {
@@ -86,7 +88,7 @@ export function ModelPicker() {
           <Row icon={<Logo size={18} />} title="Auto" detail="Best model for each task" selected={current === 'auto'} />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {PROVIDER_IDS.map((id) => {
+        {PROVIDER_IDS.filter((id) => providers[id]?.installed || !Object.keys(providers).length).map((id) => {
           const st = providers[id]
           const ready = Boolean(st?.installed && settings.providers[id].enabled)
           const paused = ready && st?.limitedUntil && st.limitedUntil > Date.now()
@@ -142,9 +144,21 @@ export function ModelPicker() {
         }}>
           <RefreshCw className={cn('mx-0.5', loading && 'animate-spin')} /> {loading ? 'Refreshing models…' : 'Refresh models'}
         </DropdownMenuItem>
-        <DropdownMenuItem className="gap-3 rounded-lg py-2 text-muted-foreground" onSelect={() => openSettings('agents')}>
-          <Settings2 className="mx-0.5" /> Manage agents
-        </DropdownMenuItem>
+        {missing.length > 0 ? (
+          <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => openSettings('agents')}>
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-muted-foreground/50 text-muted-foreground">
+              <Plus className="size-3" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px]">Add more agents</span>
+              <span className="block truncate text-xs text-muted-foreground">{missing.map((id) => PROVIDERS[id].name).join(', ')}</span>
+            </span>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem className="gap-3 rounded-lg py-2 text-muted-foreground" onSelect={() => openSettings('agents')}>
+            <Settings2 className="mx-0.5" /> Manage agents
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

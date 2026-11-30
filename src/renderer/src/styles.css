@@ -42,8 +42,8 @@
   --brand: oklch(0.55 0.2 277);
   --brand-foreground: oklch(0.99 0 0);
   --bubble: oklch(0.962 0 0);
-  --success: oklch(0.6 0.15 150);
-  --warning: oklch(0.68 0.15 65);
+  --success: oklch(0.52 0.14 150);
+  --warning: oklch(0.6 0.15 62);
   --composer-shadow: 0 0 0 1px oklch(0 0 0 / 0.07), 0 2px 4px oklch(0 0 0 / 0.03), 0 12px 32px -12px oklch(0 0 0 / 0.12);
 }
 
@@ -288,10 +288,11 @@ svg.lucide {
 }
 .md :not(pre) > code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
-  padding: 0.15em 0.4em;
-  border-radius: 6px;
-  background: var(--muted);
+  font-size: 0.84em;
+  padding: 0.1em 0.32em;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--muted) 75%, transparent);
+  color: color-mix(in oklab, var(--foreground) 88%, transparent);
 }
 .md table {
   width: 100%;
@@ -428,4 +429,29 @@ svg.lucide {
     linear-gradient(-45deg, transparent 75%, var(--muted) 75%);
   background-size: 18px 18px;
   background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+/* ── Motion: new content eases in; nothing moves for people who ask for less motion ── */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise-in {
+  animation: rise-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rise-in {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }
