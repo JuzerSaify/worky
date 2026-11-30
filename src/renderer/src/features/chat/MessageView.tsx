@@ -74,6 +74,7 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
               <span className="flex cursor-default items-center gap-2">
                 <ProviderIcon id={plan.provider} size={16} />
                 <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
+                {plan.modelLabel && <span className="text-muted-foreground">{plan.modelLabel}</span>}
                 <span className="text-muted-foreground">{EFFORT_META[plan.effort].label} effort</span>
               </span>
             </TooltipTrigger>

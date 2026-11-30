@@ -23,6 +23,15 @@ export interface AdapterContext {
   mcp?: McpLaunch
   /** False when the CLI is a Windows .cmd shim; long text must then go through stdin. */
   argsSafe: boolean
+  /** Flags the installed version supports (from its help). Undefined = assume the current docs. */
+  flags?: string[]
+  /** Pass the effort flag (false when the model id already encodes the effort, e.g. Antigravity variants). */
+  passEffort?: boolean
+}
+
+/** Whether the installed CLI lists a flag; unknown help means trust the documented interface. */
+function can(ctx: AdapterContext, flag: string): boolean {
+  return !ctx.flags || ctx.flags.includes(flag)
 }
 
 export interface Invocation {
@@ -264,7 +273,9 @@ const claude: Adapter = {
   id: 'claude',
   foldsContext: ({ argsSafe }) => !argsSafe,
   build(ctx) {
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--effort', ctx.plan.effort]
+    const args = ['-p', '--output-format', 'stream-json', '--verbose']
+    if (can(ctx, '--include-partial-messages')) args.push('--include-partial-messages')
+    if (ctx.passEffort !== false && can(ctx, '--effort')) args.push('--effort', ctx.plan.effort)
     if (ctx.plan.model) args.push('--model', ctx.plan.model)
     if (ctx.sessionId) args.push('--resume', ctx.sessionId)
     if (!ctx.foldInstructions) args.push('--append-system-prompt', ctx.instructions)
@@ -531,7 +542,8 @@ const agy: Adapter = {
   foldsContext: () => true,
   build(ctx) {
     // Stream-json input keeps arbitrary prompt text off the command line on every platform.
-    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--effort', ctx.plan.effort]
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
+    if (ctx.passEffort !== false && can(ctx, '--effort')) args.push('--effort', ctx.plan.effort)
     if (ctx.plan.model) args.push('--model', ctx.plan.model)
     if (ctx.sessionId) args.push('--conversation', ctx.sessionId)
     if (ctx.autonomy === 'full') args.push('--dangerously-skip-permissions')
@@ -605,10 +617,16 @@ const opencode: Adapter = {
   build(ctx) {
     const args = ['run', '--format', 'json']
     if (ctx.plan.model) args.push('-m', ctx.plan.model)
-    // Variants are model specific; high/max exist for the common reasoning models.
-    if (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') args.push('--variant', ctx.plan.effort)
-    if (ctx.sessionId) args.push('-s', ctx.sessionId)
-    if (ctx.autonomy === 'full') args.push('--dangerously-skip-permissions')
+    // v1 took a --variant for reasoning effort (high/max on the common reasoning models); v2 removed it.
+    if (ctx.passEffort !== false && (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') && can(ctx, '--variant') && ctx.flags) {
+      args.push('--variant', ctx.plan.effort)
+    }
+    if (ctx.sessionId) args.push('--session', ctx.sessionId)
+    // v2 renamed the "approve everything" flag to --auto.
+    if (ctx.autonomy === 'full') {
+      if (ctx.flags?.includes('--auto')) args.push('--auto')
+      else if (can(ctx, '--dangerously-skip-permissions')) args.push('--dangerously-skip-permissions')
+    }
     const env: Record<string, string> = {}
     if (ctx.mcp) {
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify({

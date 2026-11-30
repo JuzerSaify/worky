@@ -9,6 +9,7 @@ import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
 import { planRun } from './router'
+import { effortsFor, listModels, resolveRunModel } from '../providers/models'
 import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
 import { withContext, workyInstructions } from './prompts'
 import type { ToolBridge } from '../bridge/server'
@@ -86,6 +87,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       await Promise.all(PROVIDER_IDS.map(detectProvider))
       available = await availableProviders()
     }
+    await listModels().catch(() => [])
     const settings = getSettings()
     // Tell the user up front when the agent they picked (or this chat's agent) is paused.
     const wanted = req.provider && req.provider !== 'auto' ? req.provider : req.lastProvider
@@ -94,7 +96,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       send({ type: 'notice', runId: req.runId, level: 'info', message: `${PROVIDERS[wanted].name} is at its usage limit until about ${formatReset(paused.until)}, so another agent will take this one.` })
     }
     for (;;) {
-      const plan = planRun(req, settings, available, tried)
+      const plan = planRun(req, settings, available, tried, effortsFor)
       if (!plan) {
         const limited = await limitedProviders()
         send({
@@ -111,12 +113,15 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         return
       }
       tried.push(plan.provider)
+      // Name the model in the plan so the chat header can show it ("Claude Code · Opus 5.5").
+      const chosen = resolveRunModel(plan.provider, plan.model ?? '', plan.effort)
+      if (chosen.label) plan.modelLabel = chosen.label
       run.plan = plan
       send({ type: 'plan', runId: req.runId, plan })
       const { outcome, errors } = await execute(req, plan, run, send, bridge)
       if (outcome === 'limit' && !run.canceled) {
         const until = limitFor(plan.provider)?.until
-        const next = settings.autoFallback ? planRun(req, settings, available, tried) : null
+        const next = settings.autoFallback ? planRun(req, settings, available, tried, effortsFor) : null
         const when = until ? ` until about ${formatReset(until)}` : ''
         if (next) {
           send({
@@ -130,7 +135,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         errors.push(`${PROVIDERS[plan.provider].name} hit its usage limit${when ? ` and is paused${when}` : ''}. No other agent is available to take over.`)
       }
       if (outcome === 'retry' && settings.autoFallback && !run.canceled) {
-        const next = planRun(req, settings, available, tried)
+        const next = planRun(req, settings, available, tried, effortsFor)
         if (next) {
           // The first agent never really started, so its error becomes a notice, not a failure.
           const why = errors[0]?.split('\n')[0]?.slice(0, 160)
@@ -198,17 +203,21 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     // Every MCP-capable agent gets the Worky tools; browser tools are added only when the task needs the web.
     const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
 
+    // The model id the CLI expects (Antigravity: the effort variant) and whether --effort applies.
+    const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort)
     const inv = adapter.build({
       runId: req.runId,
       prompt,
       instructions,
       foldInstructions: fold,
-      plan,
+      plan: { ...plan, model: resolved.model },
       cwd,
       sessionId,
       autonomy: req.autonomy ?? settings.autonomy,
       mcp,
-      argsSafe
+      argsSafe,
+      flags: status.flags,
+      passEffort: resolved.passEffort
     })
 
     const relay: Send = (e) => {

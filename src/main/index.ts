@@ -6,6 +6,7 @@ import { PROVIDER_IDS, type AppInfo, type RunRequest, type Settings, type ThemeP
 import { getSettings, updateSettings, resetSettings } from './settings'
 import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
+import { listModels } from './providers/models'
 import { onLimitsChanged } from './agent/limits'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
@@ -155,6 +156,7 @@ function registerIpc() {
     if (isProvider(id)) return [withLimit(await detectProvider(id))]
     return (await detectAll()).map(withLimit)
   })
+  ipcMain.handle('providers:models', (_e, force?: boolean) => listModels(Boolean(force)))
   ipcMain.handle('providers:doctor', async (_e, id?: string) => (isProvider(id) ? [await diagnose(id)] : diagnoseAll()))
   ipcMain.handle('providers:testSignIn', async (_e, id: string) => {
     if (!isProvider(id)) throw new Error('Unknown agent')

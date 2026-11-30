@@ -3,6 +3,7 @@ import { PROVIDER_IDS, type ProviderId, type ProviderStatus } from '@shared/type
 import { getSettings } from '../settings'
 import { probe, resolveCommand } from '../util/exec'
 import { limitFor } from '../agent/limits'
+import { HELP, flagsFromHelp } from './capabilities'
 
 const cache = new Map<ProviderId, ProviderStatus>()
 
@@ -20,10 +21,11 @@ export async function detectProvider(id: ProviderId): Promise<ProviderStatus> {
     cache.set(id, status)
     return status
   }
-  const res = await probe(path, ['--version'])
+  const [res, help] = await Promise.all([probe(path, ['--version']), probe(path, HELP[id].args, 15000)])
+  const flags = help.out ? flagsFromHelp(id, help.out) : undefined
   const status: ProviderStatus = res.ok
-    ? { id, installed: true, path, version: parseVersion(res.out) }
-    : { id, installed: true, path, version: parseVersion(res.out), error: res.out.split('\n')[0]?.slice(0, 200) }
+    ? { id, installed: true, path, version: parseVersion(res.out), flags }
+    : { id, installed: true, path, version: parseVersion(res.out), flags, error: res.out.split('\n')[0]?.slice(0, 200) }
   cache.set(id, status)
   return status
 }

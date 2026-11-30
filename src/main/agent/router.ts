@@ -135,7 +135,15 @@ export function rankProviders(category: TaskCategory, available: ProviderId[]): 
   return RANKING[category].filter((p) => available.includes(p))
 }
 
-export function planRun(req: RunRequest, settings: Settings, available: ProviderId[], exclude: ProviderId[] = []): RunPlan | null {
+export type EffortsFor = (provider: ProviderId, model: string) => EffortLevel[]
+
+export function planRun(
+  req: RunRequest,
+  settings: Settings,
+  available: ProviderId[],
+  exclude: ProviderId[] = [],
+  effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts
+): RunPlan | null {
   const pool = available.filter((p) => !exclude.includes(p))
   if (pool.length === 0) return null
 
@@ -159,7 +167,9 @@ export function planRun(req: RunRequest, settings: Settings, available: Provider
   }
 
   const desired = effortMode === 'auto' ? effortForScore(cls.score) : effortMode
-  const effort = clampEffort(desired, PROVIDERS[provider].efforts)
+  // Clamp to what the chosen model accepts; a model that sets its own effort keeps the request.
+  const supported = effortsFor(provider, settings.providers[provider].model ?? '')
+  const effort = supported.length ? clampEffort(desired, supported) : desired
   // Only attach the browser MCP server when the task plausibly needs the web: fewer tool
   // definitions in context means faster, cheaper, more focused runs.
   const needsBrowser =

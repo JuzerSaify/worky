@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { toast as sonner } from 'sonner'
-import type { DoctorReport, ProviderId, ProviderStatus, Settings } from '@shared/types'
+import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings } from '@shared/types'
 
 export type PanelTab = 'files' | 'browser'
 export type SettingsSection = 'general' | 'agents' | 'models' | 'appearance' | 'browser' | 'about'
@@ -19,6 +19,9 @@ interface AppState {
   /** Agent doctor results and the sign-in tests in flight. */
   doctor: Partial<Record<ProviderId, DoctorReport>>
   checking: boolean
+  /** Models each installed agent offers, with their supported efforts. */
+  models: Partial<Record<ProviderId, ProviderModels>>
+  loadingModels: boolean
   signinTesting: Partial<Record<ProviderId, boolean>>
   sidebarOpen: boolean
   panelOpen: boolean
@@ -35,6 +38,7 @@ interface AppState {
   update(patch: Partial<Settings>): Promise<Settings>
   scan(): Promise<void>
   setProviders(list: ProviderStatus[]): void
+  loadModels(force?: boolean): Promise<void>
   runDoctor(): Promise<void>
   testSignIn(id: ProviderId): Promise<void>
   setSidebar(open: boolean): void
@@ -73,6 +77,8 @@ export const useApp = create<AppState>((set, get) => ({
   scanning: false,
   doctor: {},
   checking: false,
+  models: {},
+  loadingModels: false,
   signinTesting: {},
   ...readLayout(),
   panelTab: 'files',
@@ -85,12 +91,23 @@ export const useApp = create<AppState>((set, get) => ({
   async load() {
     const settings = await window.worky.settings.get()
     set({ settings })
-    void get().scan()
+    void get().scan().then(() => get().loadModels())
   },
   async update(patch) {
     const settings = await window.worky.settings.update(patch)
     set({ settings })
     return settings
+  },
+  async loadModels(force) {
+    set({ loadingModels: true })
+    try {
+      const list = await window.worky.providers.models(force)
+      const models: Partial<Record<ProviderId, ProviderModels>> = {}
+      for (const m of list) models[m.provider] = m
+      set({ models })
+    } finally {
+      set({ loadingModels: false })
+    }
   },
   setProviders(list) {
     const providers: Partial<Record<ProviderId, ProviderStatus>> = {}
@@ -172,4 +189,12 @@ export function installedProviders(providers: AppState['providers'], settings: S
   return (Object.values(providers) as ProviderStatus[])
     .filter((p) => p?.installed && (settings?.providers[p.id].enabled ?? true))
     .map((p) => p.id)
+}
+
+/** The model the user picked for an agent (or its default entry). */
+export function selectedModel(state: Pick<AppState, 'models' | 'settings'>, provider: ProviderId): ModelOption | undefined {
+  const list = state.models[provider]?.models
+  if (!list) return undefined
+  const id = state.settings?.providers[provider].model ?? ''
+  return list.find((m) => m.id === id) ?? list.find((m) => m.isDefault)
 }

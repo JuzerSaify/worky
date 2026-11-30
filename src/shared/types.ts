@@ -61,6 +61,8 @@ export interface ProviderStatus {
   version?: string
   path?: string
   error?: string
+  /** Flags the installed version lists in its help output (undefined until probed). */
+  flags?: string[]
   /** Epoch ms until which Worky avoids this agent because it hit a usage limit. */
   limitedUntil?: number
   limitReason?: string
@@ -83,11 +85,35 @@ export interface DoctorReport {
   checkedAt: number
 }
 
+/** One model an agent offers, with the effort levels it accepts. */
+export interface ModelOption {
+  /** Value passed to the CLI's --model flag; '' = the CLI's own default. */
+  id: string
+  label: string
+  description?: string
+  /** Supported reasoning efforts, lightest first. Empty = the model sets its own effort. */
+  efforts: EffortLevel[]
+  defaultEffort?: EffortLevel
+  isDefault?: boolean
+  /** Antigravity publishes one model id per effort (gemini-4-neon-high): effort → id. */
+  variants?: Partial<Record<EffortLevel, string>>
+}
+
+export interface ProviderModels {
+  provider: ProviderId
+  models: ModelOption[]
+  /** 'cli' = asked the installed CLI; 'catalog' = Worky's built-in list from the agent's docs. */
+  source: 'cli' | 'catalog'
+  fetchedAt: number
+}
+
 /** What the super-agent decided for a run, shown to the user. */
 export interface RunPlan {
   provider: ProviderId
   effort: EffortLevel
   model?: string
+  /** Human name of the model, e.g. "Opus 5.5". */
+  modelLabel?: string
   category: TaskCategory
   reason: string
   browserTools: boolean

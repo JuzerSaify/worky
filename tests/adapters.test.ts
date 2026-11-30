@@ -97,6 +97,18 @@ function ctx(provider: ProviderId, over: Partial<AdapterContext> & { effort?: Ef
 const pair = (args: string[], flag: string) => args[args.indexOf(flag) + 1]
 
 describe('command lines', () => {
+  it('only passes flags the installed CLI lists', () => {
+    const v2 = ['--format', '--model', '--session', '--auto']
+    const oc = ADAPTERS.opencode.build(ctx('opencode', { effort: 'max', autonomy: 'full', flags: v2 })).args
+    expect(oc).toContain('--auto')
+    expect(oc).not.toContain('--variant')
+    expect(oc).not.toContain('--dangerously-skip-permissions')
+    const oldClaude = ADAPTERS.claude.build(ctx('claude', { flags: ['--output-format', '--print', '--model'] })).args
+    expect(oldClaude).not.toContain('--effort')
+    expect(oldClaude).not.toContain('--include-partial-messages')
+    expect(ADAPTERS.agy.build(ctx('agy', { passEffort: false })).args).not.toContain('--effort')
+  })
+
   it('Claude Code: headless stream-json with effort, permissions, system prompt and MCP', () => {
     const inv = ADAPTERS.claude.build(ctx('claude', { mcp, sessionId: 'sess-1' }))
     expect(inv.args.slice(0, 3)).toEqual(['-p', '--output-format', 'stream-json'])
@@ -135,9 +147,11 @@ describe('command lines', () => {
     expect(JSON.parse(inv.stdin!)).toEqual({ event: 'user', message: { content: 'Fix the bug' } })
   })
 
-  it('OpenCode: variant only for high and max, MCP through inline config', () => {
-    expect(ADAPTERS.opencode.build(ctx('opencode', { effort: 'high' })).args).toContain('--variant')
-    expect(ADAPTERS.opencode.build(ctx('opencode', { effort: 'medium' })).args).not.toContain('--variant')
+  it('OpenCode: --variant only on v1 CLIs that list it, MCP through inline config', () => {
+    const v1 = ['--format', '--variant', '--session', '--dangerously-skip-permissions']
+    expect(ADAPTERS.opencode.build(ctx('opencode', { effort: 'high', flags: v1 })).args).toContain('--variant')
+    expect(ADAPTERS.opencode.build(ctx('opencode', { effort: 'medium', flags: v1 })).args).not.toContain('--variant')
+    expect(ADAPTERS.opencode.build(ctx('opencode', { effort: 'high' })).args).not.toContain('--variant')
     const inv = ADAPTERS.opencode.build(ctx('opencode', { mcp }))
     const config = JSON.parse(inv.env!.OPENCODE_CONFIG_CONTENT)
     expect(config.mcp.worky).toMatchObject({ type: 'local', command: ['/opt/Worky/worky', '/opt/Worky/resources/worky-mcp.cjs'], enabled: true })

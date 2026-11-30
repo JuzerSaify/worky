@@ -63,7 +63,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     command: 'opencode',
     installHint: 'npm, Homebrew or install script',
     installCommand: {
-      windows: 'npm install -g opencode-ai',
+      windows: 'npm install -g @opencode/cli',
       mac: 'curl -fsSL https://opencode.ai/install | bash',
       linux: 'curl -fsSL https://opencode.ai/install | bash'
     },

@@ -6,6 +6,7 @@ import { getSettings } from '../settings'
 import { ADAPTERS } from './adapters'
 import { detectProvider } from './detect'
 import { classifyFailure, clearLimit, formatReset, markLimited } from '../agent/limits'
+import { HELP, hasFlag } from './capabilities'
 
 /**
  * Agent doctor: answers "will this agent work from Worky right now?" with concrete checks and a
@@ -14,28 +15,11 @@ import { classifyFailure, clearLimit, formatReset, markLimited } from '../agent/
  * so it only runs when the user asks for it.
  */
 
-interface HelpSpec {
-  args: string[]
-  /** Each entry is a set of alternatives; at least one must appear in the help text. */
-  required: string[][]
-  effort: string
-}
-
-const HELP: Record<ProviderId, HelpSpec> = {
-  claude: { args: ['--help'], required: [['--output-format'], ['--print', '-p']], effort: '--effort' },
-  codex: { args: ['exec', '--help'], required: [['--json']], effort: '--config' },
-  agy: { args: ['--help'], required: [['--output-format'], ['--input-format']], effort: '--effort' },
-  opencode: { args: ['run', '--help'], required: [['--format']], effort: '--variant' }
-}
+export { hasFlag } from './capabilities'
 
 function installCmd(id: ProviderId): string {
   const os = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux'
   return PROVIDERS[id].installCommand[os]
-}
-
-export function hasFlag(help: string, flag: string): boolean {
-  const escaped = flag.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
-  return new RegExp(`(^|[\\s,\\[(|])${escaped}(?=[\\s,=\\])|<]|$)`, 'm').test(help)
 }
 
 export async function diagnose(id: ProviderId): Promise<DoctorReport> {
@@ -102,7 +86,8 @@ export async function testSignIn(id: ProviderId, timeoutMs = 90_000): Promise<Do
     plan,
     cwd: homedir(),
     autonomy: 'readonly',
-    argsSafe: canPassArgsSafely(bin)
+    argsSafe: canPassArgsSafely(bin),
+    flags: (await detectProvider(id)).flags
   })
 
   let text = ''
