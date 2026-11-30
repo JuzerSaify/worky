@@ -17,7 +17,8 @@ const RUN = process.env.WORKY_RUN_ID || ''
 
 const INSTRUCTIONS =
   'Worky browser tools control the live browser panel the user is watching. ' +
-  'Call browser_snapshot to get numbered element ids, then use them with browser_click and browser_type.'
+  'Call browser_snapshot to get numbered element ids, then use them with browser_click and browser_type. ' +
+  'When a page needs a sign-in, a captcha or the user\'s own details, call browser_ask_user and wait for them.'
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n')

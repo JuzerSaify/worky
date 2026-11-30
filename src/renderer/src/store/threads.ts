@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
+import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -61,6 +61,8 @@ export interface Message {
   durationMs?: number
   usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
   logs?: string[]
+  /** Files and images the person attached to this message. */
+  attachments?: Attachment[]
   /** Files this run changed (from the workspace checkpoint) and which of them were undone. */
   changes?: ChangedFile[]
   undone?: string[]
@@ -92,7 +94,7 @@ interface ThreadState {
   rename(id: string, title: string): void
   remove(id: string): void
   clearAll(): void
-  addTurn(threadId: string, prompt: string): { runId: string; messageId: string }
+  addTurn(threadId: string, prompt: string, attachments?: Attachment[]): { runId: string; messageId: string }
   markUndone(runId: string, paths: string[]): void
   /** Add or update an artifact; returns the version number it became. */
   putArtifact(threadId: string, payload: ArtifactPayload, runId?: string): number
@@ -206,11 +208,11 @@ export const useThreads = create<ThreadState>()(
       clearAll() {
         set({ threads: {}, activeId: null, runs: {} })
       },
-      addTurn(threadId, prompt) {
+      addTurn(threadId, prompt, attachments) {
         const t = get().threads[threadId]
         const runId = uid('run')
         const now = Date.now()
-        const user: Message = { id: uid('m'), role: 'user', text: prompt, parts: [], createdAt: now }
+        const user: Message = { id: uid('m'), role: 'user', text: prompt, parts: [], createdAt: now, ...(attachments?.length ? { attachments } : {}) }
         const assistant: Message = { id: uid('m'), role: 'assistant', text: '', parts: [], createdAt: now, runId, status: 'running' }
         const next: Thread = {
           ...t,

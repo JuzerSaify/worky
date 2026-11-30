@@ -21,13 +21,13 @@ export const HELP: Record<ProviderId, HelpSpec> = {
     args: ['--help'],
     required: [['--output-format'], ['--print', '-p']],
     effort: '--effort',
-    watch: ['--effort', '--include-partial-messages', '--append-system-prompt', '--mcp-config', '--permission-mode', '--permission-prompt-tool', '--allowedTools', '--model', '--resume']
+    watch: ['--effort', '--include-partial-messages', '--append-system-prompt', '--mcp-config', '--permission-mode', '--permission-prompt-tool', '--allowedTools', '--disallowedTools', '--model', '--resume']
   },
   codex: {
     args: ['exec', '--help'],
     required: [['--json']],
     effort: '--config',
-    watch: ['--config', '--sandbox', '--skip-git-repo-check', '--model']
+    watch: ['--config', '--sandbox', '--skip-git-repo-check', '--model', '--image']
   },
   agy: {
     args: ['--help'],
@@ -39,7 +39,7 @@ export const HELP: Record<ProviderId, HelpSpec> = {
     args: ['run', '--help'],
     required: [['--format']],
     effort: '--variant',
-    watch: ['--variant', '--model', '--session', '--auto', '--dangerously-skip-permissions']
+    watch: ['--variant', '--model', '--session', '--auto', '--dangerously-skip-permissions', '--file']
   }
 }
 

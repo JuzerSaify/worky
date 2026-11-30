@@ -19,12 +19,26 @@ export interface BrowserGuard {
   blockedSites(): string[]
   confirmEnabled(): boolean
   confirm(runId: string, request: { title: string; detail: string; reason?: string }): Promise<'allowed' | 'denied' | 'expired'>
+  /** Hand the browser to the person and wait until they continue or stop. */
+  handoff(runId: string, request: { title: string; detail: string }): Promise<'allowed' | 'denied' | 'expired'>
 }
 
 export interface ToolDef {
   name: string
   description: string
   inputSchema: Record<string, unknown>
+  /** MCP tool annotations: read-only tools can run without an approval prompt in every agent. */
+  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }
+}
+
+const READ_ONLY = new Set(['browser_search', 'browser_snapshot', 'browser_read', 'browser_find', 'browser_screenshot', 'browser_wait_for', 'worky_open_file', 'worky_notify', 'worky_approve'])
+
+/** Annotations for every browser tool: reads are read-only; actions act on the open web, never destructively by themselves. */
+export function annotate(tools: ToolDef[]): ToolDef[] {
+  return tools.map((t) => ({
+    ...t,
+    annotations: t.annotations ?? (READ_ONLY.has(t.name) ? { readOnlyHint: true, openWorldHint: true } : { readOnlyHint: false, destructiveHint: false, openWorldHint: true })
+  }))
 }
 
 const target = {
@@ -144,6 +158,26 @@ export const BROWSER_TOOLS: ToolDef[] = [
     name: 'browser_back',
     description: 'Go back to the previous page.',
     inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'browser_forward',
+    description: 'Go forward again after browser_back.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'browser_reload',
+    description: 'Reload the current page (after a stuck load, or to see fresh content).',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'browser_ask_user',
+    description:
+      "Hand the browser to the user for a step only they should do, then wait until they say they're done: signing in, a captcha or 2-factor code, entering payment or personal details, or a choice that's theirs to make. Say exactly what to do, e.g. \"Sign in to Amazon, then press Continue\". Returns a fresh snapshot once they continue. Never type passwords or card numbers yourself unless the user gave them to you for this.",
+    inputSchema: {
+      type: 'object',
+      properties: { message: { type: 'string', description: 'What the user should do, in one or two short sentences' } },
+      required: ['message']
+    }
   }
 ]
 
@@ -244,6 +278,14 @@ export class BrowserController {
     const s = await this.page<Snapshot>(wc, `window.__worky.snapshot(${compact ? 60 : 150})`)
     const out = [`URL: ${s.url}`, `Title: ${s.title}`, `Scroll: ${s.scroll}px`]
     if (s.dialog) out.push(`Open dialog: "${s.dialog}" — interact with it first.`)
+    const wall = await wc
+      .executeJavaScript(
+        `(() => { const v = (e) => e && e.offsetParent !== null; if ([...document.querySelectorAll('input[type=password]')].some(v)) return 'password'; const t = (document.body && document.body.innerText || '').slice(0, 4000); return /verify (that )?you('| a)re (a )?human|captcha|unusual traffic|are you a robot/i.test(t) ? 'captcha' : '' })()`,
+        true
+      )
+      .catch(() => '')
+    if (wall === 'password') out.push('This page asks for a sign-in. Use browser_ask_user so the user signs in themselves (their session then stays in the Worky browser); never type a password you were not given.')
+    if (wall === 'captcha') out.push('This page shows a human check (captcha). Use browser_ask_user so the user can solve it, then continue.')
     if (s.consent) out.push(`Tip: a cookie/consent banner is showing; element [${s.consent}] dismisses it.`)
     if (s.headings.length) out.push('', 'Outline:', ...s.headings.map((h) => '  ' + h))
     out.push('', `Interactive elements (${s.shown} of ${s.total}):`, ...s.lines)
@@ -503,6 +545,31 @@ export class BrowserController {
           wc.navigationHistory.goBack()
           await this.settle(wc)
           return text(await this.snapshot(wc, true))
+        }
+        case 'browser_forward': {
+          if (!wc.navigationHistory.canGoForward()) return text('There is no next page.')
+          wc.navigationHistory.goForward()
+          await this.settle(wc)
+          return text(await this.snapshot(wc, true))
+        }
+        case 'browser_reload': {
+          this.cursor({ action: 'hide' })
+          wc.reload()
+          await this.settle(wc)
+          return text(await this.snapshot(wc, true))
+        }
+        case 'browser_ask_user': {
+          const message = String(args.message ?? '').trim() || 'Finish this step in the browser, then press Continue.'
+          if (!this.guard || !runId) return text('The user can’t be asked right now. Tell them in your reply what they need to do in the browser.')
+          this.cursor({ action: 'hide' })
+          this.setActive(null)
+          const outcome = await this.guard.handoff(runId, { title: `Your turn in the browser · ${site()}`, detail: message })
+          if (outcome === 'allowed') return text(`The user finished: "${message}". The page now:\n\n` + (await this.snapshot(wc, true)))
+          return text(
+            outcome === 'expired'
+              ? `The user didn't come back to the browser ("${message}"). Stop here and tell them what's left for them to do.`
+              : `The user stopped here instead of doing "${message}". Don't try to get around it; summarise what's done and what's left.`
+          )
         }
         default:
           return { content: [{ type: 'text', text: `Unknown tool ${name}` }], isError: true }

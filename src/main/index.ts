@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notification, session, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, type WebContents } from 'electron'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
-import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
 import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
@@ -26,7 +26,8 @@ const browser = new BrowserController(() => win)
 browser.setGuard({
   blockedSites: () => getSettings().blockedSites ?? [],
   confirmEnabled: () => getSettings().browserConfirm !== false,
-  confirm: (runId, request) => confirmForRun(runId, request, (r) => notifyApproval(runId, r))
+  confirm: (runId, request) => confirmForRun(runId, request, (r) => notifyApproval(runId, r)),
+  handoff: (runId, request) => confirmForRun(runId, { ...request, kind: 'handoff' }, (r) => notifyApproval(runId, r))
 })
 
 /** The user may be in another app while a long run waits on them. */
@@ -94,6 +95,40 @@ function applyTheme(pref: ThemePref) {
       /* overlay unsupported on this platform */
     }
   }
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i
+
+/** A small JPEG preview of an image file, or undefined when it can't be read. */
+function thumbnail(path: string): string | undefined {
+  try {
+    const img = nativeImage.createFromPath(path)
+    if (img.isEmpty()) return undefined
+    const { width, height } = img.getSize()
+    const scale = Math.min(1, 480 / Math.max(width, height))
+    const small = scale < 1 ? img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }) : img
+    return 'data:image/jpeg;base64,' + small.toJPEG(82).toString('base64')
+  } catch {
+    return undefined
+  }
+}
+
+function describeAttachment(path: string): Attachment {
+  const name = path.split(/[\\/]/).pop() || path
+  const image = IMAGE_EXT.test(path)
+  return { path, name, image, thumb: image ? thumbnail(path) : undefined }
+}
+
+/** Save a pasted image (a screenshot from the clipboard) so agents can open it by path. */
+async function saveImage(bytes: Uint8Array, ext: string): Promise<Attachment> {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength > 25 * 1024 * 1024) throw new Error('That image is too large (25 MB at most).')
+  const dir = join(app.getPath('userData'), 'attachments')
+  mkdirSync(dir, { recursive: true })
+  const safe = /^(png|jpe?g|gif|webp)$/i.test(ext) ? ext.toLowerCase() : 'png'
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const path = join(dir, `pasted-${stamp}-${Math.random().toString(36).slice(2, 6)}.${safe}`)
+  await writeFile(path, Buffer.from(bytes))
+  return { ...describeAttachment(path), name: `Pasted image.${safe}` }
 }
 
 function notifyFinished(req: RunRequest, status: string, agent: string) {
@@ -274,6 +309,8 @@ function registerIpc() {
       return { error: String((e as Error)?.message ?? e) }
     }
   }
+  ipcMain.handle('attach:saveImage', async (_e, bytes: Uint8Array, ext: string) => saveImage(bytes, ext))
+  ipcMain.handle('attach:describe', (_e, paths: string[]) => (Array.isArray(paths) ? paths.slice(0, 20).map((p) => describeAttachment(String(p))) : []))
   ipcMain.handle('usage:get', () => usageSnapshot())
   ipcMain.handle('usage:refresh', async () => {
     await refreshLimits(['codex', 'agy'], true)

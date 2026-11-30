@@ -64,13 +64,20 @@ export function workyInstructions(opts: {
     lines.push('', `Also connected but not loaded for this request: ${otherConnectors.join(', ')}. If the task needs one, say so and the user can ask again naming it.`)
   }
   if (plan.browserTools) {
+    lines.push('', 'Browser (the user watches your cursor live in the Worky browser):')
+    if (plan.category === 'browser') {
+      lines.push(
+        '- This task happens in that browser, where the user can see it. Do every step there with the browser_* tools. Do not substitute curl, fetch, an API, your own web search or a script, and do not just describe the steps: actually do them.'
+      )
+    }
     lines.push(
-      '',
-      'Browser (the user watches your cursor live in the Worky browser):',
+      '- Start with browser_navigate to the site (or browser_search when you do not know where to go). Each action returns a fresh snapshot: read it to see what changed before the next step.',
       '- Research: browser_search → browser_navigate to the best result → browser_read for clean Markdown. Cite the URLs you used.',
-      '- Interaction: browser_snapshot lists elements as [id]; ids stay stable while the page is open. Click/type by id; use browser_fill_form to fill several fields at once and browser_wait_for after actions that load content.',
+      '- Interaction: browser_snapshot lists elements as [id]; ids stay stable while the page is open. Click/type by id; use browser_fill_form to fill several fields at once and browser_wait_for after actions that load content. If a click does nothing, take a snapshot, then try the element by its text or scroll it into view.',
       '- If a snapshot reports a cookie banner or an open dialog, deal with it first. Prefer snapshots and browser_read over screenshots; use browser_screenshot with annotate=true when layout matters.',
-      '- Never enter passwords, payment details or personal data unless the user gave them to you for that purpose in this conversation, and confirm before submitting purchases or messages.'
+      '- Sign-ins, captchas, 2-factor codes, payment or personal details: call browser_ask_user to hand the browser to the user, then carry on when they continue. Their sign-in stays in the Worky browser for next time.',
+      '- Never enter passwords, payment details or personal data unless the user gave them to you for that purpose in this conversation, and confirm before submitting purchases or messages.',
+      '- Before you finish, check the result on the page and say what you saw there, with the URL.'
     )
   }
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n')

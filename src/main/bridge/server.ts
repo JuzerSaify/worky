@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { BROWSER_TOOLS, type BrowserController, type ToolDef, type ToolResult } from '../browser/controller'
+import { annotate, BROWSER_TOOLS, type BrowserController, type ToolDef, type ToolResult } from '../browser/controller'
 
 /** App-level tools every MCP-capable agent gets, browser task or not. */
 export const WORKY_TOOLS: ToolDef[] = [
@@ -87,7 +87,8 @@ export class ToolBridge {
       const runId = String(req.headers['x-worky-run'] ?? '')
       try {
         if (req.method === 'GET' && req.url === '/tools') {
-          const tools = [...(this.hooks.browserForRun(runId) ? BROWSER_TOOLS : []), ...WORKY_TOOLS, ...(this.hooks.approvalsForRun(runId) ? [APPROVE_TOOL] : [])]
+          // Annotated, so agents that gate tools (Codex) run the read-only ones without asking.
+          const tools = annotate([...(this.hooks.browserForRun(runId) ? BROWSER_TOOLS : []), ...WORKY_TOOLS, ...(this.hooks.approvalsForRun(runId) ? [APPROVE_TOOL] : [])])
           return json(200, { tools })
         }
         if (req.method === 'POST' && req.url === '/call') {

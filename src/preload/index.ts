@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
-import type { AgentEvent, AppInfo, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -38,6 +38,12 @@ const api = {
     download: (): Promise<void> => ipcRenderer.invoke('updater:download'),
     install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  attach: {
+    /** Save a pasted image; resolves with its path and a thumbnail. */
+    saveImage: (bytes: Uint8Array, ext: string): Promise<Attachment> => ipcRenderer.invoke('attach:saveImage', bytes, ext),
+    /** Names, image flags and thumbnails for picked or dropped files. */
+    describe: (paths: string[]): Promise<Attachment[]> => ipcRenderer.invoke('attach:describe', paths)
   },
   usage: {
     get: (): Promise<UsageSnapshot> => ipcRenderer.invoke('usage:get'),

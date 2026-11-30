@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, FileText, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
 import { ModelPicker, EffortPicker } from '@/components/pickers'
@@ -10,23 +11,26 @@ import { useThreads } from '@/store/threads'
 import { cn } from '@/lib/utils'
 import { cancelRun, sendPrompt } from '@/lib/run'
 
-/** A path as the agent should see it: relative to the workspace when it's inside it. */
-function shown(path: string, root: string | null): string {
-  if (root && (path.startsWith(root + '/') || path.startsWith(root + '\\'))) return path.slice(root.length + 1).replace(/\\/g, '/')
-  return path
+/** Read a pasted or dropped image file into bytes Worky can save. */
+async function imageBytes(file: File): Promise<{ bytes: Uint8Array; ext: string }> {
+  const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')
+  return { bytes: new Uint8Array(await file.arrayBuffer()), ext }
 }
 
 /**
  * The one input, in the shape the leading AI apps share: text on top; attach on the left;
- * model, effort and send on the right. Files can be added with + or dropped on it.
+ * model, effort and send on the right. Files and images can be added with +, dropped on it, or
+ * pasted (a screenshot straight from the clipboard).
  */
 export function Composer({ runningId, autoFocus }: { runningId?: string; autoFocus?: boolean }) {
   const [text, setText] = useState('')
-  const [files, setFiles] = useState<string[]>([])
+  const [atts, setAtts] = useState<Attachment[]>([])
+  const [adding, setAdding] = useState(0)
   const [dragging, setDragging] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const root = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.workspace : null)) ?? useApp.getState().settings?.workspace ?? null
   const openSettings = useApp((s) => s.openSettings)
+  const toast = useApp((s) => s.toast)
   const connected = useConnectors((s) => Object.values(s.states).filter((c) => c.status === 'connected' && c.enabled).length)
 
   useEffect(() => {
@@ -40,15 +44,46 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
     if (autoFocus) ref.current?.focus()
   }, [autoFocus])
 
-  const addFiles = (paths: string[]) => setFiles((f) => [...new Set([...f, ...paths.filter(Boolean)])].slice(0, 20))
-  const canSend = !runningId && (text.trim().length > 0 || files.length > 0)
+  const push = (list: Attachment[]) => setAtts((cur) => [...cur, ...list.filter((a) => !cur.some((c) => c.path === a.path))].slice(0, 20))
+  const addFiles = async (paths: string[]) => {
+    const clean = paths.filter(Boolean)
+    if (!clean.length) return
+    setAdding((n) => n + 1)
+    try {
+      push(await window.worky.attach.describe(clean))
+    } finally {
+      setAdding((n) => n - 1)
+    }
+  }
+  /** Images without a file on disk (a clipboard screenshot) are saved by Worky first. */
+  const addImageFiles = async (files: File[]) => {
+    setAdding((n) => n + 1)
+    try {
+      for (const f of files) {
+        const path = window.worky.dialog.pathForFile(f)
+        if (path) push(await window.worky.attach.describe([path]))
+        else {
+          const { bytes, ext } = await imageBytes(f)
+          push([await window.worky.attach.saveImage(bytes, ext)])
+        }
+      }
+    } catch (e) {
+      toast({ title: 'Couldn’t add that image', description: String((e as Error)?.message ?? e), tone: 'danger' })
+    } finally {
+      setAdding((n) => n - 1)
+    }
+  }
+
+  const canSend = !runningId && !adding && (text.trim().length > 0 || atts.length > 0)
   const submit = () => {
     if (!canSend) return
-    const context = files.length ? `\n\nFiles for context:\n${files.map((f) => `- \`${shown(f, root)}\``).join('\n')}` : ''
-    void sendPrompt((text.trim() || 'Take a look at these files.') + context)
+    void sendPrompt(text, atts)
     setText('')
-    setFiles([])
+    setAtts([])
   }
+  const images = atts.filter((a) => a.image)
+  const files = atts.filter((a) => !a.image)
+  const remove = (path: string) => setAtts(atts.filter((a) => a.path !== path))
 
   return (
     <div
@@ -62,29 +97,55 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
-        addFiles([...e.dataTransfer.files].map((f) => window.worky.dialog.pathForFile(f)))
+        const dropped = [...e.dataTransfer.files]
+        const paths = dropped.map((f) => window.worky.dialog.pathForFile(f))
+        if (paths.every(Boolean)) void addFiles(paths)
+        else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
         'rounded-[24px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/20',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
-      {files.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-3">
-          {files.map((f) => (
-            <span key={f} className="inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border bg-background pr-1 pl-2 text-[12.5px]" title={f}>
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{f.split(/[\\/]/).pop()}</span>
-              <button className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => setFiles(files.filter((x) => x !== f))} aria-label={`Remove ${f.split(/[\\/]/).pop()}`}>
+      {(atts.length > 0 || adding > 0) && (
+        <div className="flex flex-wrap items-end gap-2 px-3 pt-3">
+          {images.map((a) => (
+            <span key={a.path} className="group relative size-16 shrink-0 overflow-hidden rounded-xl border bg-muted" title={a.name}>
+              {a.thumb ? <img src={a.thumb} alt={a.name} className="size-full object-cover" draggable={false} /> : <ImageIcon className="m-auto mt-5 size-5 text-muted-foreground" />}
+              <button
+                className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/80 text-background opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => remove(a.path)}
+                aria-label={`Remove ${a.name}`}
+              >
                 <X className="size-3" />
               </button>
             </span>
           ))}
+          {files.map((a) => (
+            <span key={a.path} className="inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border bg-background pr-1 pl-2 text-[12.5px]" title={a.path}>
+              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{a.name}</span>
+              <button className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => remove(a.path)} aria-label={`Remove ${a.name}`}>
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          {adding > 0 && (
+            <span className="flex size-16 items-center justify-center rounded-xl border border-dashed text-muted-foreground" aria-label="Adding">
+              <LoaderCircle className="size-4 animate-spin" />
+            </span>
+          )}
         </div>
       )}
       <textarea
         id="worky-composer"
         ref={ref}
+        onPaste={(e) => {
+          const pasted = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+          if (!pasted.length) return
+          e.preventDefault()
+          void addImageFiles(pasted)
+        }}
         value={text}
         rows={1}
         onChange={(e) => setText(e.target.value)}
@@ -110,8 +171,8 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             <TooltipContent>Add files and connectors</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
-            <DropdownMenuItem onSelect={async () => addFiles(await window.worky.dialog.pickFiles(root))}>
-              <Paperclip /> Add files
+            <DropdownMenuItem onSelect={async () => void addFiles(await window.worky.dialog.pickFiles(root))}>
+              <Paperclip /> Add photos & files
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => openSettings('connectors')}>
               <Plug /> Connectors

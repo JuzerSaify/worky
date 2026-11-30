@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from '@/components/icons'
+import { Ban, Check, CircleAlert, Copy, FileText, Info, RotateCw, TriangleAlert } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
@@ -15,8 +15,43 @@ import { ApprovalCard } from './ApprovalCard'
 import { ArtifactChip } from '../artifacts/ArtifactChip'
 
 export const UserMessage = memo(function UserMessage({ message }: { message: Message }) {
+  const images = message.attachments?.filter((a) => a.image) ?? []
+  const files = message.attachments?.filter((a) => !a.image) ?? []
   return (
-    <div className="rise-in flex justify-end">
+    <div className="rise-in flex flex-col items-end gap-1.5">
+      {images.length > 0 && (
+        <div className={cn('flex max-w-[80%] flex-wrap justify-end gap-1.5', images.length === 1 && 'max-w-[min(80%,360px)]')}>
+          {images.map((a) => (
+            <button
+              key={a.path}
+              onClick={() => void window.worky.shell.openPath(a.path)}
+              className={cn('overflow-hidden rounded-2xl border bg-muted transition-opacity hover:opacity-90', images.length === 1 ? 'max-h-72' : 'size-28')}
+              title={`${a.name} · open`}
+            >
+              {a.thumb ? (
+                <img src={a.thumb} alt={a.name} draggable={false} className={cn(images.length === 1 ? 'max-h-72 w-auto' : 'size-full object-cover')} />
+              ) : (
+                <span className="flex size-28 items-center justify-center text-xs text-muted-foreground">{a.name}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {files.length > 0 && (
+        <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {files.map((a) => (
+            <button
+              key={a.path}
+              onClick={() => void window.worky.shell.openPath(a.path)}
+              className="inline-flex h-8 max-w-[240px] items-center gap-1.5 rounded-xl border bg-card px-2.5 text-[12.5px] hover:bg-accent"
+              title={a.path}
+            >
+              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{a.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="selectable max-w-[80%] rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
     </div>
   )

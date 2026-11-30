@@ -106,7 +106,7 @@ export function approveForRun(runId: string, tool: string, input: Record<string,
 }
 
 /** A browser step that needs the user's OK (purchase, send, delete). */
-export function confirmForRun(runId: string, request: { title: string; detail: string; reason?: string }, onAsk?: (r: ApprovalRequest) => void) {
+export function confirmForRun(runId: string, request: { title: string; detail: string; reason?: string; kind?: 'browser' | 'handoff' }, onAsk?: (r: ApprovalRequest) => void) {
   const run = runs.get(runId)
   if (!run || run.canceled) return Promise.resolve('denied' as const)
   return confirmAction(runId, { tool: 'browser', kind: 'browser', ...request }, run.send, onAsk)
@@ -364,7 +364,8 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       flags: status.flags,
       passEffort: resolved.passEffort,
       approvalTool: settings.approvals !== false ? APPROVAL_TOOL : undefined,
-      allowRules: req.allowRules
+      allowRules: req.allowRules,
+      images: req.images
     })
     run.approvals = inv.args.includes('--permission-prompt-tool')
 

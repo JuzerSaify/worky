@@ -19,6 +19,9 @@ const RX = {
   url: /\bhttps?:\/\/\S+|\bwww\.\S+\.\w{2,}|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|gov|edu|me|so|sh|xyz|tech|cloud|news|shop|site|store|in|uk|de|fr|jp|ca|au|us|es|nl|br|ch|se|pk|ae|sg)\b(?:\/\S*)?/i,
   browser:
     /\b(browse|browser|website|web ?page|open (the )?(site|page|url)|click|fill (in |out )?(the )?form|log ?in to|sign ?in to|scrape|navigate to|go to \w+\.\w+|book (a|an|the)|add to cart|screenshot of)\b/i,
+  // A site people use in the browser, near something to do there ("play lofi on youtube").
+  site: /\b(youtube|google|gmail|amazon|flipkart|ebay|walmart|etsy|aliexpress|twitter|x\.com|linkedin|facebook|instagram|reddit|tiktok|pinterest|github|gitlab|stack ?overflow|netflix|spotify|soundcloud|twitch|wikipedia|google maps|maps|google flights|flights?|hotels?|airbnb|booking\.com|expedia|skyscanner|uber|lyft|doordash|ubereats|swiggy|zomato|instacart|whatsapp web|telegram web|outlook|yahoo|duckduckgo|bing|product ?hunt|hacker ?news|medium|substack|canva|figma|notion|trello|shopify|stripe dashboard|vercel dashboard|chatgpt|perplexity)\b/i,
+  act: /\b(open|go to|goto|visit|navigate|search|look up|lookup|find|browse|play|watch|listen|check|log ?in|sign ?in|sign ?up|book|order|buy|shop|purchase|add|post|tweet|message|reply|comment|like|follow|subscribe|apply|download|upload|reserve|compare prices|track)\b/i,
   research:
     /\b(research|compare|comparison|find out|look up|latest|news|market|competitors?|sources|cite|investigate|what is the best|pros and cons|summari[sz]e (this|the) (article|paper|page|video))\b/i,
   writing:
@@ -43,7 +46,7 @@ export function classify(prompt: string, mode: WorkMode): Classification {
   const has = (k: keyof typeof RX) => RX[k].test(p)
 
   let category: TaskCategory
-  if (has('url') || has('browser')) category = 'browser'
+  if (has('url') || has('browser') || (has('site') && has('act') && !has('debug'))) category = 'browser'
   else if (has('architecture')) category = 'architecture'
   else if (has('debug') && (has('code') || mode === 'code')) category = 'debug'
   else if (has('code')) category = 'code'
@@ -166,9 +169,15 @@ export function planRun(
 
   let provider: ProviderId
   let why: string
-  if (requested !== 'auto' && pool.includes(requested)) {
+  // Antigravity can't drive the Worky browser yet, so a browser task needs one of the others.
+  const browserPool = cls.category === 'browser' ? pool.filter((p) => PROVIDERS[p].supportsBrowserTools) : []
+  if (requested !== 'auto' && pool.includes(requested) && !(browserPool.length && !PROVIDERS[requested].supportsBrowserTools)) {
     provider = requested
     why = 'your pick'
+  } else if (requested !== 'auto' && pool.includes(requested) && browserPool.length) {
+    const heatOk = browserPool.filter((p) => (needs.pressure?.(p) ?? 0) < HOT)
+    provider = rankProviders('browser', heatOk.length ? heatOk : browserPool)[0] ?? browserPool[0]
+    why = `${PROVIDERS[requested].name} can't use the Worky browser, so ${PROVIDERS[provider].name} is doing this one`
   } else if (req.lastProvider && autoPool.includes(req.lastProvider) && !(cls.category === 'browser' && !PROVIDERS[req.lastProvider].supportsBrowserTools)) {
     provider = req.lastProvider
     why = 'continuing the same conversation'
@@ -190,6 +199,7 @@ export function planRun(
   const needsBrowser =
     cls.category === 'browser' ||
     cls.category === 'research' ||
+    RX.site.test(req.prompt) ||
     /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
   const browserTools = settings.browserTools && PROVIDERS[provider].supportsBrowserTools && needsBrowser
   const model = settings.providers[provider].model || undefined

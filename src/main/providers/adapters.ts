@@ -35,6 +35,8 @@ export interface AdapterContext {
   approvalTool?: string
   /** Extra permission rules the user allowed for this chat. */
   allowRules?: string[]
+  /** Images attached to the message (absolute paths). */
+  images?: string[]
 }
 
 /** The Worky MCP tool Claude Code calls for permission prompts. */
@@ -173,6 +175,9 @@ const WORKY_NAMES: Record<string, string> = {
   browser_wait_for: 'Wait for page',
   browser_screenshot: 'Screenshot',
   browser_back: 'Go back',
+  browser_forward: 'Go forward',
+  browser_reload: 'Reload page',
+  browser_ask_user: 'Handed you the browser',
   worky_open_file: 'Show file',
   worky_notify: 'Notify',
   worky_artifact: 'Publish artifact'
@@ -322,6 +327,7 @@ const claude: Adapter = {
     if (!ctx.foldInstructions) args.push('--append-system-prompt', ctx.instructions)
     args.push(...autonomyClaude(ctx.autonomy, ctx.allowRules))
     if (ctx.mcp) args.push('--mcp-config', ctx.mcp.claudeConfigFile)
+    if (ctx.plan.browserTools && ctx.plan.category === 'browser' && can(ctx, '--disallowedTools')) args.push('--disallowedTools', 'WebFetch', 'WebSearch')
     // Balanced: anything outside the allowed list becomes an approval card instead of a refusal.
     const ask = ctx.autonomy === 'balanced' && ctx.mcp && ctx.approvalTool && can(ctx, '--permission-prompt-tool')
     if (ask) args.push('--permission-prompt-tool', ctx.approvalTool!)
@@ -445,7 +451,10 @@ const codex: Adapter = {
   foldsContext: () => true,
   build(ctx) {
     const sandbox = ctx.autonomy === 'full' ? 'danger-full-access' : ctx.autonomy === 'readonly' ? 'read-only' : 'workspace-write'
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', ctx.cwd, '--sandbox', sandbox, '-c', `model_reasoning_effort=${ctx.plan.effort}`]
+    const args = ['exec']
+    // Codex sees attached images itself (vision), not just their paths.
+    if (ctx.images?.length && can(ctx, '--image')) args.push('--image', ctx.images.join(','))
+    args.push('--json', '--skip-git-repo-check', '-C', ctx.cwd, '--sandbox', sandbox, '-c', `model_reasoning_effort=${ctx.plan.effort}`)
     if (ctx.plan.model) args.push('-m', ctx.plan.model)
     if (ctx.mcp) {
       const env = Object.entries(ctx.mcp.env)
@@ -457,11 +466,21 @@ const codex: Adapter = {
         '-c',
         `mcp_servers.worky.args=[${ctx.mcp.args.map(toml).join(',')}]`,
         '-c',
-        `mcp_servers.worky.env={${env}}`
+        `mcp_servers.worky.env={${env}}`,
+        '-c',
+        // A browser step can wait on the person (a confirmation, a sign-in), so allow it time.
+        'mcp_servers.worky.tool_timeout_sec=1800'
       )
+      // `codex exec` can't show an approval prompt, so it cancels any MCP call that would need one
+      // ("user cancelled MCP tool call"): every browser action and connector write failed silently.
+      // Worky asks the person itself (browser guardrails, approval cards), so pre-approve its
+      // servers, except in read-only mode where only read-only tools should run.
+      const approve = ctx.autonomy !== 'readonly'
+      if (approve) args.push('-c', 'mcp_servers.worky.default_tools_approval_mode="approve"')
       // Connected apps. Their tools can take a while (a scraper run, a big query), so allow it.
       for (const r of ctx.mcp.remotes ?? []) {
         args.push('-c', `mcp_servers.${r.id}.url=${toml(r.url)}`, '-c', `mcp_servers.${r.id}.tool_timeout_sec=600`)
+        if (approve) args.push('-c', `mcp_servers.${r.id}.default_tools_approval_mode="approve"`)
       }
     }
     if (ctx.sessionId) args.push('resume', ctx.sessionId)
@@ -677,6 +696,8 @@ const opencode: Adapter = {
   build(ctx) {
     const args = ['run', '--format', 'json']
     if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    // OpenCode attaches files (images included) to the message.
+    if (ctx.flags?.includes('--file')) for (const img of ctx.images ?? []) args.push('--file', img)
     // v1 took a --variant for reasoning effort (high/max on the common reasoning models); v2 removed it.
     if (ctx.passEffort !== false && (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') && can(ctx, '--variant') && ctx.flags) {
       args.push('--variant', ctx.plan.effort)

@@ -23,6 +23,7 @@ import {
   SquareTerminal,
   TextCursorInput,
   TextSearch,
+  RotateCw,
   Undo2,
 } from '@/components/icons'
 import { connectorById } from '@shared/connectors'
@@ -49,6 +50,9 @@ const ICONS: Record<string, ReactNode> = {
   'Wait for page': <Hourglass />,
   Screenshot: <Camera />,
   'Go back': <Undo2 />,
+  'Go forward': <Undo2 className="-scale-x-100" />,
+  'Reload page': <RotateCw />,
+  'Handed you the browser': <Globe />,
   'Show file': <FileText />,
   Notify: <Bell />,
   'Run command': <SquareTerminal />,

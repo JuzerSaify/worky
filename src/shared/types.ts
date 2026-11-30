@@ -156,6 +156,17 @@ export interface RunRequest {
    * the earlier turns gets it, so switching agents mid-chat keeps the context.
    */
   history?: HistoryEntry[]
+  /** Images attached to this message (absolute paths); agents that take image inputs get them directly. */
+  images?: string[]
+}
+
+/** A file or image attached to a message. */
+export interface Attachment {
+  path: string
+  name: string
+  image: boolean
+  /** A small JPEG data URL for images, so chats can show them without reading the file again. */
+  thumb?: string
 }
 
 export interface HistoryEntry {
@@ -189,7 +200,8 @@ export interface ApprovalRequest {
   id: string
   /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
   tool: string
-  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'other'
+  /** 'handoff': the agent hands the browser to the person (a sign-in, a captcha, a choice) and waits. */
+  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'other'
   /** Short sentence: "Run a command", "Edit config.json". */
   title: string
   /** The command, path, URL or arguments, shown in a code box. */
