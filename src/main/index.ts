@@ -18,6 +18,7 @@ import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './a
 import { answerApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
+import { initUsage, refreshLimits, usageSnapshot } from './usage'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
 
 let win: BrowserWindow | null = null
@@ -273,6 +274,11 @@ function registerIpc() {
       return { error: String((e as Error)?.message ?? e) }
     }
   }
+  ipcMain.handle('usage:get', () => usageSnapshot())
+  ipcMain.handle('usage:refresh', async () => {
+    await refreshLimits(['codex', 'agy'], true)
+    return usageSnapshot()
+  })
   ipcMain.handle('connectors:list', () => connectorSnapshot())
   ipcMain.handle('connectors:connect', async (_e, id: string) => {
     const r = await settle(connect(String(id)))
@@ -398,10 +404,11 @@ if (!app.requestSingleInstanceLock()) {
     initCheckpoints(app.getPath('userData'))
     initArtifactProtocol()
     initConnectors((snap) => win?.webContents.send('connectors:changed', snap))
+    initUsage((snap) => win?.webContents.send('usage:changed', snap))
     registerIpc()
     await bridge.start()
     createWindow()
-    void detectAll()
+    void detectAll().then(() => setTimeout(() => void refreshLimits(), 3000))
     initUpdater((state) => win?.webContents.send('updater:state', state))
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

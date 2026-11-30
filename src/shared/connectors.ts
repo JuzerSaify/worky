@@ -187,3 +187,14 @@ const COMMON_NAMES = new Set(['close', 'square', 'jam', 'mercury', 'linear', 'ex
 
 /** Keywords too common to pick a connector on their own. */
 const GENERIC = new Set(['issue', 'ticket', 'page', 'wiki', 'base', 'spreadsheet', 'meeting', 'transcript', 'board', 'whiteboard', 'diagram', 'error', 'crash', 'deploy', 'deployment', 'database', 'postgres', 'build', 'infrastructure', 'security', 'scan', 'auth', 'model', 'dataset', 'scrape', 'crawl', 'content', 'analytics', 'logs', 'traces', 'observability', 'support', 'conversation', 'sales', 'payment', 'billing', 'invoice', 'bank', 'transaction', 'website', 'automation', 'docs', 'library', 'search', 'web', 'repository', 'github', 'todo', 'feature flag', 'merge request', 'pipeline', 'bug report', 'workers', 'cms', 'crm', 'ci', 'pos', 'gmail', 'slack', 'sheets', 'calendar'])
+
+/**
+ * Which connected apps to load for a run. Every tool definition costs context on every turn, so
+ * an agent that loads all its tools up front gets only the apps the chat is about once there are
+ * more than a few. An agent that loads MCP tools on demand (Claude Code's tool search) gets all.
+ */
+export function scopeConnectors<T extends { id: string }>(connected: T[], recentText: string, defs: ConnectorDef[], onDemand: boolean, max = 4): T[] {
+  if (onDemand || connected.length <= max) return connected
+  const named = new Set(connectorsMentioned(recentText, defs.filter((d) => connected.some((c) => c.id === d.id))).map((d) => d.id))
+  return connected.filter((c) => named.has(c.id))
+}

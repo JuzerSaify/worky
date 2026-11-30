@@ -4,6 +4,7 @@ import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { startNewTask } from '@/lib/run'
 import { followConnectors } from '@/store/connectors'
+import { followUsage } from '@/store/usage'
 
 export function useTheme(pref: ThemePref | undefined) {
   useEffect(() => {
@@ -20,7 +21,10 @@ export function useTheme(pref: ThemePref | undefined) {
 
 /** Streams agent events from the main process into the thread store. */
 export function useAgentEvents() {
-  useEffect(() => followConnectors(), [])
+  useEffect(() => {
+    followConnectors()
+    followUsage()
+  }, [])
   useEffect(() => {
     // Streamed tokens arrive far faster than the screen refreshes: queue them and apply once per
     // frame, merging consecutive text deltas, so long replies stream smoothly.

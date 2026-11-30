@@ -24,8 +24,10 @@ import {
   TextCursorInput,
   TextSearch,
   Undo2,
-  Wrench
 } from '@/components/icons'
+import { connectorById } from '@shared/connectors'
+import { useConnectors } from '@/store/connectors'
+import { ConnectorLogo } from '../connectors/ConnectorsSettings'
 import type { Part, ToolCall } from '@/store/threads'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/form'
@@ -63,8 +65,20 @@ const ICONS: Record<string, ReactNode> = {
   'Sub-agent': <Bot />
 }
 
+/** A known tool's icon; other tools get a quiet dot rather than a generic wrench. */
 export function toolIcon(name: string): ReactNode {
-  return ICONS[name] ?? <Wrench />
+  return ICONS[name] ?? <span className="block size-1 rounded-full bg-current opacity-70" />
+}
+
+/** A connected app's own logo, at the size of a step icon. */
+function AppMark({ id, running }: { id: string; running: boolean }) {
+  const custom = useConnectors((s) => s.custom)
+  const def = connectorById(id, custom) ?? { id, name: id, category: 'automation' as const, description: '', url: '', auth: 'oauth' as const, docs: '' }
+  return (
+    <span className={cn('relative', running && 'animate-pulse')}>
+      <ConnectorLogo def={def} size={16} />
+    </span>
+  )
 }
 
 type Step = { kind: 'tool'; tool: ToolCall } | { kind: 'thinking'; text: string }
@@ -100,9 +114,13 @@ function StepRow({ step, root }: { step: Step; root?: string | null }) {
         onClick={() => detail && setOpen(!open)}
         className={cn('flex w-full items-center gap-2.5 py-1 text-left text-[13px]', detail && 'hover:text-foreground')}
       >
-        <span className={cn('flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5', t.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-          {t.status === 'running' ? <Spinner className="size-3.5 text-brand" /> : t.status === 'error' ? <CircleX /> : toolIcon(t.name)}
-        </span>
+        {t.connector && t.status !== 'error' ? (
+          <AppMark id={t.connector} running={t.status === 'running'} />
+        ) : (
+          <span className={cn('flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5', t.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+            {t.status === 'running' ? <Spinner className="size-3.5 text-brand" /> : t.status === 'error' ? <CircleX /> : toolIcon(t.name)}
+          </span>
+        )}
         <span className="shrink-0 font-medium text-foreground/90">{t.name}</span>
         {t.title && (
           <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={t.title}>
@@ -145,6 +163,8 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
   const first = tools[0]?.tool.startedAt
   const last = tools.reduce((m, s) => Math.max(m, s.tool.endedAt ?? s.tool.startedAt), 0)
   const stepCount = `${tools.length} step${tools.length === 1 ? '' : 's'}`
+  // The connected apps this work touched, shown as their logos on the summary line.
+  const apps = [...new Set(tools.map((s) => s.tool.connector).filter((c): c is string => Boolean(c)))]
 
   // Thinking with no tool calls is "Thinking…" / "Thought", never "0 steps". While working, the
   // rows below show the current step, so the header only counts them.
@@ -161,6 +181,15 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
     <Collapsible open={open} onOpenChange={setOpen} className="rise-in my-3">
       <CollapsibleTrigger className="group flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
         <span className={cn('truncate', running && 'shimmer-text')}>{label}</span>
+        {apps.length > 0 && (
+          <span className="ml-0.5 flex items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
+            {apps.slice(0, 4).map((id) => (
+              <span key={id} className="rounded-[5px] ring-2 ring-background">
+                <AppMark id={id} running={false} />
+              </span>
+            ))}
+          </span>
+        )}
         {errors > 0 && !running && <span className="text-destructive">{SEP.trimEnd()} {errors} failed</span>}
         <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
       </CollapsibleTrigger>

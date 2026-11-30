@@ -137,19 +137,27 @@ export function rankProviders(category: TaskCategory, available: ProviderId[]): 
 
 export type EffortsFor = (provider: ProviderId, model: string) => EffortLevel[]
 
+/** Plan usage at which Worky stops choosing an agent on its own. */
+export const HOT = 90
+
 export function planRun(
   req: RunRequest,
   settings: Settings,
   available: ProviderId[],
   exclude: ProviderId[] = [],
   effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts,
-  needs: { connectors?: boolean } = {}
+  needs: { connectors?: boolean; pressure?: (p: ProviderId) => number } = {}
 ): RunPlan | null {
   const pool = available.filter((p) => !exclude.includes(p))
   if (pool.length === 0) return null
   // Connectors are MCP servers; when the request names one, Worky's own choice is an agent that can use them.
   const mcpPool = needs.connectors ? pool.filter((p) => PROVIDERS[p].supportsBrowserTools) : pool
-  const autoPool = mcpPool.length ? mcpPool : pool
+  // An agent at 90%+ of its plan limit is only Worky's choice when nothing else can take the task,
+  // so a long run doesn't stop halfway on a limit.
+  const heat = (p: ProviderId) => needs.pressure?.(p) ?? 0
+  const roomy = (mcpPool.length ? mcpPool : pool).filter((p) => heat(p) < HOT)
+  const autoPool = roomy.length ? roomy : mcpPool.length ? mcpPool : pool
+  const hot = pool.filter((p) => heat(p) >= HOT && !autoPool.includes(p))
 
   const mode = req.workMode ?? settings.workMode
   const cls = classify(req.prompt, mode)
@@ -167,6 +175,9 @@ export function planRun(
   } else {
     provider = rankProviders(cls.category, autoPool)[0] ?? autoPool[0]
     why = needs.connectors && mcpPool.length < pool.length ? 'it can use your connected apps' : WHY[cls.category]
+    const ranked = rankProviders(cls.category, pool)
+    const skipped = req.lastProvider && hot.includes(req.lastProvider) ? req.lastProvider : hot.find((p) => ranked.indexOf(p) < ranked.indexOf(provider))
+    if (skipped) why += ` (${PROVIDERS[skipped].name} is at ${Math.round(heat(skipped))}% of its plan limit)`
     if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
   }
 

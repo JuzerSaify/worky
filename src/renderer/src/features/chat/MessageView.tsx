@@ -192,12 +192,20 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               <RotateCw />
             </IconAction>
           )}
-          <span className="ml-2 text-xs text-muted-foreground">
+          <span className="ml-2 text-xs text-muted-foreground tabular-nums" title={usageDetail(message.usage)}>
             {message.durationMs != null && formatDuration(message.durationMs)}
             {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
+            {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}
           </span>
         </div>
       )}
     </div>
   )
 })
+
+/** "4.2k in (3.1k from cache) · 640 out" for the footer's tooltip. */
+function usageDetail(u?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number }): string | undefined {
+  if (!u?.outputTokens) return undefined
+  const cached = u.cachedTokens ? ` (${formatTokens(u.cachedTokens)} from cache)` : ''
+  return `${formatTokens(u.inputTokens)} in${cached} · ${formatTokens(u.outputTokens)} out`
+}

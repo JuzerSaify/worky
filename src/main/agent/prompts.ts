@@ -16,8 +16,10 @@ export function workyInstructions(opts: {
   userName?: string
   workyTools?: boolean
   connectors?: Array<{ id: string; name: string; tools: number }>
+  /** Connected apps not loaded for this request (to keep the context small). */
+  otherConnectors?: string[]
 }): string {
-  const { mode, cwd, plan, userName, workyTools, connectors = [] } = opts
+  const { mode, cwd, plan, userName, workyTools, connectors = [], otherConnectors = [] } = opts
   const lines = [
     'You are working inside Worky, a desktop super-agent app. The user reads your replies as Markdown in a chat, next to a workspace panel with their Files and a live Browser.',
     `Task type: ${mode === 'code' ? 'software engineering in the workspace' : 'knowledge work — research, writing, documents, files and the web'}.`,
@@ -57,6 +59,9 @@ export function workyInstructions(opts: {
       '- When the task involves one of these apps, use its tools directly rather than asking the user to copy data across or opening its website.',
       '- Read before you write. Creating, changing or deleting records, sending messages and payments act on the user\'s real account: confirm those first unless the user clearly asked for that exact change.'
     )
+  }
+  if (otherConnectors.length) {
+    lines.push('', `Also connected but not loaded for this request: ${otherConnectors.join(', ')}. If the task needs one, say so and the user can ask again naming it.`)
   }
   if (plan.browserTools) {
     lines.push(

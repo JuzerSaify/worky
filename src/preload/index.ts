@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
+import type { UsageSnapshot } from '@shared/usage'
 import type { AgentEvent, AppInfo, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -37,6 +38,12 @@ const api = {
     download: (): Promise<void> => ipcRenderer.invoke('updater:download'),
     install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  usage: {
+    get: (): Promise<UsageSnapshot> => ipcRenderer.invoke('usage:get'),
+    /** Ask Codex and Antigravity for their plan limits now (neither spends quota on it). */
+    refresh: (): Promise<UsageSnapshot> => ipcRenderer.invoke('usage:refresh'),
+    onChange: (cb: (s: UsageSnapshot) => void) => listen<UsageSnapshot>('usage:changed', cb)
   },
   connectors: {
     list: (): Promise<ConnectorsSnapshot> => ipcRenderer.invoke('connectors:list'),

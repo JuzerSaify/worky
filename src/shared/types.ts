@@ -225,6 +225,8 @@ export interface UndoResult {
   error?: string
 }
 
+import type { LimitWindow } from './usage'
+
 export type AgentEvent =
   | { type: 'plan'; runId: string; plan: RunPlan }
   | { type: 'text'; runId: string; delta: string }
@@ -238,9 +240,13 @@ export type AgentEvent =
       input?: string
       output?: string
       status: ToolStatus
+      /** The connected app this tool belongs to (its connector id). */
+      connector?: string
     }
   | { type: 'session'; runId: string; provider: ProviderId; sessionId: string }
-  | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
+  | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
+  /** Plan-limit windows the agent reported during the run (consumed by Worky's usage tracking). */
+  | { type: 'limits'; runId: string; provider: ProviderId; windows: LimitWindow[] }
   | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
   | { type: 'changes'; runId: string; files: ChangedFile[] }
   | { type: 'artifact'; runId: string; artifact: ArtifactPayload }

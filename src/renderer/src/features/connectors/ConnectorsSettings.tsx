@@ -18,13 +18,15 @@ export function ConnectorLogo({ def, size = 36 }: { def: ConnectorDef; size?: nu
   const src = useMemo(() => (svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : null), [svg])
   return (
     <div
-      className="grid shrink-0 place-items-center rounded-[10px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[0_0_0_1px_rgb(255_255_255/0.08)]"
-      style={{ width: size, height: size }}
+      className="grid shrink-0 place-items-center bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[0_0_0_1px_rgb(255_255_255/0.08)]"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
     >
       {src ? (
-        <img src={src} alt="" draggable={false} className="size-[58%] object-contain" />
+        <img src={src} alt="" draggable={false} className={cn('object-contain', size < 24 ? 'size-[72%]' : 'size-[58%]')} />
       ) : (
-        <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#101214]">{def.name.charAt(0)}</span>
+        <span className="font-semibold tracking-[-0.02em] text-[#101214]" style={{ fontSize: Math.round(size * 0.42) }}>
+          {def.name.charAt(0).toUpperCase()}
+        </span>
       )}
     </div>
   )

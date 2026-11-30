@@ -3,7 +3,7 @@ import { toast as sonner } from 'sonner'
 import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'artifacts' | 'files' | 'browser'
-export type SettingsSection = 'general' | 'agents' | 'connectors' | 'models' | 'appearance' | 'browser' | 'about'
+export type SettingsSection = 'general' | 'agents' | 'connectors' | 'usage' | 'models' | 'appearance' | 'browser' | 'about'
 
 interface Toast {
   id: string

@@ -18,6 +18,7 @@ import {
 import { Button } from './ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import { Logo, ProviderIcon } from './brand'
+import { LimitMeter } from '@/features/usage/UsageSettings'
 import { resetTime } from './providers'
 
 function Row({ icon, title, detail, selected }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; selected?: boolean }) {
@@ -117,6 +118,7 @@ export function ModelPicker() {
                     {paused ? `Usage limit · back about ${resetTime(st!.limitedUntil!)}` : current === id && chosen ? chosen.label : `${list.length - 1 > 0 ? list.length - 1 : 1} model${list.length - 1 === 1 ? '' : 's'}`}
                   </span>
                 </span>
+                {!paused && <LimitMeter id={id} />}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="scroll-thin max-h-[420px] w-80 overflow-y-auto rounded-xl p-1.5">
                 <DropdownMenuLabel className="flex items-center justify-between text-xs font-medium text-muted-foreground">

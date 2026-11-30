@@ -1,5 +1,6 @@
 import type { AgentEvent, Autonomy, ProviderId, RunPlan } from '@shared/types'
-import { CONNECTORS, connectorById } from '@shared/connectors'
+import { CONNECTORS } from '@shared/connectors'
+import { parseClaudeRateLimit } from '@shared/usage'
 
 export interface McpLaunch {
   command: string
@@ -177,6 +178,21 @@ const WORKY_NAMES: Record<string, string> = {
   worky_artifact: 'Publish artifact'
 }
 
+/** Names of the connectors a run can use (catalog and custom), set by the runner. */
+const connectorNames = new Map<string, string>(CONNECTORS.map((c) => [c.id, c.name]))
+export function registerConnectors(list: Array<{ id: string; name: string }>) {
+  for (const c of list) connectorNames.set(c.id, c.name)
+}
+
+/** The connector a tool belongs to: "mcp__linear__create_issue" (Claude, Codex) or "linear_create_issue" (OpenCode). */
+export function connectorOf(name: string): string | undefined {
+  const mcp = name.match(/^mcp__([^_].*?)__/)
+  if (mcp) return mcp[1] !== 'worky' && connectorNames.has(mcp[1]) ? mcp[1] : undefined
+  let best: string | undefined
+  for (const id of connectorNames.keys()) if (name.startsWith(id + '_') && (!best || id.length > best.length)) best = id
+  return best
+}
+
 /** "create_issue" / "createIssue" → "Create issue". */
 function humanTool(tool: string): string {
   const words = tool
@@ -192,11 +208,11 @@ function prettyToolName(name: string): string {
   if (WORKY_NAMES[bare]) return WORKY_NAMES[bare]
   if (name.startsWith('mcp__')) {
     const [, server, ...rest] = name.split('__')
-    return `${connectorById(server)?.name ?? humanTool(server)} · ${humanTool(rest.join('__'))}`
+    return `${connectorNames.get(server) ?? humanTool(server)} · ${humanTool(rest.join('__'))}`
   }
   // OpenCode names MCP tools "<server>_<tool>".
-  const app = CONNECTORS.find((c) => name.startsWith(c.id + '_'))
-  if (app) return `${app.name} · ${humanTool(name.slice(app.id.length + 1))}`
+  const app = connectorOf(name)
+  if (app) return `${connectorNames.get(app)} · ${humanTool(name.slice(app.length + 1))}`
   const map: Record<string, string> = {
     Bash: 'Run command',
     bash: 'Run command',
@@ -327,6 +343,12 @@ const claude: Adapter = {
           case 'system':
             if (ev.subtype === 'init' && ev.session_id) emit({ type: 'session', runId, provider: 'claude', sessionId: ev.session_id })
             break
+          case 'rate_limit_event': {
+            // Plan usage (5-hour and weekly windows) as Claude Code sees it on each turn.
+            const windows = parseClaudeRateLimit(ev.rate_limit_info)
+            if (windows.length) emit({ type: 'limits', runId, provider: 'claude', windows })
+            break
+          }
           case 'stream_event': {
             const e = ev.event
             if (e?.type === 'content_block_delta') {
@@ -352,6 +374,7 @@ const claude: Adapter = {
                   runId,
                   toolId: block.id,
                   name: prettyToolName(block.name),
+                  connector: connectorOf(block.name),
                   title: toolTitle(block.name, block.input),
                   input: clip(block.input, 2000),
                   status: 'running'
@@ -379,6 +402,7 @@ const claude: Adapter = {
                 runId,
                 toolId: block.tool_use_id,
                 name: prettyToolName(name),
+                connector: connectorOf(name),
                 output: clip(out),
                 status: block.is_error ? 'error' : 'done'
               })
@@ -392,6 +416,7 @@ const claude: Adapter = {
               runId,
               inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
               outputTokens: u.output_tokens,
+              cachedTokens: u.cache_read_input_tokens,
               costUsd: ev.total_cost_usd
             })
             if (ev.session_id) emit({ type: 'session', runId, provider: 'claude', sessionId: ev.session_id })
@@ -520,6 +545,7 @@ const codex: Adapter = {
                   runId,
                   toolId: id,
                   name: prettyToolName(name),
+                  connector: connectorOf(name),
                   title: toolTitle(name, item.arguments),
                   input: clip(item.arguments, 2000),
                   output: done ? clip(item.error?.message ?? result ?? '') : undefined,
@@ -553,7 +579,7 @@ const codex: Adapter = {
           }
           case 'turn.completed': {
             const u = ev.usage ?? {}
-            emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.reasoning_output_tokens ?? 0) })
+            emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.reasoning_output_tokens ?? 0), cachedTokens: u.cached_input_tokens })
             break
           }
           case 'turn.failed':
@@ -618,6 +644,7 @@ const agy: Adapter = {
               runId,
               toolId: `agy-${idx}`,
               name: prettyToolName(name),
+              connector: connectorOf(name),
               title: toolTitle(name, info.parameters),
               input: clip(info.parameters, 2000),
               output: s.state === 'DONE' ? clip(info.error?.message ?? info.output ?? '') : undefined,
@@ -629,7 +656,7 @@ const agy: Adapter = {
         } else if (ev.event === 'result') {
           const r = ev.result ?? {}
           const u = r.usage ?? {}
-          emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) })
+          emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0), cachedTokens: u.cached_tokens ?? u.cache_read_tokens })
           if (r.status && r.status !== 'SUCCESS') {
             emit({ type: 'error', runId, message: r.error || `Antigravity finished with status ${r.status}` })
           } else if (!output && r.response) {
@@ -678,11 +705,12 @@ const opencode: Adapter = {
     let session = ''
     let tokensIn = 0
     let tokensOut = 0
+    let tokensCached = 0
     let cost = 0
     return {
       hadOutput: () => output,
       end() {
-        if (tokensIn || tokensOut) emit({ type: 'usage', runId, inputTokens: tokensIn, outputTokens: tokensOut, costUsd: cost || undefined })
+        if (tokensIn || tokensOut) emit({ type: 'usage', runId, inputTokens: tokensIn, outputTokens: tokensOut, cachedTokens: tokensCached, costUsd: cost || undefined })
       },
       line(raw) {
         const ev = safeJson(raw)
@@ -712,6 +740,7 @@ const opencode: Adapter = {
               runId,
               toolId: part.callID ?? part.id ?? String(Math.random()),
               name: prettyToolName(name),
+              connector: connectorOf(name),
               title: state.title || toolTitle(name, state.input),
               input: clip(state.input, 2000),
               output: clip(state.error ?? state.output ?? ''),
@@ -722,6 +751,7 @@ const opencode: Adapter = {
           case 'step_finish': {
             const t = part.tokens ?? {}
             tokensIn += (t.input ?? 0) + (t.cache?.read ?? 0)
+            tokensCached += t.cache?.read ?? 0
             tokensOut += (t.output ?? 0) + (t.reasoning ?? 0)
             cost += part.cost ?? 0
             break

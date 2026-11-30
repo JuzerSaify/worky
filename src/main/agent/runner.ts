@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
-import { ADAPTERS, APPROVAL_TOOL, type McpLaunch } from '../providers/adapters'
+import { ADAPTERS, APPROVAL_TOOL, registerConnectors, type McpLaunch } from '../providers/adapters'
 import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
@@ -17,7 +17,9 @@ import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind }
 import { handoffPrompt, withContext, workyInstructions, type Handoff } from './prompts'
 import type { ToolBridge } from '../bridge/server'
 import { activeConnectorDefs, connectorsForRun, type RunConnector } from '../connectors'
-import { connectorsMentioned } from '@shared/connectors'
+import { connectorsMentioned, scopeConnectors } from '@shared/connectors'
+import { pressure } from '@shared/usage'
+import { limitsFor, recordRun, refreshLimits, setLimits } from '../usage'
 
 type Send = (e: AgentEvent) => void
 
@@ -186,7 +188,8 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       send({ type: 'notice', runId: req.runId, level: 'info', message: `${PROVIDERS[wanted].name} is at its usage limit until about ${formatReset(paused.until)}, so another agent will take this one.` })
     }
     // A request that names a connected app goes to an agent that can use connectors.
-    const needs = { connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0 }
+    // …and Worky's own choice steers away from agents close to their plan limits.
+    const needs = { connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0, pressure: (p: ProviderId) => pressure(limitsFor(p)) }
     for (;;) {
       const plan = planRun(req, settings, available, tried, effortsFor, needs)
       if (!plan) {
@@ -290,9 +293,26 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const attemptStart = Date.now()
     const errors: string[] = []
     let settled = false
+    const used = { in: 0, out: 0, cached: 0, cost: 0, any: false }
     const resolve = (outcome: Outcome['outcome']) => {
       if (settled) return
       settled = true
+      // Every attempt that really ran goes in the usage ledger, whatever its outcome.
+      if (outcome !== 'retry' && outcome !== 'variant') {
+        recordRun({
+          at: attemptStart,
+          provider: plan.provider,
+          model: plan.model,
+          ok: outcome === 'ok',
+          durationMs: Date.now() - attemptStart,
+          inputTokens: used.in,
+          outputTokens: used.out,
+          cachedTokens: used.cached,
+          costUsd: used.cost || undefined
+        })
+        // Codex and Antigravity report plan limits on request; read them while they're fresh.
+        void refreshLimits([plan.provider])
+      }
       done({ outcome, errors })
     }
     const settings = getSettings()
@@ -306,14 +326,19 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
     const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
     // Connected apps reach the agent through Worky's loopback proxy (MCP-capable agents only).
-    const connectors = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? await connectorsForRun().catch(() => []) : []
+    const connected = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? await connectorsForRun().catch(() => []) : []
+    registerConnectors(connected)
+    // Claude Code loads MCP tools on demand; the others get only the apps this chat is about.
+    const recent = [req.prompt, ...(req.history ?? []).slice(-6).map((h) => h.text)].join('\n')
+    const connectors = scopeConnectors(connected, recent, activeConnectorDefs(), plan.provider === 'claude')
     const instructions = workyInstructions({
       mode,
       cwd,
       plan,
       userName: settings.userName,
       workyTools: PROVIDERS[plan.provider].supportsBrowserTools,
-      connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length }))
+      connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
+      otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
     })
     const fold = adapter.foldsContext({ argsSafe })
     // An agent joining the chat (or taking over a stopped run) gets the context it missed.
@@ -346,8 +371,15 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     run.attemptText = ''
     const relay: Send = (e) => {
       if (e.type === 'error') errors.push(e.message)
+      else if (e.type === 'limits') setLimits(e.provider, e.windows)
       else {
         if (e.type === 'text' && run.attemptText.length < 200_000) run.attemptText += e.delta
+        if (e.type === 'usage') {
+          used.in += e.inputTokens ?? 0
+          used.out += e.outputTokens ?? 0
+          used.cached += e.cachedTokens ?? 0
+          used.cost += e.costUsd ?? 0
+        }
         send(e)
       }
     }

@@ -12,6 +12,8 @@ export interface ToolCall {
   status: ToolStatus
   startedAt: number
   endedAt?: number
+  /** The connected app this tool belongs to. */
+  connector?: string
 }
 
 export type Part =
@@ -57,7 +59,7 @@ export interface Message {
   status?: RunStatus
   error?: string
   durationMs?: number
-  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
+  usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
   logs?: string[]
   /** Files this run changed (from the workspace checkpoint) and which of them were undone. */
   changes?: ChangedFile[]
@@ -276,6 +278,7 @@ export const useThreads = create<ThreadState>()(
                       input: e.input ?? prev.input,
                       output: e.output ?? prev.output,
                       status: e.status,
+                      connector: e.connector ?? prev.connector,
                       endedAt: e.status === 'running' ? undefined : Date.now()
                     }
                   }
@@ -289,6 +292,7 @@ export const useThreads = create<ThreadState>()(
                       input: e.input,
                       output: e.output,
                       status: e.status,
+                      connector: e.connector,
                       startedAt: Date.now(),
                       endedAt: e.status === 'running' ? undefined : Date.now()
                     }
@@ -303,6 +307,7 @@ export const useThreads = create<ThreadState>()(
                 m.usage = {
                   inputTokens: e.inputTokens ?? m.usage?.inputTokens,
                   outputTokens: e.outputTokens ?? m.usage?.outputTokens,
+                  cachedTokens: e.cachedTokens ?? m.usage?.cachedTokens,
                   costUsd: e.costUsd ?? m.usage?.costUsd
                 }
                 break
