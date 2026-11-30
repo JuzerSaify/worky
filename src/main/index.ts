@@ -18,6 +18,7 @@ import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './a
 import { answerApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
+import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
@@ -92,6 +93,23 @@ function applyTheme(pref: ThemePref) {
       /* overlay unsupported on this platform */
     }
   }
+}
+
+function notifyFinished(req: RunRequest, status: string, agent: string) {
+  if (!win || win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return
+  const task = req.prompt.replace(/\s+/g, ' ').trim()
+  const n = new Notification({
+    title: status === 'error' ? `${agent} stopped with an error` : `${agent} finished`,
+    body: task.length > 110 ? task.slice(0, 107) + '…' : task,
+    silent: false
+  })
+  n.on('click', () => {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
+  n.show()
 }
 
 function createWindow() {
@@ -223,6 +241,8 @@ function registerIpc() {
       req,
       (event) => {
         if (!sender.isDestroyed()) sender.send('agent:event', event)
+        // A long run that ends while Worky is in the background gets a desktop notification.
+        if (event.type === 'done' && event.durationMs > 20_000 && event.status !== 'canceled') notifyFinished(req, event.status, labelForRun(req.runId))
       },
       bridge
     )
@@ -244,6 +264,33 @@ function registerIpc() {
   ipcMain.handle('updater:check', () => checkForUpdates())
   ipcMain.handle('updater:download', () => downloadUpdate())
   ipcMain.handle('updater:install', () => installUpdate())
+  // Connectors: sign-in happens in the person's browser; errors come back as { error } so the
+  // renderer can show them inline instead of as an unhandled rejection.
+  const settle = async <T>(p: Promise<T>) => {
+    try {
+      return { ok: await p }
+    } catch (e) {
+      return { error: String((e as Error)?.message ?? e) }
+    }
+  }
+  ipcMain.handle('connectors:list', () => connectorSnapshot())
+  ipcMain.handle('connectors:connect', async (_e, id: string) => {
+    const r = await settle(connect(String(id)))
+    // Bring Worky back to the front once the browser hands control back.
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+    return r
+  })
+  ipcMain.handle('connectors:cancel', (_e, id: string) => cancelConnect(String(id)))
+  ipcMain.handle('connectors:disconnect', (_e, id: string) => settle(disconnect(String(id))))
+  ipcMain.handle('connectors:enable', (_e, id: string, on: boolean) => setEnabled(String(id), on === true))
+  ipcMain.handle('connectors:test', (_e, id: string) => settle(testConnector(String(id))))
+  ipcMain.handle('connectors:addCustom', (_e, name: string, url: string) => settle(addCustom(String(name ?? ''), String(url ?? ''))))
+  ipcMain.handle('connectors:removeCustom', (_e, id: string) => settle(removeCustom(String(id))))
+
   ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true }))
 
   ipcMain.handle('dialog:pickFiles', async (_e, defaultPath?: string) => {
@@ -350,6 +397,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on('web-contents-created', (_e, contents) => guardWebview(contents))
     initCheckpoints(app.getPath('userData'))
     initArtifactProtocol()
+    initConnectors((snap) => win?.webContents.send('connectors:changed', snap))
     registerIpc()
     await bridge.start()
     createWindow()
@@ -363,6 +411,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     cancelAll()
     bridge.stop()
+    shutdownConnectors()
   })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()

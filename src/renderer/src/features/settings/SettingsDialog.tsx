@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Plug, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { ConnectorsSettings } from '../connectors/ConnectorsSettings'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
@@ -18,6 +19,7 @@ import { cn, shortPath } from '@/lib/utils'
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: 'general', label: 'General', icon: <User /> },
   { id: 'agents', label: 'Agents', icon: <Cpu /> },
+  { id: 'connectors', label: 'Connectors', icon: <Plug /> },
   { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
   { id: 'browser', label: 'Browser', icon: <Globe /> },
@@ -471,6 +473,7 @@ export function SettingsDialog() {
         <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-10 py-9">
           {section === 'general' && <General />}
           {section === 'agents' && <Agents />}
+          {section === 'connectors' && <ConnectorsSettings />}
           {section === 'models' && <Models />}
           {section === 'appearance' && <Appearance />}
           {section === 'browser' && <BrowserSettings />}

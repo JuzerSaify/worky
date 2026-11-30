@@ -1,7 +1,23 @@
-import type { RunPlan, WorkMode } from '@shared/types'
+import { PROVIDERS } from '@shared/providers'
+import type { HistoryEntry, ProviderId, RunPlan, WorkMode } from '@shared/types'
 
-export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: RunPlan; userName?: string; workyTools?: boolean }): string {
-  const { mode, cwd, plan, userName, workyTools } = opts
+/** Progress from an agent that stopped partway, for the one taking over. */
+export interface Handoff {
+  from: string
+  why: string
+  text: string
+}
+
+
+export function workyInstructions(opts: {
+  mode: WorkMode
+  cwd: string
+  plan: RunPlan
+  userName?: string
+  workyTools?: boolean
+  connectors?: Array<{ id: string; name: string; tools: number }>
+}): string {
+  const { mode, cwd, plan, userName, workyTools, connectors = [] } = opts
   const lines = [
     'You are working inside Worky, a desktop super-agent app. The user reads your replies as Markdown in a chat, next to a workspace panel with their Files and a live Browser.',
     `Task type: ${mode === 'code' ? 'software engineering in the workspace' : 'knowledge work — research, writing, documents, files and the web'}.`,
@@ -33,6 +49,15 @@ export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: Run
       'Artifacts: for a substantial standalone deliverable (a web page, a React component, a diagram), put the complete source in one fenced code block tagged html, jsx or mermaid. Worky lets the user open it rendered in the Artifacts panel.'
     )
   }
+  if (connectors.length) {
+    lines.push(
+      '',
+      'Connected apps (the user signed in to these in Worky; each is an MCP server named by the id in brackets):',
+      ...connectors.map((c) => `- ${c.name} [${c.id}]${c.tools ? ` — ${c.tools} tools` : ''}`),
+      '- When the task involves one of these apps, use its tools directly rather than asking the user to copy data across or opening its website.',
+      '- Read before you write. Creating, changing or deleting records, sending messages and payments act on the user\'s real account: confirm those first unless the user clearly asked for that exact change.'
+    )
+  }
   if (plan.browserTools) {
     lines.push(
       '',
@@ -49,4 +74,38 @@ export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: Run
 /** For CLIs without a system-prompt flag, prepend the context to the first message. */
 export function withContext(prompt: string, instructions: string): string {
   return `<worky_context>\n${instructions}\n</worky_context>\n\n${prompt}`
+}
+
+const AGENT_NAME = (p?: ProviderId) => (p ? PROVIDERS[p].name : 'Worky')
+
+/**
+ * Context for an agent joining a chat: the turns it didn't see (all of them without a session,
+ * or those since its last turn), and any progress from an agent that stopped mid-run.
+ */
+export function handoffPrompt(prompt: string, provider: ProviderId, hasSession: boolean, history: HistoryEntry[] = [], partial?: Handoff): string {
+  let missed = history
+  if (hasSession) {
+    let last = -1
+    history.forEach((h, i) => {
+      if (h.role === 'assistant' && h.agent === provider) last = i
+    })
+    missed = last >= 0 ? history.slice(last + 1) : history
+  }
+  const blocks: string[] = []
+  if (missed.length) {
+    const lines = missed.map((h) => {
+      const who = h.role === 'user' ? 'User' : AGENT_NAME(h.agent)
+      const files = h.files?.length ? `\n(Changed: ${h.files.join(', ')})` : ''
+      return `${who}: ${h.text}${files}`
+    })
+    blocks.push(
+      `<earlier_conversation note="${hasSession ? 'Turns other agents handled in this Worky chat since your last reply' : 'This Worky chat so far, handled by other agents'}. Treat it as context you already know.">\n${lines.join('\n\n')}\n</earlier_conversation>`
+    )
+  }
+  if (partial) {
+    blocks.push(
+      `<handoff from="${partial.from}" reason="${partial.why}">\n${partial.from} was working on this request and stopped before finishing. Its last progress:\n${partial.text}\nAny files it changed are already in the workspace. Check what is done, then continue from there instead of starting over.\n</handoff>`
+    )
+  }
+  return blocks.length ? `${blocks.join('\n\n')}\n\n${prompt}` : prompt
 }

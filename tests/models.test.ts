@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type ProviderId } from '@shared/types'
-import { CLAUDE_CATALOG, isVariantError, OPENCODE_EFFORTS, parseAgyModels, parseCodexModels, parseOpenCodeModels, stripJsonc, toEffort } from '../src/main/providers/models'
+import { AGY_FALLBACK, CLAUDE_CATALOG, isVariantError, OPENCODE_EFFORTS, parseAgyModels, parseCodexModels, parseOpenCodeModels, stripJsonc, toEffort } from '../src/main/providers/models'
 import { planRun } from '../src/main/agent/router'
 
 describe('Codex model/list', () => {
@@ -26,26 +26,48 @@ describe('Codex model/list', () => {
 })
 
 describe('Antigravity models', () => {
-  const out = `gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)
-gemini-4-neon-high             Gemini 4 Neon (High)
-gemini-4-neon-medium           Gemini 4 Neon (Medium)
-gemini-4-neon-low              Gemini 4 Neon (Low)
-gemini-pro-orchestrator-neon   Orchestrator (Neon)
-gemini-3.8-flash-high          Gemini 3.8 Flash (High)
-gemini-3.8-flash-medium        Gemini 3.8 Flash (Medium)
-...`
-  it('groups effort variants into one model and keeps fixed-effort models', () => {
+  // `agy models` today: a status line, then "<id>\t<Display name> · <note>" rows.
+  const out = [
+    'Signed in as dev (Google AI Pro)',
+    'gemini-4-neon-xhigh\tGemini 4 Neon (Extra) · Deepest reasoning',
+    'gemini-4-neon-high\tGemini 4 Neon (High) · Deepest reasoning',
+    'gemini-4-neon-medium\tGemini 4 Neon (Medium) · Deepest reasoning',
+    'gemini-4-neon-low\tGemini 4 Neon (Low) · Deepest reasoning',
+    'gemini-pro-orchestrator-neon\tOrchestrator (Neon) · Plans, then builds',
+    'gemini-3.1-pro-high\tGemini 3.1 Pro (High) · Advanced reasoning',
+    'gemini-3.1-pro-low\tGemini 3.1 Pro (Low) · Advanced reasoning',
+    'claude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking) · Most capable',
+    'gpt-oss-120b-medium\tGPT OSS 120B (Medium)'
+  ].join('\n')
+
+  it('reads tab-separated rows and groups effort variants into one model', () => {
     const models = parseAgyModels(out)
+    expect(models.map((m) => m.label)).toEqual(['Default', 'Gemini 4 Neon', 'Orchestrator (Neon)', 'Gemini 3.1 Pro', 'Claude Opus 4.6 (Thinking)', 'GPT OSS 120B'])
     const neon = models.find((m) => m.id === 'gemini-4-neon')!
-    expect(neon).toMatchObject({ label: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' })
+    expect(neon).toMatchObject({ description: 'Deepest reasoning', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' })
     expect(neon.variants).toEqual({ low: 'gemini-4-neon-low', medium: 'gemini-4-neon-medium', high: 'gemini-4-neon-high', xhigh: 'gemini-4-neon-xhigh' })
-    expect(models.find((m) => m.id === 'gemini-pro-orchestrator-neon')).toMatchObject({ label: 'Orchestrator (Neon)', efforts: [] })
-    expect(models.find((m) => m.id === 'gemini-3.8-flash')).toMatchObject({ efforts: ['medium', 'high'] })
+    expect(models.find((m) => m.id === 'gemini-3.1-pro')).toMatchObject({ efforts: ['low', 'high'], defaultEffort: 'high' })
+    // A lone variant is a fixed-effort model run by its full id.
+    expect(models.find((m) => m.label === 'GPT OSS 120B')).toMatchObject({ id: 'gpt-oss-120b-medium', efforts: [] })
   })
 
-  it('lets models without variants use --effort when the CLI has it', () => {
+  it('reads space-padded columns and bare ids from older CLIs', () => {
+    const padded = parseAgyModels('gemini-4-neon-high             Gemini 4 Neon (High)\ngemini-4-neon-low              Gemini 4 Neon (Low)\n')
+    expect(padded[1]).toMatchObject({ id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'high'] })
+    const bare = parseAgyModels('Available models:\ngemini-3.6-flash-high\ngemini-3.6-flash-low\nclaude-sonnet-4-6\n')
+    expect(bare.map((m) => m.label)).toEqual(['Default', 'Gemini 3.6 Flash', 'Claude Sonnet 4.6'])
+  })
+
+  it('lets models without variants use --effort, but never the Orchestrator', () => {
     const models = parseAgyModels(out, ['low', 'medium', 'high'])
-    expect(models.find((m) => m.id === 'gemini-pro-orchestrator-neon')).toMatchObject({ efforts: ['low', 'medium', 'high'] })
+    expect(models.find((m) => m.id === 'claude-opus-4-6-thinking')).toMatchObject({ efforts: ['low', 'medium', 'high'] })
+    expect(models.find((m) => m.id === 'gemini-pro-orchestrator-neon')).toMatchObject({ efforts: [] })
+  })
+
+  it('finds nothing in an error message, so the docs line-up is used', () => {
+    expect(parseAgyModels('Error: not signed in. Run `agy` to sign in.')).toEqual([])
+    expect(AGY_FALLBACK.length).toBeGreaterThan(5)
+    expect(AGY_FALLBACK.find((m) => m.id === 'gemini-4-neon')?.variants?.xhigh).toBe('gemini-4-neon-xhigh')
   })
 })
 

@@ -1,5 +1,26 @@
+import type { HistoryEntry } from '@shared/types'
 import { useApp } from '@/store/app'
-import { useThreads } from '@/store/threads'
+import { useThreads, type Message } from '@/store/threads'
+
+/** The chat so far, condensed for an agent that joins it: recent turns first to fit, oldest first in order. */
+export function historyFor(messages: Message[], budget = 16_000): HistoryEntry[] {
+  const out: HistoryEntry[] = []
+  let used = 0
+  for (const m of [...messages].reverse()) {
+    const text = m.text.trim()
+    if (!text && !m.changes?.length) continue
+    const clipped = text.length > 2400 ? `${text.slice(0, 1600)}\n…\n${text.slice(-700)}` : text
+    used += clipped.length
+    if (used > budget && out.length) break
+    out.push({
+      role: m.role,
+      text: clipped,
+      agent: m.role === 'assistant' ? m.plan?.provider : undefined,
+      files: m.changes?.length ? m.changes.filter((f) => !m.undone?.includes(f.path)).map((f) => f.path).slice(0, 30) : undefined
+    })
+  }
+  return out.reverse()
+}
 
 export function startNewTask() {
   useThreads.getState().setActive(null)
@@ -29,7 +50,8 @@ export async function sendPrompt(text: string) {
       cwd: thread.workspace ?? settings.workspace,
       sessions: thread.sessions,
       lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
-      allowRules: thread.allowRules
+      allowRules: thread.allowRules,
+      history: historyFor(thread.messages)
     })
   } catch (err) {
     useThreads.getState().apply({ type: 'error', runId, message: String(err) })

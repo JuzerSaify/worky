@@ -1,9 +1,12 @@
 import type { AgentEvent, Autonomy, ProviderId, RunPlan } from '@shared/types'
+import { CONNECTORS, connectorById } from '@shared/connectors'
 
 export interface McpLaunch {
   command: string
   args: string[]
   env: Record<string, string>
+  /** Connected apps, served by Worky's loopback proxy (Streamable HTTP). */
+  remotes?: Array<{ id: string; url: string }>
   /** Claude Code reads MCP servers from a JSON file. */
   claudeConfigFile: string
 }
@@ -174,13 +177,26 @@ const WORKY_NAMES: Record<string, string> = {
   worky_artifact: 'Publish artifact'
 }
 
+/** "create_issue" / "createIssue" → "Create issue". */
+function humanTool(tool: string): string {
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  return words ? words[0].toUpperCase() + words.slice(1) : tool
+}
+
 function prettyToolName(name: string): string {
   const bare = name.replace(/^mcp__worky__/, '')
   if (WORKY_NAMES[bare]) return WORKY_NAMES[bare]
   if (name.startsWith('mcp__')) {
-    const [, server, tool] = name.split('__')
-    return `${server} · ${tool}`
+    const [, server, ...rest] = name.split('__')
+    return `${connectorById(server)?.name ?? humanTool(server)} · ${humanTool(rest.join('__'))}`
   }
+  // OpenCode names MCP tools "<server>_<tool>".
+  const app = CONNECTORS.find((c) => name.startsWith(c.id + '_'))
+  if (app) return `${app.name} · ${humanTool(name.slice(app.id.length + 1))}`
   const map: Record<string, string> = {
     Bash: 'Run command',
     bash: 'Run command',
@@ -418,6 +434,10 @@ const codex: Adapter = {
         '-c',
         `mcp_servers.worky.env={${env}}`
       )
+      // Connected apps. Their tools can take a while (a scraper run, a big query), so allow it.
+      for (const r of ctx.mcp.remotes ?? []) {
+        args.push('-c', `mcp_servers.${r.id}.url=${toml(r.url)}`, '-c', `mcp_servers.${r.id}.tool_timeout_sec=600`)
+      }
     }
     if (ctx.sessionId) args.push('resume', ctx.sessionId)
     if (ctx.argsSafe) {
@@ -642,9 +662,9 @@ const opencode: Adapter = {
     }
     const env: Record<string, string> = {}
     if (ctx.mcp) {
-      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-        mcp: { worky: { type: 'local', command: [ctx.mcp.command, ...ctx.mcp.args], environment: ctx.mcp.env, enabled: true } }
-      })
+      const mcp: Record<string, unknown> = { worky: { type: 'local', command: [ctx.mcp.command, ...ctx.mcp.args], environment: ctx.mcp.env, enabled: true } }
+      for (const r of ctx.mcp.remotes ?? []) mcp[r.id] = { type: 'remote', url: r.url, enabled: true }
+      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ mcp })
     }
     if (ctx.argsSafe) {
       args.push(ctx.prompt)

@@ -142,10 +142,14 @@ export function planRun(
   settings: Settings,
   available: ProviderId[],
   exclude: ProviderId[] = [],
-  effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts
+  effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts,
+  needs: { connectors?: boolean } = {}
 ): RunPlan | null {
   const pool = available.filter((p) => !exclude.includes(p))
   if (pool.length === 0) return null
+  // Connectors are MCP servers; when the request names one, Worky's own choice is an agent that can use them.
+  const mcpPool = needs.connectors ? pool.filter((p) => PROVIDERS[p].supportsBrowserTools) : pool
+  const autoPool = mcpPool.length ? mcpPool : pool
 
   const mode = req.workMode ?? settings.workMode
   const cls = classify(req.prompt, mode)
@@ -157,12 +161,12 @@ export function planRun(
   if (requested !== 'auto' && pool.includes(requested)) {
     provider = requested
     why = 'your pick'
-  } else if (req.lastProvider && pool.includes(req.lastProvider) && !(cls.category === 'browser' && !PROVIDERS[req.lastProvider].supportsBrowserTools)) {
+  } else if (req.lastProvider && autoPool.includes(req.lastProvider) && !(cls.category === 'browser' && !PROVIDERS[req.lastProvider].supportsBrowserTools)) {
     provider = req.lastProvider
     why = 'continuing the same conversation'
   } else {
-    provider = rankProviders(cls.category, pool)[0] ?? pool[0]
-    why = WHY[cls.category]
+    provider = rankProviders(cls.category, autoPool)[0] ?? autoPool[0]
+    why = needs.connectors && mcpPool.length < pool.length ? 'it can use your connected apps' : WHY[cls.category]
     if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
   }
 

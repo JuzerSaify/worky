@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, FileText, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, FileText, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useConnectors } from '@/store/connectors'
 import { ModelPicker, EffortPicker } from '@/components/pickers'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,6 +26,8 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const [dragging, setDragging] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const root = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.workspace : null)) ?? useApp.getState().settings?.workspace ?? null
+  const openSettings = useApp((s) => s.openSettings)
+  const connected = useConnectors((s) => Object.values(s.states).filter((c) => c.status === 'connected' && c.enabled).length)
 
   useEffect(() => {
     const el = ref.current
@@ -94,20 +98,27 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         className="scroll-thin block max-h-[280px] min-h-[52px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 rounded-full text-muted-foreground hover:text-foreground"
-              onClick={async () => addFiles(await window.worky.dialog.pickFiles(root))}
-              aria-label="Add files"
-            >
-              <Plus className="size-[18px]" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Add files</TooltipContent>
-        </Tooltip>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-9 rounded-full text-muted-foreground hover:text-foreground" aria-label="Add files and connectors">
+                  <Plus className="size-[18px]" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Add files and connectors</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
+            <DropdownMenuItem onSelect={async () => addFiles(await window.worky.dialog.pickFiles(root))}>
+              <Paperclip /> Add files
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('connectors')}>
+              <Plug /> Connectors
+              <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <div className="flex-1" />
         <ModelPicker />
         <EffortPicker />

@@ -15,6 +15,7 @@ import {
   ArrowUp02Icon,
   ArrowUpDownIcon,
   Atom02Icon,
+  Attachment01Icon,
   BookOpen01Icon,
   BookOpen02Icon,
   BotIcon,
@@ -216,6 +217,7 @@ export const PanelRight = icon(SidebarRightIcon as IconNode, 'PanelRight')
 export const PanelRightClose = icon(SidebarRight01Icon as IconNode, 'PanelRightClose')
 export const Pencil = icon(PencilEdit01Icon as IconNode, 'Pencil')
 export const Plug = icon(PlugSocketIcon as IconNode, 'Plug')
+export const Paperclip = icon(Attachment01Icon as IconNode, 'Paperclip')
 export const Plus = icon(Add01Icon as IconNode, 'Plus')
 export const RefreshCw = icon(RefreshIcon as IconNode, 'RefreshCw')
 export const RotateCw = icon(RefreshIcon as IconNode, 'RotateCw')

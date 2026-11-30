@@ -38,7 +38,6 @@ export const CODEX_FALLBACK: ModelOption[] = [
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'Focused, repeatable tasks', efforts: ALL, defaultEffort: 'high' }
 ]
 
-const DEFAULT_ONLY = (efforts: EffortLevel[], description: string): ModelOption[] => [{ id: '', label: 'Default', description, efforts, isDefault: true }]
 
 const EFFORT_ALIASES: Record<string, EffortLevel> = {
   minimal: 'low',
@@ -132,34 +131,96 @@ function fetchCodex(bin: string, timeoutMs = 20_000): Promise<ModelOption[] | nu
   })
 }
 
-const EFFORT_WORD: Record<string, EffortLevel> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }
+const EFFORT_WORD: Record<string, EffortLevel> = { minimal: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', 'x-high': 'xhigh', 'extra high': 'xhigh', extra: 'xhigh', max: 'max' }
+const SLUG_EFFORT = /-(minimal|low|medium|high|xhigh|max)$/i
+const AGY_ID = /^[a-z0-9][\w.:/-]*$/i
+const UPPER_WORDS = new Set(['gpt', 'oss', 'ai', 'llm'])
+
+/** "gemini-3.1-pro" → "Gemini 3.1 Pro", "claude-opus-4-6" → "Claude Opus 4.6". */
+function prettyModel(id: string): string {
+  const words: string[] = []
+  for (const part of id.split(/[-_]/).filter(Boolean)) {
+    const prev = words.at(-1)
+    if (/^\d+$/.test(part) && prev && /^\d+(\.\d+)*$/.test(prev)) words[words.length - 1] = `${prev}.${part}`
+    else words.push(UPPER_WORDS.has(part.toLowerCase()) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))
+  }
+  return words.join(' ')
+}
+
+/** One row of `agy models`: id, display name and the note after "·", or null for a status line. */
+function agyRow(raw: string): { id: string; name: string; note?: string } | null {
+  const line = raw.replace(/^\s*(?:[-*•>]|\d+\.)\s+/, '').trimEnd()
+  if (!line.trim()) return null
+  let id: string
+  let rest = ''
+  const tab = line.indexOf('\t')
+  const cols = line.match(/^\s*(\S+)\s{2,}(.+)$/)
+  if (tab > 0) [id, rest] = [line.slice(0, tab).trim(), line.slice(tab + 1).trim()]
+  else if (cols) [id, rest] = [cols[1], cols[2].trim()]
+  else [id, rest] = [line.trim(), '']
+  // A bare word with no digit or dash is a status line ("Models", "OK"), not a model id.
+  if (!AGY_ID.test(id) || !/[\d-]/.test(id) || id.endsWith(':')) return null
+  const [name, ...notes] = rest.split(/\s+[·•|]\s+/)
+  return { id, name: name.trim(), note: notes.join(' · ').trim() || undefined }
+}
 
 /**
- * Parse `agy models` ("gemini-4-neon-high   Gemini 4 Neon (High)") into one option per model.
- * Models without effort variants take `--effort` when the installed CLI has it (flagEfforts).
+ * Parse `agy models`: an optional status line, then one "<id>\t<Display name> · <note>" row per model
+ * ("gemini-3.1-pro-high\tGemini 3.1 Pro (High) · Advanced reasoning"). Older CLIs print bare ids or
+ * pad the columns with spaces. Effort variants of one model (gemini-4-neon-low … -xhigh) become one
+ * option whose variants pick the id to run. Models without variants take `--effort` when the
+ * installed CLI has it (flagEfforts); the Orchestrator sets its own.
  */
 export function parseAgyModels(out: string, flagEfforts: EffortLevel[] = []): ModelOption[] {
   const groups = new Map<string, ModelOption>()
+  const single = (id: string, label: string, note?: string): ModelOption =>
+    /orchestrator/i.test(id + label)
+      ? { id, label, description: note, efforts: [], effortNote: 'The planner sets its own reasoning effort.' }
+      : flagEfforts.length
+        ? { id, label, description: note, efforts: flagEfforts, defaultEffort: 'medium' }
+        : { id, label, description: note, efforts: [], effortNote: 'This model sets its own reasoning effort.' }
   for (const raw of out.split(/\r?\n/)) {
-    const m = raw.match(/^\s*([a-z0-9][\w.-]*)\s{2,}(.+?)\s*$/i)
-    if (!m) continue
-    const [, slug, name] = m
-    const paren = name.match(/^(.*?)\s*\(([^)]+)\)\s*$/)
-    const effort = paren ? EFFORT_WORD[paren[2].trim().toLowerCase()] : undefined
-    if (effort && slug.toLowerCase().endsWith('-' + effort)) {
-      const base = slug.slice(0, -(effort.length + 1))
-      const g = groups.get(base) ?? { id: base, label: paren![1].trim(), efforts: [], variants: {} }
-      g.efforts = sortEfforts([...g.efforts, effort])
-      g.variants![effort] = slug
+    const row = agyRow(raw)
+    if (!row) continue
+    const paren = row.name.match(/^(.*?)\s*\(([^)]+)\)\s*$/)
+    const slugEffort = row.id.match(SLUG_EFFORT)
+    const effort = slugEffort ? EFFORT_WORD[slugEffort[1].toLowerCase()] : undefined
+    if (effort) {
+      const base = row.id.slice(0, -slugEffort![0].length)
+      const named = paren && EFFORT_WORD[paren[2].trim().toLowerCase()] ? paren[1].trim() : row.name
+      const g = groups.get(base) ?? { id: base, label: named || prettyModel(base), description: row.note, efforts: [], variants: {} }
+      if (!g.efforts.includes(effort)) g.efforts = sortEfforts([...g.efforts, effort])
+      g.variants![effort] = row.id
       groups.set(base, g)
-    } else if (!groups.has(slug)) {
-      groups.set(slug, flagEfforts.length ? { id: slug, label: name.trim(), efforts: flagEfforts, defaultEffort: 'medium' } : { id: slug, label: name.trim(), efforts: [], effortNote: 'This model sets its own reasoning effort.' })
+    } else if (!groups.has(row.id)) {
+      groups.set(row.id, single(row.id, row.name || prettyModel(row.id), row.note))
     }
   }
-  const models = [...groups.values()]
-  for (const g of models) if (g.efforts.length) g.defaultEffort = g.efforts.includes('medium') ? 'medium' : g.efforts.at(-1)
+  const models = [...groups.values()].map((g) => {
+    if (!g.variants) return g
+    const efforts = Object.keys(g.variants) as EffortLevel[]
+    // One fixed variant ("gpt-oss-120b-medium") is a model with a set effort, not a choice.
+    if (efforts.length === 1) return { id: g.variants[efforts[0]]!, label: g.label, description: g.description, efforts: [], effortNote: `Runs at ${efforts[0]} effort.` }
+    return { ...g, defaultEffort: g.efforts.includes('medium') ? 'medium' : g.efforts.at(-1) }
+  })
   return models.length ? [{ id: '', label: 'Default', description: 'Your Antigravity default model', efforts: flagEfforts.length ? flagEfforts : ['low', 'medium', 'high'], isDefault: true }, ...models] : []
 }
+
+/** Used only when `agy models` can't be asked: the line-up in the Antigravity model docs. */
+export const AGY_FALLBACK: ModelOption[] = [
+  ...parseAgyModels(
+    [
+      ...['low', 'medium', 'high', 'xhigh'].map((e) => `gemini-4-neon-${e}\tGemini 4 Neon · Deepest reasoning`),
+      ...['low', 'medium', 'high'].map((e) => `gemini-4-carbon-${e}\tGemini 4 Carbon · Balanced`),
+      ...['low', 'medium', 'high', 'xhigh'].map((e) => `gemini-4-hydrogen-${e}\tGemini 4 Hydrogen · Fast, on every plan`),
+      ...['low', 'medium', 'high'].map((e) => `gemini-3.7-flash-${e}\tGemini 3.7 Flash`),
+      ...['low', 'high'].map((e) => `gemini-3.1-pro-${e}\tGemini 3.1 Pro`)
+    ].join('\n'),
+    ['low', 'medium', 'high']
+  ),
+  // The CLI takes the Orchestrator by its display name (agy --model "Orchestrator (Neon)").
+  ...['Neon', 'Carbon'].map((p) => ({ id: `Orchestrator (${p})`, label: `Orchestrator (${p})`, description: `Plans with ${p}, builds with Hydrogen`, efforts: [], effortNote: 'The planner sets its own reasoning effort.' }))
+]
 
 /** OpenCode effort: v1 takes --variant; v2 takes a "#variant" suffix on the model id. */
 export const OPENCODE_EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'max']
@@ -237,9 +298,12 @@ async function fetchFor(id: ProviderId): Promise<ProviderModels | null> {
     }
     case 'agy': {
       const flagEfforts: EffortLevel[] = !status.flags || status.flags.includes('--effort') ? ['low', 'medium', 'high'] : []
-      const res = await probe(status.path, ['models'], 20_000)
-      const live = res.ok ? parseAgyModels(res.out, flagEfforts) : []
-      return live.length ? pack(live, 'cli') : pack(DEFAULT_ONLY(['low', 'medium', 'high'], 'Your Antigravity default model'), 'catalog')
+      const res = await probe(status.path, ['models'], 30_000)
+      // Parse even on a non-zero exit: agy can print the list and then complain about something else.
+      const live = parseAgyModels(res.out, flagEfforts)
+      if (live.length > 1) return pack(live, 'cli')
+      console.warn(`[models] agy models gave no models (ok=${res.ok}): ${res.out.slice(0, 400)}`)
+      return pack(AGY_FALLBACK, 'catalog')
     }
     case 'opencode': {
       const configured = openCodeConfiguredModel()

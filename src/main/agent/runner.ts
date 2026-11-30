@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, powerSaveBlocker } from 'electron'
 import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -14,8 +14,10 @@ import { effortsFor, isVariantError, listModels, resolveRunModel } from '../prov
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
 import type { RunStatus } from './types'
 import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
-import { withContext, workyInstructions } from './prompts'
+import { handoffPrompt, withContext, workyInstructions, type Handoff } from './prompts'
 import type { ToolBridge } from '../bridge/server'
+import { activeConnectorDefs, connectorsForRun, type RunConnector } from '../connectors'
+import { connectorsMentioned } from '@shared/connectors'
 
 type Send = (e: AgentEvent) => void
 
@@ -29,12 +31,34 @@ interface ActiveRun {
   send: Send
   /** Permission prompts for the current attempt go through Worky's approval cards. */
   approvals: boolean
+  /** What the current attempt has written so far, for the next agent if this one stops. */
+  attemptText: string
+  /** Progress from an agent that stopped partway, handed to the one taking over. */
+  handoff?: Handoff
 }
 
 const runs = new Map<string, ActiveRun>()
 
+// Keep the computer from sleeping while any agent is working: long runs shouldn't stall overnight.
+let awake: number | null = null
+function holdAwake() {
+  if (awake === null) awake = powerSaveBlocker.start('prevent-app-suspension')
+}
+function releaseAwake() {
+  if (awake !== null && runs.size === 0) {
+    powerSaveBlocker.stop(awake)
+    awake = null
+  }
+}
+
 function mcpScriptPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'worky-mcp.cjs') : join(app.getAppPath(), 'resources', 'worky-mcp.cjs')
+}
+
+/** Keep the start and end of a long text (the end is where the work stopped). */
+function clipMiddle(text: string, max: number): string {
+  if (text.length <= max) return text
+  return `${text.slice(0, Math.floor(max * 0.25))}\n…\n${text.slice(-Math.floor(max * 0.75))}`
 }
 
 function runDir(): string {
@@ -43,7 +67,7 @@ function runDir(): string {
   return dir
 }
 
-function buildMcp(runId: string, bridge: ToolBridge): McpLaunch {
+function buildMcp(runId: string, bridge: ToolBridge, connectors: RunConnector[]): McpLaunch {
   const env = {
     ELECTRON_RUN_AS_NODE: '1',
     WORKY_BRIDGE_URL: bridge.url,
@@ -51,9 +75,12 @@ function buildMcp(runId: string, bridge: ToolBridge): McpLaunch {
     WORKY_RUN_ID: runId
   }
   const launch = { command: process.execPath, args: [mcpScriptPath()], env }
+  const remotes = connectors.map((c) => ({ id: c.id, url: c.url }))
   const file = join(runDir(), `mcp-${runId}.json`)
-  writeFileSync(file, JSON.stringify({ mcpServers: { worky: { type: 'stdio', ...launch } } }, null, 2))
-  return { ...launch, claudeConfigFile: file }
+  const servers: Record<string, unknown> = { worky: { type: 'stdio', ...launch } }
+  for (const r of remotes) servers[r.id] = { type: 'http', url: r.url }
+  writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2))
+  return { ...launch, remotes, claudeConfigFile: file }
 }
 
 export function labelForRun(runId: string): string {
@@ -109,8 +136,9 @@ async function limitedProviders(): Promise<ProviderId[]> {
 }
 
 export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge): Promise<void> {
-  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now(), send, approvals: false }
+  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now(), send, approvals: false, attemptText: '' }
   runs.set(req.runId, run)
+  holdAwake()
   startApprovals(req.runId, req.allowRules)
   const tried: ProviderId[] = []
   const t0 = Date.now()
@@ -157,8 +185,10 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     if (wanted && paused) {
       send({ type: 'notice', runId: req.runId, level: 'info', message: `${PROVIDERS[wanted].name} is at its usage limit until about ${formatReset(paused.until)}, so another agent will take this one.` })
     }
+    // A request that names a connected app goes to an agent that can use connectors.
+    const needs = { connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0 }
     for (;;) {
-      const plan = planRun(req, settings, available, tried, effortsFor)
+      const plan = planRun(req, settings, available, tried, effortsFor, needs)
       if (!plan) {
         const limited = await limitedProviders()
         send({
@@ -193,9 +223,12 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         send({ type: 'notice', runId: req.runId, level: 'info', message: `${plan.modelLabel ?? 'This OpenCode model'} has no “${plan.effort}” effort setting, so it ran at its default effort.` })
         ;({ outcome, errors } = await execute(req, plan, run, send, bridge, { noVariant: true }))
       }
+      if ((outcome === 'limit' || outcome === 'error') && run.attemptText.trim()) {
+        run.handoff = { from: PROVIDERS[plan.provider].name, why: outcome === 'limit' ? 'usage limit' : 'error', text: clipMiddle(run.attemptText.trim(), 4000) }
+      }
       if (outcome === 'limit' && !run.canceled) {
         const until = limitFor(plan.provider)?.until
-        const next = settings.autoFallback ? planRun(req, settings, available, tried, effortsFor) : null
+        const next = settings.autoFallback ? planRun(req, settings, available, tried, effortsFor, needs) : null
         const when = until ? ` until about ${formatReset(until)}` : ''
         if (next) {
           send({
@@ -209,7 +242,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         errors.push(`${PROVIDERS[plan.provider].name} hit its usage limit${when ? ` and is paused${when}` : ''}. No other agent is available to take over.`)
       }
       if (outcome === 'retry' && settings.autoFallback && !run.canceled) {
-        const next = planRun(req, settings, available, tried, effortsFor)
+        const next = planRun(req, settings, available, tried, effortsFor, needs)
         if (next) {
           // The first agent never really started, so its error becomes a notice, not a failure.
           const why = errors[0]?.split('\n')[0]?.slice(0, 160)
@@ -232,6 +265,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   } finally {
     endApprovals(req.runId)
     runs.delete(req.runId)
+    releaseAwake()
     const cfg = join(runDir(), `mcp-${req.runId}.json`)
     if (existsSync(cfg)) rmSync(cfg, { force: true })
   }
@@ -271,11 +305,22 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const sessionId = req.sessions?.[plan.provider]
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
     const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
-    const instructions = workyInstructions({ mode, cwd, plan, userName: settings.userName, workyTools: PROVIDERS[plan.provider].supportsBrowserTools })
+    // Connected apps reach the agent through Worky's loopback proxy (MCP-capable agents only).
+    const connectors = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? await connectorsForRun().catch(() => []) : []
+    const instructions = workyInstructions({
+      mode,
+      cwd,
+      plan,
+      userName: settings.userName,
+      workyTools: PROVIDERS[plan.provider].supportsBrowserTools,
+      connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length }))
+    })
     const fold = adapter.foldsContext({ argsSafe })
-    const prompt = fold && !sessionId ? withContext(req.prompt, instructions) : req.prompt
+    // An agent joining the chat (or taking over a stopped run) gets the context it missed.
+    const userPrompt = handoffPrompt(req.prompt, plan.provider, Boolean(sessionId), req.history, run.handoff)
+    const prompt = fold && !sessionId ? withContext(userPrompt, instructions) : userPrompt
     // Every MCP-capable agent gets the Worky tools; browser tools are added only when the task needs the web.
-    const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
+    const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge, connectors) : undefined
 
     // The model id the CLI expects (Antigravity: the effort variant) and whether --effort applies.
     const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort, { flags: status.flags, noVariant: opts.noVariant })
@@ -289,7 +334,8 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       sessionId,
       autonomy: req.autonomy ?? settings.autonomy,
       mcp,
-      argsSafe,
+      // Long prompts (a handed-over chat) go through stdin: Windows caps a command line at 32K characters.
+      argsSafe: argsSafe && prompt.length < 12_000,
       flags: status.flags,
       passEffort: resolved.passEffort,
       approvalTool: settings.approvals !== false ? APPROVAL_TOOL : undefined,
@@ -297,9 +343,13 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     })
     run.approvals = inv.args.includes('--permission-prompt-tool')
 
+    run.attemptText = ''
     const relay: Send = (e) => {
       if (e.type === 'error') errors.push(e.message)
-      else send(e)
+      else {
+        if (e.type === 'text' && run.attemptText.length < 200_000) run.attemptText += e.delta
+        send(e)
+      }
     }
     const parser = adapter.parser(req.runId, relay)
     let stderrTail: string[] = []

@@ -151,6 +151,20 @@ export interface RunRequest {
   lastProvider?: ProviderId
   /** Actions the user chose to always allow in this chat, as Claude Code permission rules. */
   allowRules?: string[]
+  /**
+   * The chat so far, condensed (oldest first, without this prompt). An agent that wasn't part of
+   * the earlier turns gets it, so switching agents mid-chat keeps the context.
+   */
+  history?: HistoryEntry[]
+}
+
+export interface HistoryEntry {
+  role: 'user' | 'assistant'
+  text: string
+  /** The agent that wrote an assistant turn. */
+  agent?: ProviderId
+  /** Files that turn changed. */
+  files?: string[]
 }
 
 /** How an artifact is rendered in the workspace panel. */

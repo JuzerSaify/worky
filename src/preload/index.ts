@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { AgentEvent, AppInfo, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -36,6 +37,18 @@ const api = {
     download: (): Promise<void> => ipcRenderer.invoke('updater:download'),
     install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  connectors: {
+    list: (): Promise<ConnectorsSnapshot> => ipcRenderer.invoke('connectors:list'),
+    /** Opens the service's sign-in page in the browser; resolves when it comes back. */
+    connect: (id: string): Promise<{ ok?: ConnectorState; error?: string }> => ipcRenderer.invoke('connectors:connect', id),
+    cancel: (id: string): Promise<void> => ipcRenderer.invoke('connectors:cancel', id),
+    disconnect: (id: string): Promise<{ error?: string }> => ipcRenderer.invoke('connectors:disconnect', id),
+    enable: (id: string, on: boolean): Promise<void> => ipcRenderer.invoke('connectors:enable', id, on),
+    test: (id: string): Promise<{ ok?: ConnectorState; error?: string }> => ipcRenderer.invoke('connectors:test', id),
+    addCustom: (name: string, url: string): Promise<{ ok?: ConnectorState; error?: string }> => ipcRenderer.invoke('connectors:addCustom', name, url),
+    removeCustom: (id: string): Promise<{ error?: string }> => ipcRenderer.invoke('connectors:removeCustom', id),
+    onChange: (cb: (s: ConnectorsSnapshot) => void) => listen<ConnectorsSnapshot>('connectors:changed', cb)
   },
   agent: {
     run: (req: RunRequest): Promise<boolean> => ipcRenderer.invoke('agent:run', req),
