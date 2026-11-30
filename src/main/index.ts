@@ -70,9 +70,10 @@ const bridge = new ToolBridge(browser, {
 const AGENT_PARTITION = 'persist:worky-agent'
 const isMac = process.platform === 'darwin'
 
+// Title bar overlay (Windows): matches the canvas token in each theme.
 const CHROME = {
-  light: { bg: '#ffffff', symbol: '#3f3f46' },
-  dark: { bg: '#1b1b1d', symbol: '#d4d4d8' }
+  light: { bg: '#fdfdfe', symbol: '#3b3d41' },
+  dark: { bg: '#131416', symbol: '#c9cbcf' }
 }
 
 function effectiveDark(pref: ThemePref): boolean {
@@ -245,6 +246,15 @@ function registerIpc() {
   ipcMain.handle('updater:install', () => installUpdate())
   ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true }))
 
+  ipcMain.handle('dialog:pickFiles', async (_e, defaultPath?: string) => {
+    if (!win) return []
+    const res = await dialog.showOpenDialog(win, {
+      properties: ['openFile', 'multiSelections'],
+      title: 'Add files to the message',
+      ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {})
+    })
+    return res.canceled ? [] : res.filePaths.slice(0, 20)
+  })
   ipcMain.handle('dialog:pickFolder', async () => {
     if (!win) return null
     const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: 'Choose a workspace folder' })

@@ -1,68 +1,83 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AppWindow, ArrowDown, BookOpen, FlaskConical, GitCompare, Globe, Search, TriangleAlert, Workflow } from 'lucide-react'
+import { PROVIDERS } from '@shared/providers'
+import { ProviderIcon } from '@/components/brand'
 import { useApp, installedProviders } from '@/store/app'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
-import { greeting } from '@/lib/utils'
+import { folderName } from '@/lib/utils'
 import { sendPrompt } from '@/lib/run'
 import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
 
-type Suggestion = { label: string; icon: ReactNode; prompt: string }
+type Suggestion = { label: string; description: string; icon: ReactNode; prompt: string }
 
 /** With a project open, suggestions are about the code; without one, about everyday work. */
 const PROJECT_SUGGESTIONS: Suggestion[] = [
-  { label: 'Explain the code', icon: <BookOpen />, prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
-  { label: 'Fix failing tests', icon: <FlaskConical />, prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
-  { label: 'Review my changes', icon: <GitCompare />, prompt: 'Review my uncommitted changes like a senior engineer: bugs, risky edge cases and simpler alternatives, most important first.' },
-  { label: 'Map the architecture', icon: <Workflow />, prompt: 'Read this project and publish a Mermaid diagram artifact of its architecture: main modules and how data flows between them.' }
+  { label: 'Explain the code', description: 'A tour of the architecture, key modules and where to start.', icon: <BookOpen />, prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
+  { label: 'Fix failing tests', description: 'Run the suite, find the root cause and verify the fix.', icon: <FlaskConical />, prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
+  { label: 'Review my changes', description: 'Bugs, risky edge cases and simpler options, most important first.', icon: <GitCompare />, prompt: 'Review my uncommitted changes like a senior engineer: bugs, risky edge cases and simpler alternatives, most important first.' },
+  { label: 'Map the architecture', description: 'A diagram of the main modules and how data flows between them.', icon: <Workflow />, prompt: 'Read this project and publish a Mermaid diagram artifact of its architecture: main modules and how data flows between them.' }
 ]
 const GENERAL_SUGGESTIONS: Suggestion[] = [
-  { label: 'Prototype an app', icon: <AppWindow />, prompt: 'Build an interactive React prototype of a habit tracker as an artifact: polished, responsive, with realistic sample data.' },
-  { label: 'Research a topic', icon: <Search />, prompt: 'Research a topic for me and write a concise brief with sources as a document artifact. Ask me for the topic first.' },
-  { label: 'Make a diagram', icon: <Workflow />, prompt: 'Make a clear diagram artifact for me. Ask me what it should show first.' },
-  { label: 'Browse the web for me', icon: <Globe />, prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
+  { label: 'Prototype an app', description: 'An interactive React prototype you can click through.', icon: <AppWindow />, prompt: 'Build an interactive React prototype of a habit tracker as an artifact: polished, responsive, with realistic sample data.' },
+  { label: 'Research a topic', description: 'A short brief with sources, written as a document.', icon: <Search />, prompt: 'Research a topic for me and write a concise brief with sources as a document artifact. Ask me for the topic first.' },
+  { label: 'Make a diagram', description: 'A flowchart or system diagram from a description.', icon: <Workflow />, prompt: 'Make a clear diagram artifact for me. Ask me what it should show first.' },
+  { label: 'Browse the web for me', description: 'The agent searches and reads pages in its own browser.', icon: <Globe />, prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
 ]
 
+/** The home screen, in the shape the leading AI apps share: one question, one input, a few ways in. */
 function EmptyState() {
   const settings = useApp((s) => s.settings)!
   const providers = useApp((s) => s.providers)
   const openSettings = useApp((s) => s.openSettings)
-  const ready = installedProviders(providers, settings).length
+  const ready = installedProviders(providers, settings)
+  const suggestions = settings.workspace ? PROJECT_SUGGESTIONS : GENERAL_SUGGESTIONS
+  const first = settings.userName?.trim().split(/\s+/)[0]
 
   return (
     <div className="scroll-thin flex h-full overflow-y-auto">
-      <div className="m-auto w-full max-w-[740px] px-8 pb-[12vh]">
-        <h1 className="mb-8 text-center text-[30px] font-semibold tracking-[-0.025em]">{greeting(settings.userName)}</h1>
+      <div className="m-auto w-full max-w-[700px] px-8 pb-[14vh]">
+        <h1 className="text-center text-[28px] leading-tight font-medium tracking-[-0.02em]">{first ? `What should we work on, ${first}?` : 'What should we work on?'}</h1>
 
-        {ready === 0 && (
-          <div className="mb-4 flex items-center gap-3 rounded-2xl border bg-card px-4 py-3">
-            <TriangleAlert className="size-4 shrink-0 text-warning" />
-            <div className="flex-1 text-sm">
-              <span className="font-medium">No agents connected.</span>{' '}
-              <span className="text-muted-foreground">Install Claude Code, Codex, Antigravity or OpenCode to start.</span>
-            </div>
-            <Button size="sm" variant="outline" onClick={() => openSettings('agents')}>
-              Set up
-            </Button>
-          </div>
-        )}
+        <div className="mt-7">
+          <Composer autoFocus />
+        </div>
 
-        <Composer autoFocus />
+        <div className="mt-3 flex items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
+          {ready.length > 0 ? (
+            <>
+              <span className="flex -space-x-1">
+                {ready.map((id) => (
+                  <span key={id} className="flex size-[18px] items-center justify-center rounded-full bg-card ring-2 ring-background">
+                    <ProviderIcon id={id} size={12} />
+                  </span>
+                ))}
+              </span>
+              <span>
+                {ready.length === 1 ? `${PROVIDERS[ready[0]].name} is ready` : `${ready.length} agents ready`}
+                {settings.workspace ? ` in ${folderName(settings.workspace)}` : ''}
+              </span>
+            </>
+          ) : (
+            <button className="inline-flex items-center gap-1.5 font-medium text-warning hover:underline" onClick={() => openSettings('agents')}>
+              <TriangleAlert className="size-3.5" /> No agents connected. Set one up
+            </button>
+          )}
+        </div>
 
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {(settings.workspace ? PROJECT_SUGGESTIONS : GENERAL_SUGGESTIONS).map((s) => (
-            <Button
+        <div className="mx-auto mt-8 max-w-[560px] space-y-px">
+          {suggestions.map((s) => (
+            <button
               key={s.label}
-              variant="outline"
-              size="sm"
-              disabled={ready === 0}
+              disabled={ready.length === 0}
               onClick={() => void sendPrompt(s.prompt)}
-              className="h-8 gap-1.5 rounded-full bg-transparent px-3.5 text-[13px] font-normal text-muted-foreground shadow-none hover:text-foreground [&_svg]:size-3.5 [&_svg]:opacity-70"
+              className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {s.icon}
-              {s.label}
-            </Button>
+              <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors group-hover:text-foreground [&_svg]:size-4">{s.icon}</span>
+              <span className="text-[14px]">{s.label}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{s.description}</span>
+            </button>
           ))}
         </div>
       </div>

@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a2a2c"/>
-      <stop offset="1" stop-color="#0e0e0f"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2c2f"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
     </linearGradient>
     <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="0.35" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
   </defs>
   <g transform="translate(64 64) scale(28)">
-    <rect width="32" height="32" rx="9" fill="url(#bg)"/>
-    <rect x="0.25" y="0.25" width="31.5" height="31.5" rx="8.8" fill="none" stroke="url(#edge)" stroke-width="0.5"/>
-    <path d="M8 11.5 11.9 21 16 13.6 20.1 21 24 11.5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect width="32" height="32" rx="8" fill="url(#tile)"/>
+    <rect x="0.25" y="0.25" width="31.5" height="31.5" rx="7.8" fill="none" stroke="url(#edge)" stroke-width="0.5"/>
+    <path d="M7.4 12 11.8 21.4 16 14.3 20.2 21.4 25.1 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

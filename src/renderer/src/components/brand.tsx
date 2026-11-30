@@ -9,19 +9,28 @@ import agySvg from '@/assets/providers/agy.svg?raw'
 import opencodeSvg from '@/assets/providers/opencode.svg?raw'
 
 /** The Worky mark: a monochrome tile with a single continuous "W" stroke. Inverts with the theme. */
+/**
+ * The Worky mark: a W whose last stroke rises past the first, like a tick — work, done.
+ * Ink tile, paper stroke; it inverts with the theme.
+ */
 export function Logo({ size = 28, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" className={cn('shrink-0 text-foreground', className)} aria-label="Worky">
-      <rect width="32" height="32" rx="9" fill="currentColor" />
-      <path
-        d="M8 11.5 11.9 21 16 13.6 20.1 21 24 11.5"
-        fill="none"
-        stroke="var(--background)"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg width={size} height={size} viewBox="0 0 32 32" className={cn('shrink-0', className)} role="img" aria-label="Worky">
+      <rect width="32" height="32" rx="8" fill="var(--foreground)" />
+      <path d="M7.4 12 11.8 21.4 16 14.3 20.2 21.4 25.1 9" fill="none" stroke="var(--background)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/** The mark with the Worky wordmark. */
+export function Wordmark({ size = 22, className }: { size?: number; className?: string }) {
+  return (
+    <span className={cn('inline-flex items-center gap-2', className)}>
+      <Logo size={size} />
+      <span className="font-semibold tracking-[-0.02em]" style={{ fontSize: Math.round(size * 0.74) }}>
+        Worky
+      </span>
+    </span>
   )
 }
 
@@ -66,7 +75,7 @@ export function UserAvatar({ name, className }: { name: string; className?: stri
       .join('') || 'Y'
   return (
     <Avatar className={cn('size-8', className)}>
-      <AvatarFallback className="bg-foreground text-[12px] font-semibold text-background">{initials}</AvatarFallback>
+      <AvatarFallback className="bg-brand-soft text-[12px] font-semibold text-brand">{initials}</AvatarFallback>
     </Avatar>
   )
 }

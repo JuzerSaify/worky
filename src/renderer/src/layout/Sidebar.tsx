@@ -15,6 +15,7 @@ import {
   SquarePen,
   Trash2,
   Cpu,
+  Layers,
   Palette
 } from 'lucide-react'
 import { PROVIDER_IDS, type ThemePref } from '@shared/types'
@@ -54,6 +55,8 @@ export function Sidebar() {
   const activeId = useThreads((s) => s.activeId)
   const setSidebar = useApp((s) => s.setSidebar)
   const setPalette = useApp((s) => s.setPalette)
+  const setPanel = useApp((s) => s.setPanel)
+  const openSettings = useApp((s) => s.openSettings)
 
   const groups = useMemo(() => {
     const out = new Map<string, Row[]>()
@@ -68,7 +71,7 @@ export function Sidebar() {
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className={cn('drag flex h-12 shrink-0 items-center gap-2 pr-2', isMac ? 'pl-[82px]' : 'pl-4')}>
         <Logo size={22} />
-        <span className="text-[15px] font-semibold tracking-tight">Worky</span>
+        <span className="text-[16px] font-semibold tracking-[-0.02em]">Worky</span>
         <div className="flex-1" />
         <Tooltip>
           <TooltipTrigger asChild>
@@ -82,17 +85,19 @@ export function Sidebar() {
         </Tooltip>
       </div>
 
-      <div className="space-y-0.5 px-2 pt-1 pb-2">
-        <NavButton icon={<SquarePen />} label="New chat" shortcut={hotkey('N')} onClick={startNewTask} />
-        <NavButton icon={<Search />} label="Search chats" shortcut={hotkey('K')} onClick={() => setPalette(true)} />
-      </div>
+      <nav className="space-y-px px-2 pt-1 pb-2">
+        <NavRow icon={<SquarePen />} label="New chat" hint={hotkey('N')} onClick={startNewTask} />
+        <NavRow icon={<Search />} label="Search chats" hint={hotkey('K')} onClick={() => setPalette(true)} />
+        <NavRow icon={<Layers />} label="Artifacts" onClick={() => setPanel(true, 'artifacts')} />
+        <NavRow icon={<Cpu />} label="Agents" onClick={() => openSettings('agents')} />
+      </nav>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <nav className="px-2 pb-4">
-          {groups.length === 0 && <p className="px-3 pt-4 text-[13px] leading-relaxed text-muted-foreground">Your chats will show up here.</p>}
+          {groups.length === 0 && <p className="px-3 pt-3 text-[13px] leading-relaxed text-muted-foreground">Your chats will show up here.</p>}
           {groups.map(([label, list]) => (
-            <div key={label} className="mt-4 first:mt-2">
-              <div className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">{label}</div>
+            <div key={label} className="mt-5 first:mt-3">
+              <div className="px-3 pb-1 text-[12.5px] text-muted-foreground">{label}</div>
               {list.map((t) => (
                 <ThreadItem key={t.id} thread={t} active={t.id === activeId} />
               ))}
@@ -109,15 +114,15 @@ export function Sidebar() {
   )
 }
 
-function NavButton({ icon, label, shortcut, onClick }: { icon: React.ReactNode; label: string; shortcut: string; onClick: () => void }) {
+function NavRow({ icon, label, hint, onClick }: { icon: React.ReactNode; label: string; hint?: string; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="group flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors hover:bg-sidebar-accent [&_svg]:size-[18px]"
+      className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[14px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent [&_svg]:size-[17px] [&_svg]:text-sidebar-foreground/80"
     >
       {icon}
       <span className="flex-1 text-left">{label}</span>
-      <span className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">{shortcut}</span>
+      {hint && <span className="text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">{hint}</span>}
     </button>
   )
 }
@@ -164,8 +169,8 @@ const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; a
       onDoubleClick={() => setEditing(true)}
       onKeyDown={(e) => e.key === 'Enter' && setActive(thread.id)}
       className={cn(
-        'group relative flex h-9 items-center gap-2 rounded-lg px-3 text-sm transition-colors',
-        active || menuOpen ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'hover:bg-sidebar-accent/70'
+        'group relative flex h-9 items-center gap-2 rounded-lg px-3 text-[14px] transition-colors',
+        active || menuOpen ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/90 hover:bg-sidebar-accent/60 hover:text-foreground'
       )}
     >
       <span className="min-w-0 flex-1 truncate">{thread.title}</span>

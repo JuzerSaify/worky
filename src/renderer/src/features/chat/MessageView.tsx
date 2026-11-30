@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useApp } from '@/store/app'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast } from '@/lib/run'
-import { WorkGroup } from './WorkGroup'
+import { SEP, WorkGroup } from './WorkGroup'
 import { ChangesBar } from './ChangesBar'
 import { ApprovalCard } from './ApprovalCard'
 import { ArtifactChip } from '../artifacts/ArtifactChip'
@@ -95,8 +95,10 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               <span className="flex cursor-default items-center gap-2">
                 <ProviderIcon id={plan.provider} size={16} />
                 <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
-                {plan.modelLabel && <span className="text-muted-foreground">{plan.modelLabel}</span>}
-                <span className="text-muted-foreground">{EFFORT_META[plan.effort].label} effort</span>
+                <span className="text-muted-foreground">
+                  {plan.modelLabel ? `${plan.modelLabel}${SEP}` : ''}
+                  {EFFORT_META[plan.effort].label} effort
+                </span>
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
@@ -192,7 +194,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
           )}
           <span className="ml-2 text-xs text-muted-foreground">
             {message.durationMs != null && formatDuration(message.durationMs)}
-            {message.usage?.outputTokens ? ` · ${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
+            {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
           </span>
         </div>
       )}

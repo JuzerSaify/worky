@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, FolderOpen, Globe, RefreshCw, ShieldCheck, Folder } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
@@ -28,7 +28,7 @@ function Heading({ title, description }: { title: string; description: string })
 function Feature({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
     <div className="flex gap-4">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted [&_svg]:size-[18px]">{icon}</span>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand [&_svg]:size-[18px]">{icon}</span>
       <div>
         <div className="text-[15px] font-medium">{title}</div>
         <div className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{children}</div>
@@ -80,13 +80,13 @@ export function Onboarding() {
     <div className="flex h-full flex-col bg-background">
       <header className={cn('drag flex h-12 shrink-0 items-center gap-2.5', isMac ? 'pl-[82px]' : 'pl-5')}>
         <Logo size={20} />
-        <span className="text-sm font-semibold">Worky</span>
+        <span className="text-[15px] font-semibold tracking-[-0.02em]">Worky</span>
       </header>
 
       {/* progress */}
       <div className="mx-auto flex w-full max-w-[560px] gap-1.5 px-8 pt-4">
         {Array.from({ length: STEPS }).map((_, i) => (
-          <span key={i} className={cn('h-1 flex-1 rounded-full transition-colors duration-300', i <= step ? 'bg-foreground' : 'bg-muted')} />
+          <span key={i} className={cn('h-1 flex-1 rounded-full transition-colors duration-300', i <= step ? 'bg-brand' : 'bg-muted')} />
         ))}
       </div>
 
@@ -105,10 +105,13 @@ export function Onboarding() {
               </p>
               <div className="mt-10 space-y-6">
                 <Feature icon={<Bot />} title="Picks the right agent for every task">
-                  It reads each request and chooses the agent and effort that fit — quick for simple asks, deep for hard ones.
+                  It reads each request and chooses the agent and effort that fit: quick for simple asks, deep for hard ones. It can browse the web in its own browser too.
                 </Feature>
-                <Feature icon={<Globe />} title="Has its own browser">
-                  Watch the agent’s cursor browse, click and fill in forms live, in an isolated profile.
+                <Feature icon={<Layers />} title="Shows its work as artifacts">
+                  Pages, apps, diagrams, documents and tables render live beside the chat, with every version kept.
+                </Feature>
+                <Feature icon={<History />} title="Every change can be undone">
+                  Worky snapshots your folder before each run, so you can review or undo anything an agent changed.
                 </Feature>
                 <Feature icon={<ShieldCheck />} title="Runs on your machine">
                   No API keys and no middleman. Agents run locally through the CLIs you’re signed in to.

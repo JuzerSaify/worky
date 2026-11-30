@@ -1,0 +1,112 @@
+# Worky Design System
+
+Worky is a desktop workspace where AI coding agents do real work on your machine. The interface should feel like a precise, calm tool: you hand over a task, watch it happen, and stay in control. The design system exists so every screen says that the same way.
+
+Tokens live in `src/renderer/src/styles.css`. Components are shadcn/ui primitives that read those tokens, so a change there reaches every screen.
+
+## Brand
+
+**Black and white.** Ink on paper carries the identity. The one primary action on a surface (send, allow, confirm, get started) is solid ink, white in dark mode. Colour appears only where it means something: success, warning, errors, the artifact type tiles and the agents' own logos.
+
+**Mark.** A W whose last stroke rises past the first, like a tick: work, done. A paper stroke on an ink tile with an 8/32 corner radius; it inverts with the theme. Source: `Logo` in `src/renderer/src/components/brand.tsx`; app icon: `build/icon.svg` (render with `npm run icons`).
+
+- Minimum size 16 px. Keep clear space of a quarter of the tile on every side.
+- Never colour the mark, outline the tile, or put it on a busy image.
+- The wordmark is "Worky" in Instrument Sans Semibold, tracking −0.02em, set at about three quarters of the mark's height.
+
+**Voice.** Plain and specific. Say what happened and what the person can do next. Buttons name the action ("Undo changes", "Allow", "Review"); errors say what went wrong and how to fix it. No exclamation marks, no filler, no emoji.
+
+**Layout.** Follow the patterns people already know from the leading AI apps: a plain sidebar, one centred question on an empty chat, one composer, replies without chrome. Spend borders and cards only on things that need a decision (approvals, changes, artifacts). Show real state (the open folder, which agents are ready) rather than decoration.
+
+## Colour
+
+Neutrals carry a faint cool bias so greys look chosen, not default.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--background` | Paper `#fdfdfe` | Night `#121314` | Main canvas |
+| `--sidebar` | `#f5f6f8` | `#0c0d0f` | Sidebar |
+| `--card` / `--popover` | `#ffffff` | `#17181a` | Cards, menus, dialogs |
+| `--foreground` / `--primary` / `--brand` | Ink `#101214` | Snow `#f1f2f3` | Text, primary actions, the mark |
+| `--muted-foreground` | `#606368` | `#9c9fa2` | Secondary text |
+| `--accent` | `#eeeff1` | `#222325` | Hover and selected fills |
+| `--border` | Line `#e1e3e4` | white 9% | Hairlines |
+| `--bubble` | `#eff0f2` | `#202224` | The user's messages |
+| `--success` | `#0a7e3a` | `#61cb7c` | Added lines, allowed, passed |
+| `--warning` | `#ad5d00` | `#f2af48` | Waiting on the user, approvals |
+| `--destructive` | `#d02c2a` | `#fa6863` | Errors, deletions, deny |
+
+Contrast: ink on paper 18.5:1, secondary text 5.9:1 (light) and 7.0:1 (dark); every text pairing meets WCAG AA.
+
+## Typography
+
+- **Instrument Sans** (variable) for everything in the interface. Word spacing +0.07em, because the face sets tight spaces and a narrow middle dot.
+- **Geist Mono** (variable) for code, paths, commands and diffs.
+
+| Role | Size / line height | Weight | Tracking |
+|---|---|---|---|
+| Display (greeting, onboarding) | 30–36 / 1.1 | 600 | −0.025 to −0.035em |
+| Title (dialog, section) | 18 / 1.3 | 600 | −0.01em |
+| Body (chat) | 15 / 1.6 | 400 | 0 |
+| UI (menus, buttons, rows) | 13–14 / 1.45 | 500 | 0 |
+| Caption (meta, hints) | 12 / 1.4 | 400 | 0 |
+| Label (group headings) | 11 / 1.2, uppercase | 600 | +0.06em |
+| Code | 12.5 / 1.65 | 400 | 0 |
+
+## Shape and space
+
+- Spacing on a 4 px grid: 4, 8, 12, 16, 20, 24, 32, 40.
+- Radius scale: 6 (small controls), 8 (buttons, inputs), 10 (cards, menus), 14 (panels), 18–22 (composer, dialogs), full (pills, avatars).
+- Use radius by role. Dense rows get small radii; the composer is the one large rounded surface on a screen.
+
+## Elevation
+
+Hairline first, shadow second. Surfaces separate with a 1 px line; shadows are soft and short.
+
+| Token | Use |
+|---|---|
+| `shadow-xs` | Lifted rows (the active chat), small tiles |
+| `shadow-sm` | Cards that sit on the canvas |
+| `shadow-md` | Menus and popovers |
+| `shadow-lg` | Dialogs and the floating workspace panel |
+| `shadow-composer` | The composer only |
+
+## Motion
+
+- Ease: `cubic-bezier(0.22, 1, 0.36, 1)`. Durations: 120 ms (hover, press), 200 ms (state changes), 320 ms (panels).
+- New content rises 5 px and fades in over 240 ms. Live work uses a shimmer on its label, never a bouncing spinner in the text.
+- With reduced motion turned on, nothing moves.
+
+## Iconography
+
+Lucide, stroke 1.75, at 16 px in rows and 18 px in navigation. Agents always appear with their real logos (Claude Code, Codex, Antigravity, OpenCode), never a generic icon. No sparkles, no emoji.
+
+## Components
+
+| Component | Rules |
+|---|---|
+| Home | The shape the leading AI apps share: one centred question ("What should we work on, Juzer?") at 28px medium, the composer, a muted line saying which agents are ready in which folder, then four quiet suggestion rows (icon, label, description; no boxes). |
+| Composer | 24 px radius, hairline border, composer shadow. Text on top; the bottom row has + (add files, also by drag and drop) on the left and model, effort and a solid ink send circle on the right. Attached files show as small chips above the text. |
+| Sidebar | Plain rows with 17px icons at regular weight: New chat, Search chats, Artifacts, Agents. Chats follow under small sentence-case date headings; the active chat is a soft fill, nothing more. Profile at the bottom. |
+| Reply header | Plain text: the agent's logo at 16px, its name in medium weight, then model and effort in muted text. No tiles, no chips. |
+| Work log | One quiet line ("Worked for 8s · 5 steps") that opens to the steps. Paths are relative to the workspace. |
+| Approval card | Warning-tinted border, the exact command in a code box, then Deny, Always allow, Allow. Resolved cards collapse to one line. |
+| Changes bar | "N files changed +A −D" with Review and Undo. Undo always confirms. |
+| Artifact card | Type tile in the type's tint, title, type and version, Open. |
+| Workspace panel | Underline tabs: Artifacts, Files, Browser. Never squeezes the chat below 520 px. |
+| Menus | Card surface, 10 px radius, `shadow-md`, 32 px rows. |
+| Toasts | Bottom centre, one line plus a description, an action when there is one. |
+
+## Artifact type colours
+
+| Type | Tint |
+|---|---|
+| Web page | Sky |
+| App | Violet |
+| Document | Ink |
+| Diagram | Emerald |
+| Image | Amber |
+| Table | Teal |
+| Code | Rose |
+
+These tints identify artifact types only. They never appear as accents elsewhere.

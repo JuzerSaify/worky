@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { AgentEvent, AppInfo, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -53,7 +53,10 @@ const api = {
     clearData: (): Promise<boolean> => ipcRenderer.invoke('app:clearBrowserData')
   },
   dialog: {
-    pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickFolder')
+    pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickFolder'),
+    pickFiles: (defaultPath?: string | null): Promise<string[]> => ipcRenderer.invoke('dialog:pickFiles', defaultPath ?? undefined),
+    /** The file-system path of a file dropped on the page. */
+    pathForFile: (file: File): string => webUtils.getPathForFile(file)
   },
   fs: {
     isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('fs:isDir', p),

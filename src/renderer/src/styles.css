@@ -1,98 +1,137 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/geist-mono';
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Worky design tokens — shadcn/ui token system (neutral base) + a Worky brand colour.
- * Components read the shadcn names (background, foreground, muted, accent, border, sidebar…);
- * `brand` is reserved for identity moments: the logo, the agent cursor, focus and selection.
+ * Worky Design System — tokens.
+ *
+ * Brand: ink on paper. Black and white carry the identity; the one primary action on a surface
+ * is solid ink (white in dark mode). Colour is reserved for meaning: success, warning,
+ * destructive, artifact types and the agents' own logos.
+ * Components read the shadcn token names, so every shadcn primitive inherits the system.
+ * Reference: docs/design-system.md.
  */
 :root {
-  --radius: 0.75rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.17 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.17 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.17 0 0);
-  --primary: oklch(0.2 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.967 0 0);
-  --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.955 0 0);
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.905 0 0);
-  --ring: oklch(0.6 0.16 277);
-  --sidebar: oklch(0.982 0 0);
-  --sidebar-foreground: oklch(0.2 0 0);
-  --sidebar-primary: oklch(0.2 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.94 0 0);
-  --sidebar-accent-foreground: oklch(0.2 0 0);
-  --sidebar-border: oklch(0.93 0 0);
-  --sidebar-ring: oklch(0.6 0.16 277);
+  /* Shape */
+  --radius: 0.625rem; /* 10px: cards, menus. Controls use 8px, pills full, panels 14–18px. */
 
-  --brand: oklch(0.55 0.2 277);
+  /* Surfaces */
+  --background: oklch(0.995 0.001 250); /* paper */
+  --foreground: oklch(0.18 0.006 260); /* ink */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.006 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.006 260);
+  --sidebar: oklch(0.974 0.002 250);
+  --sidebar-foreground: oklch(0.18 0.006 260);
+  --sidebar-primary: oklch(0.18 0.006 260);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.94 0.003 250);
+  --sidebar-accent-foreground: oklch(0.18 0.006 260);
+  --sidebar-border: oklch(0.915 0.003 250);
+  --sidebar-ring: oklch(0.6 0.008 255);
+
+  /* Actions: ink is the brand; the primary action on a surface is solid ink */
+  --primary: oklch(0.18 0.006 260);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.962 0.002 250);
+  --secondary-foreground: oklch(0.18 0.006 260);
+  --accent: oklch(0.952 0.003 250); /* hover and selected fills */
+  --accent-foreground: oklch(0.18 0.006 260);
+  --muted: oklch(0.962 0.002 250);
+  --muted-foreground: oklch(0.5 0.008 255);
+  --destructive: oklch(0.56 0.2 27);
+
+  /* Lines */
+  --border: oklch(0.914 0.003 250);
+  --input: oklch(0.88 0.004 250);
+  --ring: oklch(0.6 0.008 255);
+
+  /* Brand and semantics */
+  --brand: oklch(0.18 0.006 260);
   --brand-foreground: oklch(0.99 0 0);
-  --bubble: oklch(0.962 0 0);
+  --brand-soft: oklch(0.95 0.003 250);
+  --bubble: oklch(0.955 0.003 250); /* the user's messages */
   --success: oklch(0.52 0.14 150);
-  --warning: oklch(0.6 0.15 62);
-  --composer-shadow: 0 0 0 1px oklch(0 0 0 / 0.07), 0 2px 4px oklch(0 0 0 / 0.03), 0 12px 32px -12px oklch(0 0 0 / 0.12);
+  --warning: oklch(0.56 0.14 62);
+
+  /* Elevation: hairline + soft shadow, never a heavy drop shadow */
+  --elev-xs: 0 1px 2px oklch(0.18 0.006 260 / 0.05);
+  --elev-sm: 0 1px 2px oklch(0.18 0.006 260 / 0.05), 0 2px 8px -2px oklch(0.18 0.006 260 / 0.06);
+  --elev-md: 0 4px 12px -2px oklch(0.18 0.006 260 / 0.08), 0 12px 32px -8px oklch(0.18 0.006 260 / 0.1);
+  --elev-lg: 0 24px 64px -16px oklch(0.18 0.006 260 / 0.22), 0 8px 20px -8px oklch(0.18 0.006 260 / 0.1);
+  --composer-shadow: 0 1px 2px oklch(0.18 0.006 260 / 0.04), 0 10px 30px -14px oklch(0.18 0.006 260 / 0.16);
+
+  /* Motion */
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
 }
 
 .dark {
-  --background: oklch(0.2 0 0);
-  --foreground: oklch(0.95 0 0);
-  --card: oklch(0.23 0 0);
-  --card-foreground: oklch(0.95 0 0);
-  --popover: oklch(0.24 0 0);
-  --popover-foreground: oklch(0.95 0 0);
-  --primary: oklch(0.94 0 0);
-  --primary-foreground: oklch(0.2 0 0);
-  --secondary: oklch(0.27 0 0);
-  --secondary-foreground: oklch(0.95 0 0);
-  --muted: oklch(0.26 0 0);
-  --muted-foreground: oklch(0.68 0 0);
-  --accent: oklch(0.28 0 0);
-  --accent-foreground: oklch(0.96 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.68 0.15 277);
-  --sidebar: oklch(0.165 0 0);
-  --sidebar-foreground: oklch(0.93 0 0);
-  --sidebar-primary: oklch(0.94 0 0);
-  --sidebar-primary-foreground: oklch(0.2 0 0);
-  --sidebar-accent: oklch(0.24 0 0);
-  --sidebar-accent-foreground: oklch(0.96 0 0);
+  --background: oklch(0.185 0.004 260);
+  --foreground: oklch(0.96 0.002 250);
+  --card: oklch(0.21 0.004 260);
+  --card-foreground: oklch(0.96 0.002 250);
+  --popover: oklch(0.22 0.004 260);
+  --popover-foreground: oklch(0.96 0.002 250);
+  --sidebar: oklch(0.16 0.004 260);
+  --sidebar-foreground: oklch(0.93 0.002 250);
+  --sidebar-primary: oklch(0.96 0.002 250);
+  --sidebar-primary-foreground: oklch(0.18 0.006 260);
+  --sidebar-accent: oklch(0.235 0.004 260);
+  --sidebar-accent-foreground: oklch(0.96 0.002 250);
   --sidebar-border: oklch(1 0 0 / 7%);
-  --sidebar-ring: oklch(0.68 0.15 277);
+  --sidebar-ring: oklch(0.7 0.006 255);
 
-  --brand: oklch(0.68 0.16 277);
-  --brand-foreground: oklch(0.99 0 0);
-  --bubble: oklch(0.27 0 0);
-  --success: oklch(0.75 0.15 150);
+  --primary: oklch(0.96 0.002 250);
+  --primary-foreground: oklch(0.18 0.006 260);
+  --secondary: oklch(0.25 0.004 260);
+  --secondary-foreground: oklch(0.96 0.002 250);
+  --accent: oklch(0.255 0.004 260);
+  --accent-foreground: oklch(0.96 0.002 250);
+  --muted: oklch(0.245 0.004 260);
+  --muted-foreground: oklch(0.7 0.006 255);
+  --destructive: oklch(0.7 0.18 25);
+
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.7 0.006 255);
+
+  --brand: oklch(0.96 0.002 250);
+  --brand-foreground: oklch(0.18 0.006 260);
+  --brand-soft: oklch(0.26 0.004 260);
+  --bubble: oklch(0.25 0.004 260);
+  --success: oklch(0.76 0.15 150);
   --warning: oklch(0.8 0.14 75);
-  --composer-shadow: 0 0 0 1px oklch(1 0 0 / 0.08), 0 12px 32px -12px oklch(0 0 0 / 0.6);
+
+  --elev-xs: 0 1px 2px oklch(0 0 0 / 0.3);
+  --elev-sm: 0 1px 2px oklch(0 0 0 / 0.3), 0 2px 8px -2px oklch(0 0 0 / 0.3);
+  --elev-md: 0 0 0 1px oklch(1 0 0 / 0.06), 0 12px 32px -8px oklch(0 0 0 / 0.55);
+  --elev-lg: 0 0 0 1px oklch(1 0 0 / 0.07), 0 24px 64px -16px oklch(0 0 0 / 0.7);
+  --composer-shadow: 0 0 0 1px oklch(1 0 0 / 0.06), 0 14px 36px -14px oklch(0 0 0 / 0.65);
 }
 
 @theme inline {
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 14px);
+  --radius-sm: calc(var(--radius) - 4px); /* 6 */
+  --radius-md: calc(var(--radius) - 2px); /* 8 */
+  --radius-lg: var(--radius); /* 10 */
+  --radius-xl: calc(var(--radius) + 4px); /* 14 */
+  --radius-2xl: calc(var(--radius) + 8px); /* 18 */
+  --radius-3xl: calc(var(--radius) + 14px); /* 24 */
+
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+  --ease-soft: var(--motion-ease);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -123,6 +162,7 @@
 
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
   --color-bubble: var(--bubble);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -142,7 +182,10 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
-    font-feature-settings: 'cv11', 'ss01', 'ss03';
+    font-size: 14px;
+    letter-spacing: 0.002em;
+    word-spacing: 0.07em; /* Instrument Sans sets tight word spaces (and a narrow middle dot) */
+    text-rendering: optimizeLegibility;
     overflow: hidden;
     user-select: none;
   }

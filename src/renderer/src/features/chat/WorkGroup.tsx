@@ -69,6 +69,9 @@ export function toolIcon(name: string): ReactNode {
 
 type Step = { kind: 'tool'; tool: ToolCall } | { kind: 'thinking'; text: string }
 
+/** A middle dot with room around it (Instrument Sans sets a narrow dot and tight spaces). */
+export const SEP = '\u2002·\u2002'
+
 /** Paths inside the workspace read better relative to it ("src/login.ts"). */
 export function relativeTo(text: string, root?: string | null): string {
   if (!root) return text
@@ -151,14 +154,14 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
         ? 'Thinking…'
         : 'Thought'
       : running
-        ? `Working · ${stepCount}`
-        : `Worked${first && last > first ? ' for ' + formatDuration(last - first) : ''} · ${stepCount}`
+        ? `Working${SEP}${stepCount}`
+        : `Worked${first && last > first ? ' for ' + formatDuration(last - first) : ''}${SEP}${stepCount}`
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rise-in my-3">
       <CollapsibleTrigger className="group flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
         <span className={cn('truncate', running && 'shimmer-text')}>{label}</span>
-        {errors > 0 && !running && <span className="text-destructive">· {errors} failed</span>}
+        {errors > 0 && !running && <span className="text-destructive">{SEP.trimEnd()} {errors} failed</span>}
         <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
       </CollapsibleTrigger>
       <CollapsibleContent>

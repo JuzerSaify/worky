@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { FolderTree, Globe, Layers, X } from 'lucide-react'
 import { useApp, type PanelTab } from '@/store/app'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, isMac } from '@/lib/utils'
 import { MIN_PANEL, panelLayout, useWindowWidth } from '@/lib/layout'
 import { AgentBrowser } from './AgentBrowser'
@@ -55,23 +54,34 @@ export function AgentPanel() {
       />
       {dragging && <div className="fixed inset-0 z-30 cursor-col-resize" />}
 
-      <header className={cn('drag flex h-12 shrink-0 items-center gap-2 border-b px-3', !isMac && 'pr-[148px]')} style={{ minWidth: 360 }}>
-        <Tabs value={tab} onValueChange={(v) => setPanel(true, v as PanelTab)}>
-          <TabsList className="h-8">
-            <TabsTrigger value="artifacts" className="gap-1.5 px-3 text-[13px]">
-              <Layers /> Artifacts
-              {artifactCount > 0 && <span className="ml-0.5 rounded-full bg-foreground/8 px-1.5 text-[10.5px] leading-4 tabular-nums">{artifactCount}</span>}
-            </TabsTrigger>
-            <TabsTrigger value="files" className="gap-1.5 px-3 text-[13px]">
-              <FolderTree /> Files
-            </TabsTrigger>
-            <TabsTrigger value="browser" className="gap-1.5 px-3 text-[13px]">
-              <Globe /> Browser
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+      <header className={cn('drag flex h-12 shrink-0 items-stretch gap-2 border-b px-2', !isMac && 'pr-[148px]')} style={{ minWidth: 360 }}>
+        <nav className="flex h-full items-stretch gap-1" role="tablist" aria-label="Workspace">
+          {(
+            [
+              ['artifacts', <Layers key="i" />, 'Artifacts', artifactCount],
+              ['files', <FolderTree key="i" />, 'Files', 0],
+              ['browser', <Globe key="i" />, 'Browser', 0]
+            ] as const
+          ).map(([id, icon, label, count]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setPanel(true, id as PanelTab)}
+              className={cn(
+                'relative flex items-center gap-1.5 px-2.5 text-[13px] font-medium transition-colors [&_svg]:size-[15px]',
+                tab === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {icon}
+              {label}
+              {count > 0 && <span className="rounded-full bg-muted px-1.5 text-[10.5px] leading-4 tabular-nums">{count}</span>}
+              <span className={cn('absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-foreground transition-opacity', tab === id ? 'opacity-100' : 'opacity-0')} />
+            </button>
+          ))}
+        </nav>
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setPanel(false)} aria-label="Close workspace">
+        <Button variant="ghost" size="icon-sm" className="self-center text-muted-foreground" onClick={() => setPanel(false)} aria-label="Close workspace">
           <X />
         </Button>
       </header>
