@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentEvent, AppInfo, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings } from '@shared/types'
+import type { AgentEvent, AppInfo, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -20,6 +20,10 @@ const api = {
     doctor: (id?: string): Promise<DoctorReport[]> => ipcRenderer.invoke('providers:doctor', id),
     testSignIn: (id: string): Promise<DoctorCheck> => ipcRenderer.invoke('providers:testSignIn', id),
     onStatus: (cb: (list: ProviderStatus[]) => void) => listen<ProviderStatus[]>('providers:status', cb)
+  },
+  checkpoint: {
+    diff: (runId: string, path: string): Promise<string> => ipcRenderer.invoke('checkpoint:diff', runId, path),
+    undo: (runId: string, opts?: { paths?: string[]; force?: boolean }): Promise<UndoResult> => ipcRenderer.invoke('checkpoint:undo', runId, opts)
   },
   agent: {
     run: (req: RunRequest): Promise<boolean> => ipcRenderer.invoke('agent:run', req),

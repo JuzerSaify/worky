@@ -38,6 +38,8 @@ export interface Settings {
   browserTools: boolean
   /** Fall back to the next available agent when one fails to start. */
   autoFallback: boolean
+  /** Snapshot the workspace before each run so its changes can be reviewed and undone. */
+  checkpoints: boolean
   providers: Record<ProviderId, ProviderConfig>
 }
 
@@ -139,6 +141,22 @@ export interface RunRequest {
 
 export type ToolStatus = 'running' | 'done' | 'error'
 
+/** One file a run changed, from comparing the workspace snapshots before and after it. */
+export interface ChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  additions: number
+  deletions: number
+  binary?: boolean
+}
+
+export interface UndoResult {
+  restored: string[]
+  /** Files edited again after the run; left alone unless the undo is forced. */
+  conflicts: string[]
+  error?: string
+}
+
 export type AgentEvent =
   | { type: 'plan'; runId: string; plan: RunPlan }
   | { type: 'text'; runId: string; delta: string }
@@ -156,6 +174,7 @@ export type AgentEvent =
   | { type: 'session'; runId: string; provider: ProviderId; sessionId: string }
   | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
   | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
+  | { type: 'changes'; runId: string; files: ChangedFile[] }
   | { type: 'log'; runId: string; line: string }
   | { type: 'error'; runId: string; message: string }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
@@ -196,6 +215,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentWorkspaces: [],
   browserTools: true,
   autoFallback: true,
+  checkpoints: true,
   providers: {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },

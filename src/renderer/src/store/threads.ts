@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
-import type { AgentEvent, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
+import type { AgentEvent, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -35,6 +35,9 @@ export interface Message {
   durationMs?: number
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
   logs?: string[]
+  /** Files this run changed (from the workspace checkpoint) and which of them were undone. */
+  changes?: ChangedFile[]
+  undone?: string[]
 }
 
 export interface Thread {
@@ -61,6 +64,7 @@ interface ThreadState {
   remove(id: string): void
   clearAll(): void
   addTurn(threadId: string, prompt: string): { runId: string; messageId: string }
+  markUndone(runId: string, paths: string[]): void
   apply(e: AgentEvent): void
 }
 
@@ -151,6 +155,18 @@ export const useThreads = create<ThreadState>()(
         set({ threads: { ...get().threads, [threadId]: next }, runs: { ...get().runs, [runId]: [threadId, assistant.id] } })
         return { runId, messageId: assistant.id }
       },
+      markUndone(runId, paths) {
+        const threads = { ...get().threads }
+        for (const t of Object.values(threads)) {
+          const i = t.messages.findIndex((m) => m.runId === runId)
+          if (i < 0) continue
+          const msg = t.messages[i]
+          const messages = [...t.messages]
+          messages[i] = { ...msg, undone: [...new Set([...(msg.undone ?? []), ...paths])] }
+          threads[t.id] = { ...t, messages }
+        }
+        set({ threads })
+      },
       apply(e) {
         set((state) =>
           patchMessage(state, e.runId, (m, t) => {
@@ -211,6 +227,9 @@ export const useThreads = create<ThreadState>()(
                   outputTokens: e.outputTokens ?? m.usage?.outputTokens,
                   costUsd: e.costUsd ?? m.usage?.costUsd
                 }
+                break
+              case 'changes':
+                m.changes = e.files
                 break
               case 'notice':
                 m.parts.push({ kind: 'notice', level: e.level, text: e.message })

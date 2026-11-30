@@ -32,6 +32,8 @@ interface AppState {
   paletteOpen: boolean
   /** A file the agent asked to show in the Files panel. */
   preview: { path: string; nonce: number } | null
+  /** A run's change to review in the Files panel. */
+  diff: { runId: string; path: string; nonce: number } | null
   toasts: Toast[]
 
   load(): Promise<void>
@@ -48,6 +50,7 @@ interface AppState {
   closeSettings(): void
   setPalette(open: boolean): void
   showFile(path: string): void
+  showDiff(runId: string, path: string): void
   toast(t: Omit<Toast, 'id'>): void
   dismissToast(id: string): void
 }
@@ -86,6 +89,7 @@ export const useApp = create<AppState>((set, get) => ({
   settingsSection: 'general',
   paletteOpen: false,
   preview: null,
+  diff: null,
   toasts: [],
 
   async load() {
@@ -171,6 +175,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setPalette(open) {
     set({ paletteOpen: open })
+  },
+  showDiff(runId, path) {
+    set({ diff: { runId, path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
+    saveLayout(get())
   },
   showFile(path) {
     set({ preview: { path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })

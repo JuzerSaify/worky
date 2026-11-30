@@ -8,6 +8,7 @@ import { cachedAll, detectAll, detectProvider, withLimit } from './providers/det
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
 import { listModels } from './providers/models'
 import { onLimitsChanged } from './agent/limits'
+import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
 import { browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
@@ -156,6 +157,10 @@ function registerIpc() {
     if (isProvider(id)) return [withLimit(await detectProvider(id))]
     return (await detectAll()).map(withLimit)
   })
+  ipcMain.handle('checkpoint:diff', (_e, runId: string, path: string) => diffFile(String(runId), String(path)))
+  ipcMain.handle('checkpoint:undo', (_e, runId: string, opts?: { paths?: string[]; force?: boolean }) =>
+    undoRun(String(runId), { paths: Array.isArray(opts?.paths) ? opts!.paths.map(String) : undefined, force: Boolean(opts?.force) })
+  )
   ipcMain.handle('providers:models', (_e, force?: boolean) => listModels(Boolean(force)))
   ipcMain.handle('providers:doctor', async (_e, id?: string) => (isProvider(id) ? [await diagnose(id)] : diagnoseAll()))
   ipcMain.handle('providers:testSignIn', async (_e, id: string) => {
@@ -270,6 +275,7 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = getSettings().theme
     nativeTheme.on('updated', () => applyTheme(getSettings().theme))
     app.on('web-contents-created', (_e, contents) => guardWebview(contents))
+    initCheckpoints(app.getPath('userData'))
     registerIpc()
     await bridge.start()
     createWindow()

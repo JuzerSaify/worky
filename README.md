@@ -20,6 +20,7 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 - **Its own browser, with a live agent cursor.** When a task needs the web, the agent drives a built-in browser and you watch its cursor glide, click and type in the side panel. Sign-ins persist in an isolated profile.
 - **Intelligent tools.** Agents get purpose-built MCP tools: `browser_search` (results in one step), `browser_read` (page → clean Markdown), `browser_find`, `browser_fill_form` (many fields in one call), `browser_select_option`, `browser_wait_for`, annotated screenshots, plus `worky_open_file` and `worky_notify`. Snapshots give stable element ids, real accessible labels, values and states, detect clickable `div`s, open dialogs and cookie banners, and clicks check for overlays first. Browser tools are only attached when a task needs the web, so coding runs stay lean.
 - **Agent workspace.** A right-hand panel with **Files** (browse the project, preview files, see what the agent changed in this chat) and **Browser**.
+- **Review and undo every run.** Worky snapshots the folder before each run, then lists exactly what changed (“3 files changed +5 −4”) under the reply. Open any file’s diff, revert one file, or undo the whole run. Files you edited yourself since the run are never overwritten without asking. Snapshots are git objects written through a separate index, so your own staging area, stash and branches are untouched; folders that aren’t repositories get a private shadow repository in Worky’s data folder.
 - **Automatic fallback.** If an agent can’t start (not signed in, quota hit), Worky switches to the next best one and tells you why.
 - **Built for first launch.** A guided onboarding detects your installed agents, shows install commands for the missing ones, and sets sensible defaults.
 
@@ -66,6 +67,7 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 - **Router** (`src/main/agent/router.ts`) — classifies the task, scores difficulty, ranks agents per task type, keeps conversations on the same agent for context, and maps effort to what each CLI supports.
 - **Adapters** (`src/main/providers/adapters.ts`) — build each CLI’s headless command and translate its JSON stream into one event format. Sessions are resumed per chat.
 - **Browser tools** (`src/main/browser`, `resources/worky-mcp.cjs`) — an MCP server launched by the agent CLI (run by the Worky executable itself, so no Node install is needed). Real input events are dispatched with `sendInputEvent`; the cursor animates before each action.
+- **Checkpoints** (`src/main/checkpoints.ts`) — a git tree snapshot before and after each run (`refs/worky/<run>/before|after`), diffed for the change list; undo restores from the before snapshot and checks the after snapshot for edits made since.
 - **Permissions** — Read-only, Balanced (edits + common dev commands) or Full access, mapped to each CLI’s own permission/sandbox flags.
 
 ## Build from source

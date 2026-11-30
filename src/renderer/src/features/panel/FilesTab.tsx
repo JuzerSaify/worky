@@ -13,14 +13,18 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  RotateCw
+  RotateCw,
+  Undo2
 } from 'lucide-react'
+import type { ChangedFile } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads, type Thread } from '@/store/threads'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Spinner } from '@/components/form'
 import { cn, copyText, folderName } from '@/lib/utils'
+import { DiffView } from './DiffView'
+import { LineCounts, STATUS_LETTER, STATUS_TONE } from '../chat/ChangesBar'
 
 type Entry = { name: string; path: string; dir: boolean }
 
@@ -44,22 +48,43 @@ function relative(path: string, root: string): string {
   return path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, '') : path
 }
 
-/** Files the agent created or edited in this chat, newest first. */
-function changedFiles(thread: Thread | undefined, root: string | null): string[] {
+interface Changed {
+  /** Absolute path (for previews). */
+  abs: string
+  /** Checkpointed change: the run and file to diff. Absent when only tool titles are known. */
+  runId?: string
+  file?: ChangedFile
+  undone?: boolean
+}
+
+/**
+ * Files the agent created or edited in this chat, newest first. Runs with a checkpoint list
+ * exactly what changed on disk; older runs fall back to the agent's edit tool calls.
+ */
+function changedFiles(thread: Thread | undefined, root: string | null): Changed[] {
   if (!thread) return []
-  const out: string[] = []
-  for (const m of thread.messages) {
-    for (const p of m.parts) {
+  const out: Changed[] = []
+  const seen = new Set<string>()
+  const add = (c: Changed) => {
+    if (seen.has(c.abs)) return
+    seen.add(c.abs)
+    out.push(c)
+  }
+  const absOf = (f: string) => (isAbs(f) || !root ? f : root + sep(root) + f.replace(/\//g, sep(root)))
+  for (const m of [...thread.messages].reverse()) {
+    if (m.changes && m.runId) {
+      for (const f of m.changes) add({ abs: absOf(f.path), runId: m.runId, file: f, undone: m.undone?.includes(f.path) })
+      continue
+    }
+    for (const p of [...m.parts].reverse()) {
       if (p.kind !== 'tool' || !/edit|write/i.test(p.tool.name) || !p.tool.title || p.tool.status === 'error') continue
       for (const raw of p.tool.title.split(/,\s*/)) {
         const f = raw.trim()
-        if (!f) continue
-        const abs = isAbs(f) || !root ? f : root + sep(root) + f
-        if (!out.includes(abs)) out.unshift(abs)
+        if (f) add({ abs: absOf(f) })
       }
     }
   }
-  return out.slice(0, 30)
+  return out.slice(0, 40)
 }
 
 function Row({ depth, active, onClick, children }: { depth: number; active?: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -202,24 +227,44 @@ export function FilesTab() {
   const running = useThreads((s) => Object.keys(s.runs).length)
   const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
-  const changed = useMemo(() => changedFiles(thread, workspace), [thread, workspace])
+  const [diffSel, setDiffSel] = useState<{ runId: string; path: string } | null>(null)
+  const root = thread?.workspace ?? workspace
+  const changed = useMemo(() => changedFiles(thread, root), [thread, root])
   const preview = useApp((s) => s.preview)
+  const diff = useApp((s) => s.diff)
 
   // The agent can ask to show a file (worky_open_file).
   useEffect(() => {
-    if (preview) setSelected(preview.path)
+    if (preview) {
+      setDiffSel(null)
+      setSelected(preview.path)
+    }
   }, [preview])
+  // Review from a reply's "files changed" bar.
+  useEffect(() => {
+    if (diff) {
+      setSelected(null)
+      setDiffSel({ runId: diff.runId, path: diff.path })
+    }
+  }, [diff])
 
-  // Refresh the tree whenever an agent run finishes — that's when files change.
+  // Refresh the tree whenever an agent run finishes or a change is undone — that's when files change.
+  const undoneCount = changed.filter((c) => c.undone).length
   useEffect(() => {
     if (running === 0) setVersion((v) => v + 1)
-  }, [running])
+  }, [running, undoneCount])
   // Leave any open preview when the workspace changes (but not on first mount).
   const lastWorkspace = useRef(workspace)
   useEffect(() => {
-    if (lastWorkspace.current !== workspace) setSelected(null)
+    if (lastWorkspace.current !== workspace) {
+      setSelected(null)
+      setDiffSel(null)
+    }
     lastWorkspace.current = workspace
   }, [workspace])
+
+  const diffFile = diffSel && changed.find((c) => c.runId === diffSel.runId && c.file?.path === diffSel.path)?.file
+  if (diffSel && diffFile) return <DiffView runId={diffSel.runId} file={diffFile} root={root ?? ''} onBack={() => setDiffSel(null)} />
 
   if (selected && !workspace) return <Preview path={selected} root="" version={version} onBack={() => setSelected(null)} />
 
@@ -275,11 +320,25 @@ export function FilesTab() {
           {changed.length > 0 && (
             <div className="mb-3">
               <div className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Changed in this chat</div>
-              {changed.map((f) => (
-                <Row key={f} depth={0} active={selected === f} onClick={() => setSelected(f)}>
-                  <FilePenLine className="text-brand" />
-                  <span className="truncate">{f.split(/[\\/]/).pop()}</span>
-                  <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">{relative(f, workspace).split(/[\\/]/).slice(0, -1).join('/')}</span>
+              {changed.map((c) => (
+                <Row
+                  key={c.abs}
+                  depth={0}
+                  active={selected === c.abs}
+                  onClick={() => (c.runId && c.file ? setDiffSel({ runId: c.runId, path: c.file.path }) : setSelected(c.abs))}
+                >
+                  {c.undone ? (
+                    <Undo2 className="text-muted-foreground" />
+                  ) : c.file ? (
+                    <span className={cn('w-4 shrink-0 text-center font-mono text-[11px] font-semibold', STATUS_TONE[c.file.status])}>{STATUS_LETTER[c.file.status]}</span>
+                  ) : (
+                    <FilePenLine className="text-brand" />
+                  )}
+                  <span className={cn('truncate', c.undone && 'text-muted-foreground line-through')}>{c.abs.split(/[\\/]/).pop()}</span>
+                  {c.file && !c.undone && <LineCounts file={c.file} className="shrink-0 pl-1 font-mono text-[11px]" />}
+                  <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">
+                    {relative(c.abs, root ?? workspace).split(/[\\/]/).slice(0, -1).join('/')}
+                  </span>
                 </Row>
               ))}
               <div className="mx-2.5 mt-3 border-t" />

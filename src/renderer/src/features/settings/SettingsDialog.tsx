@@ -216,6 +216,9 @@ function Models() {
           <Field label="Browser tools" description="Let agents control the Worky browser when a task needs the web.">
             <Switch checked={settings.browserTools} onCheckedChange={(v) => void update({ browserTools: v })} />
           </Field>
+          <Field label="Checkpoints" description="Snapshot the folder before each run so you can review and undo what the agent changed. Needs git.">
+            <Switch checked={settings.checkpoints !== false} onCheckedChange={(v) => void update({ checkpoints: v })} />
+          </Field>
         </Group>
       </div>
     </Section>

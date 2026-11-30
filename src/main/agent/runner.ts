@@ -10,6 +10,8 @@ import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
 import { planRun } from './router'
 import { effortsFor, listModels, resolveRunModel } from '../providers/models'
+import { beginCheckpoint, endCheckpoint } from '../checkpoints'
+import type { RunStatus } from './types'
 import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
 import { withContext, workyInstructions } from './prompts'
 import type { ToolBridge } from '../bridge/server'
@@ -80,6 +82,14 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now() }
   runs.set(req.runId, run)
   const tried: ProviderId[] = []
+  let checkpointed = false
+  const finish = async (status: RunStatus) => {
+    if (checkpointed) {
+      const files = await endCheckpoint(req.runId)
+      if (files?.length) send({ type: 'changes', runId: req.runId, files })
+    }
+    send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - run.started })
+  }
   try {
     // Re-detect lazily so an agent installed while Worky was open is picked up.
     let available = await availableProviders()
@@ -89,6 +99,13 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     }
     await listModels().catch(() => [])
     const settings = getSettings()
+    // Snapshot the workspace so this run's changes can be reviewed and undone.
+    const workdir = req.cwd || settings.workspace || homedir()
+    if (settings.checkpoints && workdir !== homedir()) {
+      const cp = await beginCheckpoint(req.runId, workdir)
+      checkpointed = cp.ok
+      if (!cp.ok && cp.reason && /git|files/.test(cp.reason)) send({ type: 'notice', runId: req.runId, level: 'info', message: `Undo is off for this run: ${cp.reason}` })
+    }
     // Tell the user up front when the agent they picked (or this chat's agent) is paused.
     const wanted = req.provider && req.provider !== 'auto' ? req.provider : req.lastProvider
     const paused = wanted ? limitFor(wanted) : undefined
@@ -109,7 +126,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
                 ? `Every available agent is at its usage limit (${limited.map((p) => `${PROVIDERS[p].name} until ${formatReset(limitFor(p)!.until)}`).join(', ')}).`
                 : 'No agent CLI is installed or enabled. Open Settings → Agents to install and sign in to Claude Code, Codex, Antigravity or OpenCode.'
         })
-        send({ type: 'done', runId: req.runId, status: 'error', durationMs: Date.now() - run.started })
+        await finish('error')
         return
       }
       tried.push(plan.provider)
@@ -149,13 +166,12 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         }
       }
       for (const message of errors) send({ type: 'error', runId: req.runId, message })
-      const status = run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error'
-      send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - run.started })
+      await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
       return
     }
   } catch (err: any) {
     send({ type: 'error', runId: req.runId, message: String(err?.message ?? err) })
-    send({ type: 'done', runId: req.runId, status: 'error', durationMs: Date.now() - run.started })
+    await finish('error')
   } finally {
     runs.delete(req.runId)
     const cfg = join(runDir(), `mcp-${req.runId}.json`)

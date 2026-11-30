@@ -10,6 +10,7 @@ import { useApp } from '@/store/app'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast } from '@/lib/run'
 import { WorkGroup } from './WorkGroup'
+import { ChangesBar } from './ChangesBar'
 
 export function UserMessage({ message }: { message: Message }) {
   return (
@@ -127,6 +128,10 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
             </Button>
           </div>
         </div>
+      )}
+
+      {!running && message.runId && message.changes && message.changes.length > 0 && (
+        <ChangesBar runId={message.runId} files={message.changes} undone={message.undone} />
       )}
 
       {message.status === 'canceled' && (
