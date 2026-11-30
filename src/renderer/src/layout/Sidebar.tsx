@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
   ChevronsUpDown,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { PROVIDER_IDS, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { activeRunFor, useThreads, waitingOnUser, type Thread } from '@/store/threads'
+import { activeRunFor, useThreads, waitingOnUser } from '@/store/threads'
 import { Logo, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -43,22 +43,26 @@ import { cn, dayBucket, isMac, hotkey } from '@/lib/utils'
 import { startNewTask } from '@/lib/run'
 
 export function Sidebar() {
-  const threads = useThreads((s) => s.threads)
+  // One string per list state: streaming tokens change a thread but not this, so the list stays put.
+  const key = useThreads((s) =>
+    Object.values(s.threads)
+      .filter((t) => t.messages.length > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((t) => [t.id, t.title, dayBucket(t.updatedAt), activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0].join('\u0001'))
+      .join('\u0002')
+  )
   const activeId = useThreads((s) => s.activeId)
   const setSidebar = useApp((s) => s.setSidebar)
   const setPalette = useApp((s) => s.setPalette)
 
   const groups = useMemo(() => {
-    const list = Object.values(threads)
-      .filter((t) => t.messages.length > 0)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-    const out = new Map<string, Thread[]>()
-    for (const t of list) {
-      const k = dayBucket(t.updatedAt)
-      out.set(k, [...(out.get(k) ?? []), t])
+    const out = new Map<string, Row[]>()
+    for (const line of key ? key.split('\u0002') : []) {
+      const [id, title, day, running, waiting] = line.split('\u0001')
+      out.set(day, [...(out.get(day) ?? []), { id, title, running: running === '1', waiting: waiting === '1' }])
     }
     return [...out.entries()]
-  }, [threads])
+  }, [key])
 
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
@@ -118,15 +122,16 @@ function NavButton({ icon, label, shortcut, onClick }: { icon: React.ReactNode; 
   )
 }
 
-function ThreadItem({ thread, active }: { thread: Thread; active: boolean }) {
+type Row = { id: string; title: string; running: boolean; waiting: boolean }
+
+const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; active: boolean }) {
   const setActive = useThreads((s) => s.setActive)
   const rename = useThreads((s) => s.rename)
   const remove = useThreads((s) => s.remove)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(thread.title)
   const [menuOpen, setMenuOpen] = useState(false)
-  const running = Boolean(activeRunFor(thread))
-  const waiting = waitingOnUser(thread)
+  const { running, waiting } = thread
 
   if (editing) {
     return (
@@ -193,7 +198,7 @@ function ThreadItem({ thread, active }: { thread: Thread; active: boolean }) {
       </DropdownMenu>
     </div>
   )
-}
+})
 
 /** Appears once a new version has downloaded, like the restart prompts in other desktop AI apps. */
 function UpdateRow() {

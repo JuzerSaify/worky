@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
@@ -14,13 +14,13 @@ import { ChangesBar } from './ChangesBar'
 import { ApprovalCard } from './ApprovalCard'
 import { ArtifactChip } from '../artifacts/ArtifactChip'
 
-export function UserMessage({ message }: { message: Message }) {
+export const UserMessage = memo(function UserMessage({ message }: { message: Message }) {
   return (
     <div className="rise-in flex justify-end">
       <div className="selectable max-w-[80%] rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
     </div>
   )
-}
+})
 
 const PUBLISH = /^(Publish artifact|(worky\.)?worky_artifact)$/
 
@@ -77,7 +77,7 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
   )
 }
 
-export function AssistantMessage({ message, threadId, isLast }: { message: Message; threadId: string; isLast: boolean }) {
+export const AssistantMessage = memo(function AssistantMessage({ message, threadId, isLast }: { message: Message; threadId: string; isLast: boolean }) {
   const running = message.status === 'running'
   const plan = message.plan
   const blocks = toBlocks(message.parts)
@@ -198,4 +198,4 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
       )}
     </div>
   )
-}
+})

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
 import { uid } from '@/lib/utils'
 
@@ -98,25 +98,38 @@ interface ThreadState {
   apply(e: AgentEvent): void
 }
 
-/** Persists tasks to a JSON file in the app data folder, debounced so streaming stays smooth. */
-const fileStorage: StateStorage = (() => {
+/**
+ * Persists chats to a JSON file in the app data folder. The state is serialized only once the
+ * stream goes quiet (and on close), never per token, so long chats stay smooth.
+ */
+function fileStorage<T>(): PersistStorage<T> {
   let timer: ReturnType<typeof setTimeout> | null = null
-  let pending: [string, string] | null = null
+  let pending: [string, StorageValue<T>] | null = null
   const flush = () => {
-    if (pending) void window.worky.store.set(pending[0], pending[1])
+    if (timer) clearTimeout(timer)
+    timer = null
+    if (pending) void window.worky.store.set(pending[0], JSON.stringify(pending[1]))
     pending = null
   }
   window.addEventListener('beforeunload', flush)
   return {
-    getItem: async (k) => (await window.worky.store.get(k)) ?? localStorage.getItem(k),
+    getItem: async (k) => {
+      const raw = (await window.worky.store.get(k)) ?? localStorage.getItem(k)
+      if (!raw) return null
+      try {
+        return JSON.parse(raw) as StorageValue<T>
+      } catch {
+        return null
+      }
+    },
     setItem: (k, v) => {
       pending = [k, v]
       if (timer) clearTimeout(timer)
-      timer = setTimeout(flush, 600)
+      timer = setTimeout(flush, 800)
     },
     removeItem: (k) => void window.worky.store.set(k, '{}')
   }
-})()
+}
 
 function titleFrom(prompt: string): string {
   const t = prompt.replace(/\s+/g, ' ').trim()
@@ -347,7 +360,7 @@ export const useThreads = create<ThreadState>()(
     }),
     {
       name: 'worky.threads.v1',
-      storage: createJSONStorage(() => fileStorage),
+      storage: fileStorage<Pick<ThreadState, 'threads' | 'activeId'>>(),
       partialize: (s) => ({ threads: s.threads, activeId: s.activeId }),
       onRehydrateStorage: () => (state) => {
         // Runs can't survive a restart; mark anything left running as canceled.

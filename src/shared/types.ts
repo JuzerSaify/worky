@@ -107,6 +107,10 @@ export interface ModelOption {
   isDefault?: boolean
   /** Antigravity publishes one model id per effort (gemini-4-neon-high): effort → id. */
   variants?: Partial<Record<EffortLevel, string>>
+  /** For a "Default" entry: the model it stands for, when known (OpenCode's configured default). */
+  baseModel?: string
+  /** Why the effort can't be chosen, when efforts is empty. */
+  effortNote?: string
 }
 
 export interface ProviderModels {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type ProviderId } from '@shared/types'
-import { CLAUDE_CATALOG, parseAgyModels, parseCodexModels, parseOpenCodeModels } from '../src/main/providers/models'
+import { CLAUDE_CATALOG, isVariantError, OPENCODE_EFFORTS, parseAgyModels, parseCodexModels, parseOpenCodeModels, stripJsonc, toEffort } from '../src/main/providers/models'
 import { planRun } from '../src/main/agent/router'
 
 describe('Codex model/list', () => {
@@ -13,7 +13,15 @@ describe('Codex model/list', () => {
     const models = parseCodexModels(data)
     expect(models.map((m) => m.label)).toEqual(['Default', 'GPT-6.2 Sol', 'GPT-6 Luna'])
     expect(models[0]).toMatchObject({ id: '', description: 'Uses GPT-6.2 Sol', efforts: ['low', 'medium', 'high', 'xhigh'] })
-    expect(models[2]).toMatchObject({ id: 'gpt-6-luna', efforts: ['high', 'max'], defaultEffort: 'high' })
+    expect(models[2]).toMatchObject({ id: 'gpt-6-luna', efforts: ['low', 'high', 'max'], defaultEffort: 'high' })
+  })
+
+  it('reads effort names in any spelling and never leaves a model without efforts', () => {
+    expect(['xHigh', 'extra_high', 'X-High', 'Medium', 'minimal'].map(toEffort)).toEqual(['xhigh', 'xhigh', 'xhigh', 'medium', 'low'])
+    expect(toEffort({ effort: 'high' })).toBe('high')
+    const models = parseCodexModels([{ model: 'gpt-x', display_name: 'GPT X', reasoningEfforts: ['Low', 'xHigh'] }, { model: 'gpt-y' }])
+    expect(models.find((m) => m.id === 'gpt-x')).toMatchObject({ label: 'GPT X', efforts: ['low', 'xhigh'] })
+    expect(models.find((m) => m.id === 'gpt-y')!.efforts).toEqual(['low', 'medium', 'high', 'xhigh'])
   })
 })
 
@@ -34,6 +42,11 @@ gemini-3.8-flash-medium        Gemini 3.8 Flash (Medium)
     expect(models.find((m) => m.id === 'gemini-pro-orchestrator-neon')).toMatchObject({ label: 'Orchestrator (Neon)', efforts: [] })
     expect(models.find((m) => m.id === 'gemini-3.8-flash')).toMatchObject({ efforts: ['medium', 'high'] })
   })
+
+  it('lets models without variants use --effort when the CLI has it', () => {
+    const models = parseAgyModels(out, ['low', 'medium', 'high'])
+    expect(models.find((m) => m.id === 'gemini-pro-orchestrator-neon')).toMatchObject({ efforts: ['low', 'medium', 'high'] })
+  })
 })
 
 describe('OpenCode models', () => {
@@ -41,6 +54,22 @@ describe('OpenCode models', () => {
     const models = parseOpenCodeModels('anthropic/claude-sonnet-5-5\nopenai/gpt-6.2-sol\n\nWARN cache refreshed\n', [])
     expect(models.map((m) => m.id)).toEqual(['', 'anthropic/claude-sonnet-5-5', 'openai/gpt-6.2-sol'])
     expect(models[1]).toMatchObject({ label: 'claude-sonnet-5-5', description: 'anthropic', efforts: [] })
+  })
+
+  it('offers effort on every model, and on Default when the config names a model', () => {
+    const plain = parseOpenCodeModels('openai/gpt-6.2-sol\n', OPENCODE_EFFORTS)
+    expect(plain[0]).toMatchObject({ id: '', efforts: [] })
+    expect(plain[0].effortNote).toMatch(/specific OpenCode model/)
+    expect(plain[1].efforts).toEqual(['low', 'medium', 'high', 'max'])
+    const configured = parseOpenCodeModels('openai/gpt-6.2-sol\n', OPENCODE_EFFORTS, 'anthropic/claude-sonnet-5-5')
+    expect(configured[0]).toMatchObject({ baseModel: 'anthropic/claude-sonnet-5-5', efforts: OPENCODE_EFFORTS })
+  })
+
+  it('reads JSONC config and spots variant errors', () => {
+    const cfg = JSON.parse(stripJsonc('{\n  // default\n  "model": "openai/gpt-6.2-sol#high", /* note */\n  "url": "https://x.dev//a",\n}'))
+    expect(cfg).toEqual({ model: 'openai/gpt-6.2-sol#high', url: 'https://x.dev//a' })
+    expect(isVariantError('Error: unknown variant "max" for openai/gpt-6.2-sol')).toBe(true)
+    expect(isVariantError('Error: model not found')).toBe(false)
   })
 })
 

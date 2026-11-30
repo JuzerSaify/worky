@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ThemePref } from '@shared/types'
+import type { AgentEvent, ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { startNewTask } from '@/lib/run'
@@ -20,14 +20,36 @@ export function useTheme(pref: ThemePref | undefined) {
 /** Streams agent events from the main process into the thread store. */
 export function useAgentEvents() {
   useEffect(() => {
-    const off = window.worky.agent.onEvent((e) => {
-      const threads = useThreads.getState()
-      threads.apply(e)
-      // A newly published artifact opens in the workspace panel, if its chat is the one on screen.
-      if (e.type === 'artifact') {
-        const threadId = threads.runs[e.runId]?.[0]
-        if (threadId && threadId === useThreads.getState().activeId) useApp.getState().showArtifact(threadId, e.artifact.id)
+    // Streamed tokens arrive far faster than the screen refreshes: queue them and apply once per
+    // frame, merging consecutive text deltas, so long replies stream smoothly.
+    let queue: AgentEvent[] = []
+    let frame = 0
+    const flush = () => {
+      frame = 0
+      const batch = queue
+      queue = []
+      const merged: AgentEvent[] = []
+      for (const e of batch) {
+        const last = merged[merged.length - 1]
+        if ((e.type === 'text' || e.type === 'thinking') && last?.type === e.type && last.runId === e.runId) {
+          merged[merged.length - 1] = { ...last, delta: last.delta + e.delta }
+        } else merged.push(e)
       }
+      for (const e of merged) {
+        const threads = useThreads.getState()
+        const threadId = threads.runs[e.runId]?.[0]
+        threads.apply(e)
+        // A newly published artifact opens in the workspace panel, if its chat is the one on screen.
+        if (e.type === 'artifact' && threadId && threadId === useThreads.getState().activeId) useApp.getState().showArtifact(threadId, e.artifact.id)
+      }
+    }
+    const off = window.worky.agent.onEvent((e) => {
+      queue.push(e)
+      // Plans and endings show at once; everything else waits for the next frame.
+      if (e.type === 'plan' || e.type === 'done' || e.type === 'approval') {
+        if (frame) cancelAnimationFrame(frame)
+        flush()
+      } else if (!frame) frame = requestAnimationFrame(flush)
     })
     const offReveal = window.worky.browser.onReveal(() => useApp.getState().setPanel(true, 'browser'))
     const offBlocked = window.worky.browser.onBlocked((site) =>
@@ -37,6 +59,7 @@ export function useAgentEvents() {
     const offStatus = window.worky.providers.onStatus((list) => useApp.getState().setProviders(list))
     const offUpdate = window.worky.updater.onState((u) => useApp.getState().setUpdateInfo(u))
     return () => {
+      if (frame) cancelAnimationFrame(frame)
       off()
       offReveal()
       offBlocked()

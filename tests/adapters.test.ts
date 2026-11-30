@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Autonomy, EffortLevel, ProviderId, RunPlan } from '@shared/types'
 import { ADAPTERS, APPROVAL_TOOL, type AdapterContext, type McpLaunch } from '../src/main/providers/adapters'
 import { classifyFailure } from '../src/main/agent/limits'
+import { resolveRunModel } from '../src/main/providers/models'
 import { replay } from './helpers'
 
 describe('Claude Code stream-json', () => {
@@ -158,6 +159,15 @@ describe('command lines', () => {
     expect(pair(inv.args, '--conversation')).toBe('conv-1')
     expect(inv.args).toContain('--dangerously-skip-permissions')
     expect(JSON.parse(inv.stdin!)).toEqual({ event: 'user', message: { content: 'Fix the bug' } })
+  })
+
+  it('OpenCode v2: effort as a #variant on the model id, with a fallback to the plain model', () => {
+    const v2 = ['--format', '--model', '--session', '--auto']
+    expect(resolveRunModel('opencode', 'openai/gpt-6.2-sol', 'high', { flags: v2 })).toEqual({ model: 'openai/gpt-6.2-sol#high', label: undefined, passEffort: false })
+    expect(resolveRunModel('opencode', 'openai/gpt-6.2-sol', 'high', { flags: v2, noVariant: true }).model).toBe('openai/gpt-6.2-sol')
+    expect(resolveRunModel('opencode', '', 'high', { flags: v2 }).model).toBeUndefined()
+    // v1 keeps its --variant flag and the plain model id.
+    expect(resolveRunModel('opencode', 'openai/gpt-6.2-sol', 'high', { flags: ['--format', '--variant'] })).toMatchObject({ model: 'openai/gpt-6.2-sol', passEffort: true })
   })
 
   it('OpenCode: --variant only on v1 CLIs that list it, MCP through inline config', () => {

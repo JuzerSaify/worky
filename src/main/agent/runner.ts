@@ -10,7 +10,7 @@ import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
 import { planRun } from './router'
-import { effortsFor, listModels, resolveRunModel } from '../providers/models'
+import { effortsFor, isVariantError, listModels, resolveRunModel } from '../providers/models'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
 import type { RunStatus } from './types'
 import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
@@ -113,10 +113,28 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   runs.set(req.runId, run)
   startApprovals(req.runId, req.allowRules)
   const tried: ProviderId[] = []
-  let checkpointed = false
+  const t0 = Date.now()
+  const timing: string[] = []
+  const mark = (label: string) => timing.push(`${label} ${Date.now() - t0}ms`)
+  const settings = getSettings()
+  // Snapshot the workspace (so this run's changes can be reviewed and undone) while the agent
+  // is being chosen; the agent only starts once the snapshot exists.
+  const workdir = req.cwd || settings.workspace || homedir()
+  const checkpoint: Promise<{ ok: boolean; reason?: string } | null> =
+    settings.checkpoints && workdir !== homedir() ? beginCheckpoint(req.runId, workdir).catch(() => null) : Promise.resolve(null)
+  let checkpointNoted = false
+  const awaitCheckpoint = async () => {
+    const cp = await checkpoint
+    if (!checkpointNoted) {
+      checkpointNoted = true
+      mark('snapshot')
+      if (cp && !cp.ok && cp.reason && /git|files/.test(cp.reason)) send({ type: 'notice', runId: req.runId, level: 'info', message: `Undo is off for this run: ${cp.reason}` })
+    }
+    return cp
+  }
   const finish = async (status: RunStatus) => {
     endApprovals(req.runId)
-    if (checkpointed) {
+    if ((await awaitCheckpoint())?.ok) {
       const files = await endCheckpoint(req.runId)
       if (files?.length) send({ type: 'changes', runId: req.runId, files })
     }
@@ -129,15 +147,10 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       await Promise.all(PROVIDER_IDS.map(detectProvider))
       available = await availableProviders()
     }
-    await listModels().catch(() => [])
-    const settings = getSettings()
-    // Snapshot the workspace so this run's changes can be reviewed and undone.
-    const workdir = req.cwd || settings.workspace || homedir()
-    if (settings.checkpoints && workdir !== homedir()) {
-      const cp = await beginCheckpoint(req.runId, workdir)
-      checkpointed = cp.ok
-      if (!cp.ok && cp.reason && /git|files/.test(cp.reason)) send({ type: 'notice', runId: req.runId, level: 'info', message: `Undo is off for this run: ${cp.reason}` })
-    }
+    mark('agents')
+    // Model lists come from cache; a cold cache gets a moment, then the run goes ahead without it.
+    await Promise.race([listModels().catch(() => []), new Promise((r) => setTimeout(r, 400))])
+    mark('models')
     // Tell the user up front when the agent they picked (or this chat's agent) is paused.
     const wanted = req.provider && req.provider !== 'auto' ? req.provider : req.lastProvider
     const paused = wanted ? limitFor(wanted) : undefined
@@ -167,7 +180,19 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
       if (chosen.label) plan.modelLabel = chosen.label
       run.plan = plan
       send({ type: 'plan', runId: req.runId, plan })
-      const { outcome, errors } = await execute(req, plan, run, send, bridge)
+      mark('plan')
+      await awaitCheckpoint()
+      if (run.canceled) {
+        await finish('canceled')
+        return
+      }
+      if (tried.length === 1) send({ type: 'log', runId: req.runId, line: `Worky startup: ${timing.join(' · ')}` })
+      let { outcome, errors } = await execute(req, plan, run, send, bridge)
+      // OpenCode names effort variants per model; if this model lacks the one asked for, run it at its default.
+      if (outcome === 'variant' && !run.canceled) {
+        send({ type: 'notice', runId: req.runId, level: 'info', message: `${plan.modelLabel ?? 'This OpenCode model'} has no “${plan.effort}” effort setting, so it ran at its default effort.` })
+        ;({ outcome, errors } = await execute(req, plan, run, send, bridge, { noVariant: true }))
+      }
       if (outcome === 'limit' && !run.canceled) {
         const until = limitFor(plan.provider)?.until
         const next = settings.autoFallback ? planRun(req, settings, available, tried, effortsFor) : null
@@ -212,7 +237,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   }
 }
 
-type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit'; errors: string[] }
+type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit' | 'variant'; errors: string[] }
 
 const FIX: Record<FailureKind, (p: ProviderId) => string> = {
   auth: (p) => `Sign in once from a terminal: ${PROVIDERS[p].loginHint}`,
@@ -226,7 +251,7 @@ const FIX: Record<FailureKind, (p: ProviderId) => string> = {
  * Runs one agent attempt. Resolves 'ok', 'error' (the agent ran but failed) or 'retry'
  * (it never really started). Errors are returned, not sent, so a fallback can soften them.
  */
-function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bridge: ToolBridge): Promise<Outcome> {
+function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bridge: ToolBridge, opts: { noVariant?: boolean } = {}): Promise<Outcome> {
   return new Promise(async (done) => {
     const attemptStart = Date.now()
     const errors: string[] = []
@@ -253,7 +278,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge) : undefined
 
     // The model id the CLI expects (Antigravity: the effort variant) and whether --effort applies.
-    const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort)
+    const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort, { flags: status.flags, noVariant: opts.noVariant })
     const inv = adapter.build({
       runId: req.runId,
       prompt,
@@ -288,6 +313,8 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     }
     run.proc = proc
     const child = proc.child
+    const spawnedAt = Date.now()
+    let firstOutput = false
 
     child.on('error', (err) => {
       errors.push(`Couldn't launch ${PROVIDERS[plan.provider].name}: ${err.message}`)
@@ -295,6 +322,10 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     })
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
+      if (!firstOutput) {
+        firstOutput = true
+        send({ type: 'log', runId: req.runId, line: `${PROVIDERS[plan.provider].name} first output after ${Date.now() - spawnedAt}ms` })
+      }
       stdoutBuf += chunk
       let nl: number
       while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
@@ -325,6 +356,10 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       const errorSeen = errors.length > 0
       if (code === 0 && !errorSeen) return resolve('ok')
       const tail = stderrTail.slice(-6).join('\n').trim()
+      if (plan.provider === 'opencode' && resolved.model?.includes('#') && !parser.hadOutput() && isVariantError([...errors, tail].join('\n'))) {
+        errors.length = 0
+        return resolve('variant')
+      }
       const kind = classifyFailure([...errors, tail].join('\n'))
       if (kind === 'limit') {
         markLimited(plan.provider, [...errors, tail].join('\n'))

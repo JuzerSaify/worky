@@ -190,10 +190,10 @@ export function EffortPicker() {
       <Tooltip>
         <TooltipTrigger asChild>
           <span className={cn(pill, 'inline-flex cursor-default items-center opacity-70')}>
-            <EffortBars level="medium" /> Fixed effort
+            <EffortBars level="medium" /> Default effort
           </span>
         </TooltipTrigger>
-        <TooltipContent>{model?.label ?? PROVIDERS[provider].name} sets its own reasoning effort</TooltipContent>
+        <TooltipContent className="max-w-64">{model?.effortNote ?? `${model?.label ?? PROVIDERS[provider].name} sets its own reasoning effort.`}</TooltipContent>
       </Tooltip>
     )
   }

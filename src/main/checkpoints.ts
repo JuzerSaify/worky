@@ -21,6 +21,8 @@ interface Checkpoint {
   cwd: string
   /** Shadow repository for folders that aren't git repos; undefined = the folder's own repo. */
   gitDir?: string
+  /** The repository's own index file, copied as a starting point for snapshots. */
+  index?: string
   before: string
   after?: string
   files?: ChangedFile[]
@@ -67,10 +69,12 @@ function git(args: string[], opts: { cwd: string; gitDir?: string; env?: Record<
 }
 const gitText = async (args: string[], opts: Parameters<typeof git>[1]) => String(await git(args, opts))
 
-async function repoFor(cwd: string): Promise<{ gitDir?: string }> {
+/** The folder's own repository (and its index file), or a shadow repository for a plain folder. */
+async function repoFor(cwd: string): Promise<{ gitDir?: string; index?: string }> {
   try {
-    const inside = (await gitText(['rev-parse', '--is-inside-work-tree'], { cwd })).trim()
-    if (inside === 'true') return {}
+    // One git call answers both questions.
+    const [inside, index] = (await gitText(['rev-parse', '--is-inside-work-tree', '--git-path', 'index'], { cwd })).trim().split(/\r?\n/)
+    if (inside === 'true') return { index: resolve(cwd, index) }
   } catch {
     /* not a repository */
   }
@@ -84,23 +88,26 @@ async function repoFor(cwd: string): Promise<{ gitDir?: string }> {
   return { gitDir }
 }
 
-/** Write the current state of the work tree as a commit, through a throwaway index. */
-async function snapshot(cwd: string, gitDir: string | undefined, label: string): Promise<string> {
+/**
+ * Write the current state of the work tree as a git tree, through a throwaway index.
+ * Trees are enough to diff and restore from, so no commit object is needed.
+ */
+async function snapshot(cwd: string, gitDir: string | undefined, realIndex?: string): Promise<string> {
   const index = join(tmpdir(), `worky-index-${randomBytes(6).toString('hex')}`)
   try {
-    if (!gitDir) {
-      // Start from the repo's own index so unchanged files aren't re-hashed.
-      const real = (await gitText(['rev-parse', '--git-path', 'index'], { cwd })).trim()
-      const realPath = resolve(cwd, real)
-      if (existsSync(realPath)) copyFileSync(realPath, index)
-    }
+    // Start from the repo's own index so unchanged files aren't re-hashed.
+    if (realIndex && existsSync(realIndex)) copyFileSync(realIndex, index)
     const env = { GIT_INDEX_FILE: index }
     await git(['add', '-A', '--', '.'], { cwd, gitDir, env })
-    const tree = (await gitText(['write-tree'], { cwd, gitDir, env })).trim()
-    return (await gitText(['commit-tree', tree, '-m', label], { cwd, gitDir, env })).trim()
+    return (await gitText(['write-tree'], { cwd, gitDir, env })).trim()
   } finally {
     rmSync(index, { force: true })
   }
+}
+
+/** Keep a snapshot reachable (so git gc can't drop it) without holding up the run. */
+function pin(runId: string, which: 'before' | 'after', tree: string, cwd: string, gitDir?: string) {
+  void gitText(['update-ref', `refs/worky/${runId}/${which}`, tree], { cwd, gitDir }).catch(() => {})
 }
 
 /** Snapshot before a run. Returns false (no checkpoint) when git is missing or the folder is huge. */
@@ -108,12 +115,15 @@ export async function beginCheckpoint(runId: string, cwd: string): Promise<{ ok:
   if (!storeDir) return { ok: false, reason: 'not initialised' }
   if (!resolveCommand('git')) return { ok: false, reason: 'Install git to enable undo and change review.' }
   try {
-    const { gitDir } = await repoFor(cwd)
-    const untracked = (await gitText(['ls-files', '--others', '--exclude-standard', '-z', '--', '.'], { cwd, gitDir })).split('\0').filter(Boolean).length
-    if (gitDir && untracked > MAX_UNTRACKED) return { ok: false, reason: `This folder has over ${MAX_UNTRACKED.toLocaleString()} files, so checkpoints are off for it.` }
-    const before = await snapshot(cwd, gitDir, `worky checkpoint before ${runId}`)
-    await gitText(['update-ref', `refs/worky/${runId}/before`, before], { cwd, gitDir })
-    checkpoints.set(runId, { runId, cwd, gitDir, before, createdAt: Date.now() })
+    const { gitDir, index } = await repoFor(cwd)
+    if (gitDir) {
+      // A plain folder has no index to start from; very large ones would make every run slow.
+      const untracked = (await gitText(['ls-files', '--others', '--exclude-standard', '-z', '--', '.'], { cwd, gitDir })).split('\0').filter(Boolean).length
+      if (untracked > MAX_UNTRACKED) return { ok: false, reason: `This folder has over ${MAX_UNTRACKED.toLocaleString()} files, so checkpoints are off for it.` }
+    }
+    const before = await snapshot(cwd, gitDir, index)
+    pin(runId, 'before', before, cwd, gitDir)
+    checkpoints.set(runId, { runId, cwd, gitDir, index, before, createdAt: Date.now() })
     persist()
     return { ok: true }
   } catch (err: any) {
@@ -151,13 +161,16 @@ export async function endCheckpoint(runId: string): Promise<ChangedFile[] | null
   const cp = checkpoints.get(runId)
   if (!cp) return null
   try {
-    const after = await snapshot(cp.cwd, cp.gitDir, `worky checkpoint after ${runId}`)
-    await gitText(['update-ref', `refs/worky/${runId}/after`, after], { cwd: cp.cwd, gitDir: cp.gitDir })
+    const after = await snapshot(cp.cwd, cp.gitDir, cp.index)
+    pin(runId, 'after', after, cp.cwd, cp.gitDir)
     const opts = { cwd: cp.cwd, gitDir: cp.gitDir }
-    const [nameStatus, numstat] = await Promise.all([
-      gitText(['diff', '--no-renames', '--name-status', '-z', cp.before, after], opts),
-      gitText(['diff', '--no-renames', '--numstat', '-z', cp.before, after], opts)
-    ])
+    const [nameStatus, numstat] =
+      after === cp.before
+        ? ['', '']
+        : await Promise.all([
+            gitText(['diff', '--no-renames', '--name-status', '-z', cp.before, after], opts),
+            gitText(['diff', '--no-renames', '--numstat', '-z', cp.before, after], opts)
+          ])
     cp.after = after
     cp.files = parseChanges(nameStatus, numstat)
     persist()
@@ -192,7 +205,7 @@ export async function undoRun(runId: string, opts: { paths?: string[]; force?: b
   const g = { cwd: cp.cwd, gitDir: cp.gitDir }
   try {
     // Has anyone touched these files since the run ended?
-    const now = await snapshot(cp.cwd, cp.gitDir, `worky checkpoint before undo ${runId}`)
+    const now = await snapshot(cp.cwd, cp.gitDir, cp.index)
     const touched = (await gitText(['diff', '--no-renames', '--name-only', '-z', cp.after, now, '--', ...targets.map((f) => f.path)], g)).split('\0').filter(Boolean)
     if (touched.length && !opts.force) return { restored: [], conflicts: touched }
     const restored: string[] = []
