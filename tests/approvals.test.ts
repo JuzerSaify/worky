@@ -47,11 +47,11 @@ describe('approval flow', () => {
     const { events, send } = collect()
     startApprovals('run-1')
     const first = requestApproval('run-1', 'Bash', { command: 'git push origin main' }, send)
-    const ask = events.find((e) => e.type === 'approval')
-    expect(ask?.type === 'approval' && ask.request.rule).toBe('Bash(git push:*)')
+    const ask = events.find((e): e is Extract<AgentEvent, { type: 'approval' }> => e.type === 'approval')!
+    expect(ask.request.rule).toBe('Bash(git push:*)')
     // A second matching request arrives while the first is still open.
     const second = requestApproval('run-1', 'Bash', { command: 'git push --tags' }, send)
-    answerApproval(ask!.type === 'approval' ? ask.request.id : '', { allow: true, remember: true })
+    answerApproval(ask.request.id, { allow: true, remember: true })
     expect(await first).toEqual({ behavior: 'allow', updatedInput: { command: 'git push origin main' } })
     expect(await second).toMatchObject({ behavior: 'allow' })
     expect(events.filter((e) => e.type === 'approval-resolved').map((e) => e.type === 'approval-resolved' && [e.state, e.rule])).toEqual([
