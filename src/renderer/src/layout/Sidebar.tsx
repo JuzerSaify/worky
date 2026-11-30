@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowDownToLine,
   ChevronsUpDown,
   Ellipsis,
   ExternalLink,
@@ -97,6 +98,7 @@ export function Sidebar() {
       </div>
 
       <div className="border-t border-sidebar-border p-2">
+        <UpdateRow />
         <ProfileMenu />
       </div>
     </aside>
@@ -190,6 +192,25 @@ function ThreadItem({ thread, active }: { thread: Thread; active: boolean }) {
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  )
+}
+
+/** Appears once a new version has downloaded, like the restart prompts in other desktop AI apps. */
+function UpdateRow() {
+  const u = useApp((s) => s.updateInfo)
+  if (u.status !== 'ready') return null
+  return (
+    <button
+      onClick={() => void window.worky.updater.install()}
+      title={`Restart to update to Worky ${u.version}`}
+      className="mb-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-sidebar-accent"
+    >
+      <span className="flex size-6 items-center justify-center rounded-md bg-brand/12 text-brand [&_svg]:size-3.5">
+        <ArrowDownToLine />
+      </span>
+      <span className="min-w-0 flex-1 truncate">Update ready</span>
+      <span className="font-medium text-brand">Restart</span>
+    </button>
   )
 }
 

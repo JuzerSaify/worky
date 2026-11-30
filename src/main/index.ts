@@ -9,6 +9,7 @@ import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
 import { listModels } from './providers/models'
 import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
+import { checkForUpdates, downloadUpdate, initUpdater, installUpdate, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
 import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
@@ -219,6 +220,10 @@ function registerIpc() {
     return true
   })
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
+  ipcMain.handle('updater:state', () => updateState())
+  ipcMain.handle('updater:check', () => checkForUpdates())
+  ipcMain.handle('updater:download', () => downloadUpdate())
+  ipcMain.handle('updater:install', () => installUpdate())
   ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true }))
 
   ipcMain.handle('dialog:pickFolder', async () => {
@@ -316,6 +321,7 @@ if (!app.requestSingleInstanceLock()) {
     await bridge.start()
     createWindow()
     void detectAll()
+    initUpdater((state) => win?.webContents.send('updater:state', state))
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

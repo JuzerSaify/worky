@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { toast as sonner } from 'sonner'
-import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings } from '@shared/types'
+import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'files' | 'browser'
 export type SettingsSection = 'general' | 'agents' | 'models' | 'appearance' | 'browser' | 'about'
@@ -34,6 +34,8 @@ interface AppState {
   preview: { path: string; nonce: number } | null
   /** A run's change to review in the Files panel. */
   diff: { runId: string; path: string; nonce: number } | null
+  /** Worky's own update status. */
+  updateInfo: UpdateState
   toasts: Toast[]
 
   load(): Promise<void>
@@ -51,6 +53,7 @@ interface AppState {
   setPalette(open: boolean): void
   showFile(path: string): void
   showDiff(runId: string, path: string): void
+  setUpdateInfo(u: UpdateState): void
   toast(t: Omit<Toast, 'id'>): void
   dismissToast(id: string): void
 }
@@ -90,11 +93,13 @@ export const useApp = create<AppState>((set, get) => ({
   paletteOpen: false,
   preview: null,
   diff: null,
+  updateInfo: { status: 'idle' },
   toasts: [],
 
   async load() {
     const settings = await window.worky.settings.get()
     set({ settings })
+    void window.worky.updater.state().then((u) => get().setUpdateInfo(u))
     void get().scan().then(() => get().loadModels())
   },
   async update(patch) {
@@ -179,6 +184,17 @@ export const useApp = create<AppState>((set, get) => ({
   showDiff(runId, path) {
     set({ diff: { runId, path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
     saveLayout(get())
+  },
+  setUpdateInfo(u) {
+    const prev = get().updateInfo
+    set({ updateInfo: u })
+    if (u.status === 'ready' && prev.status !== 'ready') {
+      sonner(`Worky ${u.version} is ready`, {
+        description: 'Restart to finish updating. Running tasks are stopped.',
+        duration: 20_000,
+        action: { label: 'Restart', onClick: () => void window.worky.updater.install() }
+      })
+    }
   },
   showFile(path) {
     set({ preview: { path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })

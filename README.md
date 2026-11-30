@@ -24,6 +24,7 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 - **Browser guardrails.** Whichever agent is driving the Worky browser, a click that would place an order, pay, send a message or delete something pauses for your OK, with the agent cursor pointing at the button. Sites you block in Settings → Browser can’t be opened by agents, by navigation, link or redirect.
 - **Review and undo every run.** Worky snapshots the folder before each run, then lists exactly what changed (“3 files changed +5 −4”) under the reply. Open any file’s diff, revert one file, or undo the whole run. Files you edited yourself since the run are never overwritten without asking. Snapshots are git objects written through a separate index, so your own staging area, stash and branches are untouched; folders that aren’t repositories get a private shadow repository in Worky’s data folder.
 - **Automatic fallback.** If an agent can’t start (not signed in, quota hit), Worky switches to the next best one and tells you why.
+- **Updates itself.** The installed app checks GitHub Releases in the background, downloads new versions and installs them when you restart (Settings → About to check now or turn automatic downloads off). Prerelease builds follow prereleases. The portable exe doesn’t self-update.
 - **Built for first launch.** A guided onboarding detects your installed agents, shows install commands for the missing ones, and sets sensible defaults.
 
 <table>

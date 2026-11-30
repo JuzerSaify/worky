@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
-import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
+import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -327,6 +327,63 @@ function BrowserSettings() {
   )
 }
 
+function updateText(u: UpdateState, current?: string): string {
+  switch (u.status) {
+    case 'unsupported':
+      return u.reason ?? 'Updates aren’t available for this build.'
+    case 'checking':
+      return 'Checking for updates…'
+    case 'available':
+      return `Version ${u.version} is available.`
+    case 'downloading':
+      return `Downloading ${u.version ?? 'the update'}… ${u.percent ?? 0}%`
+    case 'ready':
+      return `Version ${u.version} is ready. Restart to finish updating.`
+    case 'latest':
+      return `You’re on the latest version${current ? ` (${current})` : ''}.`
+    case 'error':
+      return `Couldn’t check for updates: ${u.error ?? 'unknown error'}`
+    default:
+      return 'Worky checks for updates in the background.'
+  }
+}
+
+function Updates({ version }: { version?: string }) {
+  const u = useApp((s) => s.updateInfo)
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const setInfo = useApp((s) => s.setUpdateInfo)
+  const busy = u.status === 'checking' || u.status === 'downloading'
+  return (
+    <>
+      <Field label="Updates" description={updateText(u, version)}>
+        {u.status === 'ready' ? (
+          <Button size="sm" onClick={() => void window.worky.updater.install()}>
+            Restart to update
+          </Button>
+        ) : u.status === 'available' && settings.autoUpdate === false ? (
+          <Button size="sm" variant="outline" onClick={() => void window.worky.updater.download()}>
+            Download
+          </Button>
+        ) : u.status !== 'unsupported' ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={async () => setInfo(await window.worky.updater.check())}>
+            {busy ? 'Checking…' : 'Check now'}
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky/releases')}>
+            Releases <ExternalLink />
+          </Button>
+        )}
+      </Field>
+      {u.status !== 'unsupported' && (
+        <Field label="Download updates automatically" description="New versions download in the background and install the next time Worky restarts.">
+          <Switch checked={settings.autoUpdate !== false} onCheckedChange={(v) => void update({ autoUpdate: v })} />
+        </Field>
+      )}
+    </>
+  )
+}
+
 function About() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const update = useApp((s) => s.update)
@@ -342,6 +399,7 @@ function About() {
         <Field label="Version">
           <span className="font-mono text-xs text-muted-foreground">{info ? `${info.version} · Electron ${info.electron} · ${info.platform}-${info.arch}` : '…'}</span>
         </Field>
+        <Updates version={info?.version} />
         <Field label="Source code" description="Open source on GitHub.">
           <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky')}>
             GitHub <ExternalLink />

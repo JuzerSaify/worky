@@ -46,6 +46,8 @@ export interface Settings {
   browserConfirm: boolean
   /** Sites agents may not open in the Worky browser (domain, subdomains included). */
   blockedSites: string[]
+  /** Download new versions in the background and install them on restart. */
+  autoUpdate: boolean
   providers: Record<ProviderId, ProviderConfig>
 }
 
@@ -212,6 +214,18 @@ export type AgentEvent =
   | { type: 'error'; runId: string; message: string }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
 
+export interface UpdateState {
+  status: 'unsupported' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'latest' | 'error'
+  /** The version on offer, once known. */
+  version?: string
+  /** Download progress, 0–100. */
+  percent?: number
+  error?: string
+  /** Why updates are off (development build, portable exe). */
+  reason?: string
+  checkedAt?: number
+}
+
 export interface BrowserState {
   url: string
   title: string
@@ -252,6 +266,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvals: true,
   browserConfirm: true,
   blockedSites: [],
+  autoUpdate: true,
   providers: {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },

@@ -27,12 +27,14 @@ export function useAgentEvents() {
     )
     const offFile = window.worky.browser.onOpenFile((path) => useApp.getState().showFile(path))
     const offStatus = window.worky.providers.onStatus((list) => useApp.getState().setProviders(list))
+    const offUpdate = window.worky.updater.onState((u) => useApp.getState().setUpdateInfo(u))
     return () => {
       off()
       offReveal()
       offBlocked()
       offFile()
       offStatus()
+      offUpdate()
     }
   }, [])
 }
