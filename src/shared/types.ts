@@ -149,6 +149,23 @@ export interface RunRequest {
   allowRules?: string[]
 }
 
+/** How an artifact is rendered in the workspace panel. */
+export type ArtifactType = 'html' | 'react' | 'markdown' | 'mermaid' | 'svg' | 'csv' | 'code'
+export const ARTIFACT_TYPES: ArtifactType[] = ['html', 'react', 'markdown', 'mermaid', 'svg', 'csv', 'code']
+
+/** One version of an artifact, as an agent publishes it. */
+export interface ArtifactPayload {
+  /** Stable id within the chat; publishing the same id again adds a version. */
+  id: string
+  title: string
+  type: ArtifactType
+  content: string
+  /** Language of a code artifact (ts, python…). */
+  language?: string
+  /** Workspace file the artifact shows, when it came from one. */
+  path?: string
+}
+
 /** An action an agent wants to take that needs the user's OK (Balanced permissions). */
 export interface ApprovalRequest {
   id: string
@@ -208,6 +225,7 @@ export type AgentEvent =
   | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
   | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
   | { type: 'changes'; runId: string; files: ChangedFile[] }
+  | { type: 'artifact'; runId: string; artifact: ArtifactPayload }
   | { type: 'approval'; runId: string; request: ApprovalRequest }
   | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string }
   | { type: 'log'; runId: string; line: string }

@@ -375,3 +375,57 @@ svg.lucide {
     transition-duration: 1ms !important;
   }
 }
+
+/* ── Syntax highlighting (Shiki dual themes as CSS variables) ── */
+.code-hl pre {
+  margin: 0;
+  background: transparent !important;
+}
+.code-hl pre:focus-visible {
+  outline: none;
+}
+.code-hl .shiki,
+.code-hl .shiki span {
+  color: var(--shiki-light);
+}
+.dark .code-hl .shiki,
+.dark .code-hl .shiki span {
+  color: var(--shiki-dark);
+}
+
+/* Line numbers for code views */
+.code-lines code {
+  counter-reset: line;
+  display: block;
+}
+.code-lines .line {
+  display: inline-block;
+  min-width: 100%;
+  padding-right: 1.25rem;
+}
+.code-lines .line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: 3rem;
+  margin-right: 1.25rem;
+  text-align: right;
+  color: var(--muted-foreground);
+  opacity: 0.45;
+  user-select: none;
+}
+.code-lines .line:hover {
+  background: color-mix(in oklab, var(--muted) 55%, transparent);
+}
+
+/* Transparent-image backdrop */
+.checkerboard {
+  background-color: var(--background);
+  background-image:
+    linear-gradient(45deg, var(--muted) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--muted) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--muted) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--muted) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}

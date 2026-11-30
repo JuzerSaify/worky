@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
-import type { AgentEvent, ApprovalRequest, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
+import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -20,6 +20,27 @@ export type Part =
   | { kind: 'tool'; tool: ToolCall }
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
   | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string }
+  | { kind: 'artifact'; id: string; version: number }
+
+export interface ArtifactVersion {
+  content: string
+  createdAt: number
+  runId?: string
+}
+
+/** A deliverable shown in the Artifacts panel. Each publish with the same id adds a version. */
+export interface Artifact {
+  id: string
+  title: string
+  type: ArtifactType
+  language?: string
+  path?: string
+  versions: ArtifactVersion[]
+  createdAt: number
+  updatedAt: number
+}
+
+const MAX_VERSIONS = 20
 
 export type ApprovalState = 'pending' | 'allowed' | 'denied' | 'expired'
 
@@ -54,6 +75,7 @@ export interface Thread {
   lastProvider?: ProviderId
   /** Actions the user chose to always allow in this chat (permission rules). */
   allowRules?: string[]
+  artifacts?: Record<string, Artifact>
   messages: Message[]
 }
 
@@ -70,6 +92,9 @@ interface ThreadState {
   clearAll(): void
   addTurn(threadId: string, prompt: string): { runId: string; messageId: string }
   markUndone(runId: string, paths: string[]): void
+  /** Add or update an artifact; returns the version number it became. */
+  putArtifact(threadId: string, payload: ArtifactPayload, runId?: string): number
+  removeArtifact(threadId: string, id: string): void
   apply(e: AgentEvent): void
 }
 
@@ -96,6 +121,27 @@ const fileStorage: StateStorage = (() => {
 function titleFrom(prompt: string): string {
   const t = prompt.replace(/\s+/g, ' ').trim()
   return t.length > 52 ? t.slice(0, 50).trimEnd() + '…' : t || 'New task'
+}
+
+/** Insert a new artifact or a new version of one (unchanged content adds no version). */
+export function upsertArtifact(all: Record<string, Artifact>, p: ArtifactPayload, runId?: string): { artifacts: Record<string, Artifact>; version: number } {
+  const now = Date.now()
+  const prev = all[p.id]
+  if (prev && prev.versions[prev.versions.length - 1]?.content === p.content) {
+    return { artifacts: { ...all, [p.id]: { ...prev, title: p.title, type: p.type, updatedAt: now } }, version: prev.versions.length }
+  }
+  const versions = [...(prev?.versions ?? []), { content: p.content, createdAt: now, runId }].slice(-MAX_VERSIONS)
+  const artifact: Artifact = {
+    id: p.id,
+    title: p.title,
+    type: p.type,
+    language: p.language ?? prev?.language,
+    path: p.path ?? prev?.path,
+    versions,
+    createdAt: prev?.createdAt ?? now,
+    updatedAt: now
+  }
+  return { artifacts: { ...all, [p.id]: artifact }, version: versions.length }
 }
 
 function patchMessage(state: ThreadState, runId: string, fn: (m: Message, t: Thread) => void): Partial<ThreadState> | ThreadState {
@@ -159,6 +205,20 @@ export const useThreads = create<ThreadState>()(
         }
         set({ threads: { ...get().threads, [threadId]: next }, runs: { ...get().runs, [runId]: [threadId, assistant.id] } })
         return { runId, messageId: assistant.id }
+      },
+      putArtifact(threadId, payload, runId) {
+        const t = get().threads[threadId]
+        if (!t) return 0
+        const next = upsertArtifact(t.artifacts ?? {}, payload, runId)
+        set({ threads: { ...get().threads, [threadId]: { ...t, artifacts: next.artifacts, updatedAt: Date.now() } } })
+        return next.version
+      },
+      removeArtifact(threadId, id) {
+        const t = get().threads[threadId]
+        if (!t?.artifacts?.[id]) return
+        const artifacts = { ...t.artifacts }
+        delete artifacts[id]
+        set({ threads: { ...get().threads, [threadId]: { ...t, artifacts } } })
       },
       markUndone(runId, paths) {
         const threads = { ...get().threads }
@@ -239,6 +299,15 @@ export const useThreads = create<ThreadState>()(
               case 'notice':
                 m.parts.push({ kind: 'notice', level: e.level, text: e.message })
                 break
+              case 'artifact': {
+                const next = upsertArtifact(t.artifacts ?? {}, e.artifact, e.runId)
+                t.artifacts = next.artifacts
+                // One chip per artifact per reply, pointing at its latest version.
+                const i = m.parts.findIndex((p) => p.kind === 'artifact' && p.id === e.artifact.id)
+                if (i >= 0) m.parts[i] = { kind: 'artifact', id: e.artifact.id, version: next.version }
+                else m.parts.push({ kind: 'artifact', id: e.artifact.id, version: next.version })
+                break
+              }
               case 'approval':
                 m.parts.push({ kind: 'approval', request: e.request, state: 'pending' })
                 break

@@ -1,14 +1,16 @@
 import { useRef, useState } from 'react'
-import { FolderTree, Globe, X } from 'lucide-react'
+import { FolderTree, Globe, Layers, X } from 'lucide-react'
 import { useApp, type PanelTab } from '@/store/app'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, isMac } from '@/lib/utils'
 import { AgentBrowser } from './AgentBrowser'
 import { FilesTab } from './FilesTab'
+import { ArtifactsTab } from '../artifacts/ArtifactsTab'
+import { useThreads } from '@/store/threads'
 
 /**
- * The agent workspace: Files and Browser. It stays mounted while hidden so the browser keeps
+ * The agent workspace: Artifacts, Files and Browser. It stays mounted while hidden so the browser keeps
  * its page and sign-ins; the agent re-opens it automatically when it needs the browser.
  */
 export function AgentPanel() {
@@ -17,6 +19,7 @@ export function AgentPanel() {
   const width = useApp((s) => s.panelWidth)
   const setPanel = useApp((s) => s.setPanel)
   const setWidth = useApp((s) => s.setPanelWidth)
+  const artifactCount = useThreads((s) => Object.keys((s.activeId && s.threads[s.activeId]?.artifacts) || {}).length)
   const [dragging, setDragging] = useState(false)
   const start = useRef({ x: 0, w: 0 })
 
@@ -45,6 +48,10 @@ export function AgentPanel() {
       <header className={cn('drag flex h-12 shrink-0 items-center gap-2 border-b px-3', !isMac && 'pr-[148px]')} style={{ minWidth: 360 }}>
         <Tabs value={tab} onValueChange={(v) => setPanel(true, v as PanelTab)}>
           <TabsList className="h-8">
+            <TabsTrigger value="artifacts" className="gap-1.5 px-3 text-[13px]">
+              <Layers /> Artifacts
+              {artifactCount > 0 && <span className="ml-0.5 rounded-full bg-foreground/8 px-1.5 text-[10.5px] leading-4 tabular-nums">{artifactCount}</span>}
+            </TabsTrigger>
             <TabsTrigger value="files" className="gap-1.5 px-3 text-[13px]">
               <FolderTree /> Files
             </TabsTrigger>
@@ -60,6 +67,11 @@ export function AgentPanel() {
       </header>
 
       <div className="relative flex-1" style={{ minWidth: 360 }}>
+        {tab === 'artifacts' && (
+          <div className="absolute inset-0">
+            <ArtifactsTab />
+          </div>
+        )}
         {tab === 'files' && (
           <div className="absolute inset-0">
             <FilesTab />

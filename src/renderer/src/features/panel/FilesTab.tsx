@@ -13,6 +13,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  PanelRight,
   RotateCw,
   Undo2
 } from 'lucide-react'
@@ -24,6 +25,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Spinner } from '@/components/form'
 import { cn, copyText, folderName } from '@/lib/utils'
 import { DiffView } from './DiffView'
+import { artifactTypeForName } from '@shared/artifacts'
+import { openAsArtifact } from '@/lib/artifacts'
+import { langForFile } from '@/lib/highlight'
+import { CodeView } from '../artifacts/viewers'
 import { LineCounts, STATUS_LETTER, STATUS_TONE } from '../chat/ChangesBar'
 
 type Entry = { name: string; path: string; dir: boolean }
@@ -152,8 +157,8 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
     setData(null)
     void window.worky.fs.read(path).then(setData)
   }, [path, version])
-  const lines = useMemo(() => (data?.text ? data.text.split('\n').slice(0, 6000) : []), [data])
   const name = path.split(/[\\/]/).pop()
+  const artifactType = artifactTypeForName(path)
 
   return (
     <div className="flex h-full flex-col">
@@ -165,6 +170,16 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
         <div className="min-w-0 flex-1 px-1">
           <div className="truncate text-[13px] font-medium">{name}</div>
         </div>
+        {artifactType && data?.text != null && !data.binary && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mr-1 h-7"
+            onClick={() => openAsArtifact({ title: name ?? 'File', type: artifactType, content: data.text!, path })}
+          >
+            <PanelRight /> Preview
+          </Button>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -206,14 +221,9 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
           </Button>
         </div>
       ) : (
-        <div className="scroll-thin selectable flex-1 overflow-auto py-2 font-mono text-[12px] leading-[1.65]">
-          {lines.map((l, i) => (
-            <div key={i} className="flex hover:bg-muted/40">
-              <span className="w-12 shrink-0 pr-4 text-right text-muted-foreground/50 select-none">{i + 1}</span>
-              <span className="pr-4 whitespace-pre">{l || ' '}</span>
-            </div>
-          ))}
-          {data.truncated && <div className="px-4 pt-3 font-sans text-xs text-muted-foreground">Showing the first 256 KB.</div>}
+        <div className="relative min-h-0 flex-1">
+          <CodeView content={data.text ?? ''} language={langForFile(path) ?? undefined} />
+          {data.truncated && <div className="absolute inset-x-0 bottom-0 border-t bg-background/95 px-4 py-2 text-xs text-muted-foreground">Showing the first 256 KB.</div>}
         </div>
       )}
     </div>

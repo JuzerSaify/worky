@@ -12,6 +12,23 @@ export const WORKY_TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }
   },
   {
+    name: 'worky_artifact',
+    description:
+      "Publish an artifact: a standalone deliverable shown live in the user's Artifacts panel. Types: html (a complete web page), react (one React component, default-exported; you may import react, lucide-react and recharts, and style with Tailwind classes; no other imports), markdown (a document), mermaid (a diagram), svg (an image), csv (a table), code (source, with language). Use it for things the user will view, reuse or iterate on: pages, UI prototypes, dashboards, diagrams, reports, data. Not for short snippets or explanations. Call again with the same id to publish a new version. To show a file you wrote in the workspace, pass path instead of content.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Short kebab-case id, e.g. "pricing-page". Reuse it to update the artifact.' },
+        title: { type: 'string', description: 'Human title, e.g. "Pricing page"' },
+        type: { type: 'string', enum: ['html', 'react', 'markdown', 'mermaid', 'svg', 'csv', 'code'] },
+        content: { type: 'string', description: 'The full artifact source (always the whole thing, never a diff)' },
+        language: { type: 'string', description: 'For type code: the language, e.g. "python"' },
+        path: { type: 'string', description: 'Instead of content: a workspace file to show (relative or absolute)' }
+      },
+      required: ['title', 'type']
+    }
+  },
+  {
     name: 'worky_notify',
     description: 'Send a desktop notification. Use once when a long task (several minutes) finishes or when you are blocked on the user.',
     inputSchema: {

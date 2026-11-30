@@ -12,6 +12,7 @@ import { retryLast } from '@/lib/run'
 import { WorkGroup } from './WorkGroup'
 import { ChangesBar } from './ChangesBar'
 import { ApprovalCard } from './ApprovalCard'
+import { ArtifactChip } from '../artifacts/ArtifactChip'
 
 export function UserMessage({ message }: { message: Message }) {
   return (
@@ -21,11 +22,14 @@ export function UserMessage({ message }: { message: Message }) {
   )
 }
 
+const PUBLISH = /^(Publish artifact|(worky\.)?worky_artifact)$/
+
 type Block =
   | { kind: 'text'; text: string }
   | { kind: 'work'; parts: Part[] }
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
   | Extract<Part, { kind: 'approval' }>
+  | { kind: 'artifacts'; items: Array<{ id: string; version: number }> }
 
 function toBlocks(parts: Part[]): Block[] {
   const out: Block[] = []
@@ -33,6 +37,15 @@ function toBlocks(parts: Part[]): Block[] {
     if (p.kind === 'text') out.push({ kind: 'text', text: p.text })
     else if (p.kind === 'notice') out.push({ kind: 'notice', level: p.level, text: p.text })
     else if (p.kind === 'approval') out.push(p)
+    else if (p.kind === 'artifact') {
+      // Consecutive artifacts share one block, shown as a grid of cards.
+      const last = out[out.length - 1]
+      if (last?.kind === 'artifacts') last.items.push({ id: p.id, version: p.version })
+      else out.push({ kind: 'artifacts', items: [{ id: p.id, version: p.version }] })
+    } else if (p.kind === 'tool' && PUBLISH.test(p.tool.name) && p.tool.status !== 'error') {
+      // The artifact card stands for the publish call; an empty work group would only add noise.
+      continue
+    }
     else {
       const last = out[out.length - 1]
       if (last?.kind === 'work') last.parts.push(p)
@@ -107,6 +120,12 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
           <Markdown key={i} text={b.text} />
         ) : b.kind === 'work' ? (
           <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} />
+        ) : b.kind === 'artifacts' ? (
+          <div key={i} className={cn('my-3 grid gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
+            {b.items.map((a) => (
+              <ArtifactChip key={a.id} threadId={threadId} id={a.id} version={a.version} />
+            ))}
+          </div>
         ) : b.kind === 'approval' ? (
           <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={plan ? PROVIDERS[plan.provider].name : 'The agent'} />
         ) : (

@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notifica
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
-import { PROVIDER_IDS, type AppInfo, type ApprovalAnswer, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
 import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
@@ -12,7 +12,9 @@ import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { checkForUpdates, downloadUpdate, initUpdater, installUpdate, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
+import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, startRun } from './agent/runner'
+import { artifactFromArgs } from './artifacts/tool'
+import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
 import { answerApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
@@ -49,6 +51,12 @@ const bridge = new ToolBridge(browser, {
       if (!existsSync(file)) return reply(`File not found: ${file}`, true)
       win?.webContents.send('panel:open-file', file)
       return reply(`Showing ${file} in the Files panel.`)
+    }
+    if (name === 'worky_artifact') {
+      const artifact = artifactFromArgs(args ?? {}, cwdForRun(runId))
+      if ('error' in artifact) return reply(artifact.error, true)
+      if (!sendForRun(runId, { type: 'artifact', runId, artifact })) return reply('This run has ended.', true)
+      return reply(`Published “${artifact.title}” (${artifact.type}, id "${artifact.id}") to the user's Artifacts panel. Reuse the id to publish a new version.`)
     }
     if (name === 'worky_notify') {
       if (!Notification.isSupported()) return reply('Notifications are not supported on this system.')
@@ -220,6 +228,17 @@ function registerIpc() {
     return true
   })
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
+  ipcMain.handle('artifact:serve', (_e, type: ArtifactType, content: string, theme: 'light' | 'dark') => {
+    if (!ARTIFACT_TYPES.includes(type) || typeof content !== 'string') throw new Error('Invalid artifact')
+    return serveArtifact(type, content.slice(0, 2_000_000), theme === 'dark' ? 'dark' : 'light')
+  })
+  ipcMain.handle('artifact:save', async (_e, name: string, content: string) => {
+    if (!win) return null
+    const res = await dialog.showSaveDialog(win, { defaultPath: String(name).replace(/[\\/:*?"<>|]+/g, '-'), title: 'Save artifact' })
+    if (res.canceled || !res.filePath) return null
+    await writeFile(res.filePath, String(content), 'utf8')
+    return res.filePath
+  })
   ipcMain.handle('updater:state', () => updateState())
   ipcMain.handle('updater:check', () => checkForUpdates())
   ipcMain.handle('updater:download', () => downloadUpdate())
@@ -301,6 +320,9 @@ function registerIpc() {
   })
 }
 
+// Must happen before the app is ready.
+registerArtifactScheme()
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -317,6 +339,7 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.on('updated', () => applyTheme(getSettings().theme))
     app.on('web-contents-created', (_e, contents) => guardWebview(contents))
     initCheckpoints(app.getPath('userData'))
+    initArtifactProtocol()
     registerIpc()
     await bridge.start()
     createWindow()

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentEvent, AppInfo, ApprovalAnswer, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -24,6 +24,11 @@ const api = {
   checkpoint: {
     diff: (runId: string, path: string): Promise<string> => ipcRenderer.invoke('checkpoint:diff', runId, path),
     undo: (runId: string, opts?: { paths?: string[]; force?: boolean }): Promise<UndoResult> => ipcRenderer.invoke('checkpoint:undo', runId, opts)
+  },
+  artifact: {
+    /** A sandboxed URL that renders this artifact version. */
+    serve: (type: ArtifactType, content: string, theme: 'light' | 'dark'): Promise<string> => ipcRenderer.invoke('artifact:serve', type, content, theme),
+    save: (name: string, content: string): Promise<string | null> => ipcRenderer.invoke('artifact:save', name, content)
   },
   updater: {
     state: (): Promise<UpdateState> => ipcRenderer.invoke('updater:state'),

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ExternalLink, Undo2 } from 'lucide-react'
+import { ArrowLeft, ExternalLink, PanelRight, Undo2 } from 'lucide-react'
+import { artifactTypeForName } from '@shared/artifacts'
+import { openAsArtifact } from '@/lib/artifacts'
 import type { ChangedFile } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
@@ -93,6 +95,22 @@ export function DiffView({ runId, file, root, onBack }: { runId: string; file: C
         ) : (
           <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => void revert()}>
             <Undo2 /> Revert
+          </Button>
+        )}
+        {file.status !== 'deleted' && !reverted && artifactTypeForName(file.path) && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="Preview as artifact"
+            title="Preview as artifact"
+            onClick={async () => {
+              const abs = `${root}/${file.path}`
+              const r = await window.worky.fs.read(abs)
+              if (r.text != null && !r.binary) openAsArtifact({ title: name ?? file.path, type: artifactTypeForName(file.path)!, content: r.text, path: abs })
+            }}
+          >
+            <PanelRight />
           </Button>
         )}
         {file.status !== 'deleted' && !reverted && (

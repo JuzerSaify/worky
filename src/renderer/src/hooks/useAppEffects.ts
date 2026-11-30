@@ -20,7 +20,15 @@ export function useTheme(pref: ThemePref | undefined) {
 /** Streams agent events from the main process into the thread store. */
 export function useAgentEvents() {
   useEffect(() => {
-    const off = window.worky.agent.onEvent((e) => useThreads.getState().apply(e))
+    const off = window.worky.agent.onEvent((e) => {
+      const threads = useThreads.getState()
+      threads.apply(e)
+      // A newly published artifact opens in the workspace panel, if its chat is the one on screen.
+      if (e.type === 'artifact') {
+        const threadId = threads.runs[e.runId]?.[0]
+        if (threadId && threadId === useThreads.getState().activeId) useApp.getState().showArtifact(threadId, e.artifact.id)
+      }
+    })
     const offReveal = window.worky.browser.onReveal(() => useApp.getState().setPanel(true, 'browser'))
     const offBlocked = window.worky.browser.onBlocked((site) =>
       useApp.getState().toast({ title: `Blocked ${site}`, description: 'It’s on your blocked sites list in Settings → Browser.' })

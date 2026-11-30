@@ -11,6 +11,8 @@ files:
 extraResources:
   - from: resources/worky-mcp.cjs
     to: worky-mcp.cjs
+  - from: resources/artifact
+    to: artifact
 asar: true
 artifactName: ${productName}-${version}-${arch}.${ext}
 win:

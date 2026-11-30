@@ -1,15 +1,28 @@
 import { memo, useState, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, PanelRight } from 'lucide-react'
+import { artifactTypeForFence } from '@shared/artifacts'
 import { copyText } from '@/lib/utils'
+import { useHighlight } from '@/lib/highlight'
+import { openAsArtifact, titleFor } from '@/lib/artifacts'
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false)
+  const html = useHighlight(code, lang)
+  const artifactType = code.split('\n').length >= 6 ? artifactTypeForFence(lang, code) : undefined
   return (
-    <div className="group my-4 overflow-hidden rounded-xl border bg-muted/40">
-      <div className="flex h-9 items-center justify-between border-b px-3.5">
-        <span className="font-mono text-[11px] font-medium text-muted-foreground">{lang || 'text'}</span>
+    <div className="group/code my-4 overflow-hidden rounded-xl border bg-muted/30">
+      <div className="flex h-9 items-center gap-1 border-b bg-muted/40 pr-1.5 pl-3.5">
+        <span className="flex-1 font-mono text-[11px] font-medium text-muted-foreground">{lang || 'text'}</span>
+        {artifactType && (
+          <button
+            onClick={() => openAsArtifact({ title: titleFor(artifactType, code), type: artifactType, content: code })}
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <PanelRight className="size-3" /> Open
+          </button>
+        )}
         <button
           onClick={async () => {
             if (await copyText(code)) {
@@ -23,9 +36,13 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="scroll-thin overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-relaxed">
-        <code>{code}</code>
-      </pre>
+      {html ? (
+        <div className="code-hl scroll-thin overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />
+      ) : (
+        <pre className="scroll-thin overflow-x-auto px-4 py-3.5 font-mono text-[12.5px] leading-relaxed">
+          <code>{code}</code>
+        </pre>
+      )}
     </div>
   )
 }

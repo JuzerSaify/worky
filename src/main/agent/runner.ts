@@ -83,6 +83,14 @@ export function confirmForRun(runId: string, request: { title: string; detail: s
   return confirmAction(runId, { tool: 'browser', kind: 'browser', ...request }, run.send, onAsk)
 }
 
+/** Send an event into a running chat turn (used by Worky tools such as worky_artifact). */
+export function sendForRun(runId: string, event: AgentEvent): boolean {
+  const run = runs.get(runId)
+  if (!run || run.canceled) return false
+  run.send(event)
+  return true
+}
+
 export function cwdForRun(runId: string): string {
   return runs.get(runId)?.cwd ?? getSettings().workspace ?? homedir()
 }

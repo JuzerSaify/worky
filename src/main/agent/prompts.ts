@@ -23,7 +23,14 @@ export function workyInstructions(opts: { mode: WorkMode; cwd: string; plan: Run
       '',
       'Worky tools (MCP server "worky"):',
       '- worky_open_file shows a file in the Files panel. Use it once for the main deliverable or the key file you changed.',
-      '- worky_notify sends a desktop notification. Use it only when a long task finishes or you are blocked on the user.'
+      '- worky_notify sends a desktop notification. Use it only when a long task finishes or you are blocked on the user.',
+      '- worky_artifact publishes an artifact the user sees rendered live next to the chat: a web page (html), an interactive React component (react), a document (markdown), a diagram (mermaid), an image (svg), a table (csv) or code. Use it for substantial, self-contained deliverables the user will look at or iterate on — a landing page, a UI prototype, a dashboard, an architecture diagram, a report. Publish the complete source every time and reuse the same id for new versions. After publishing, reply with a short summary instead of repeating the source.',
+      '- React artifacts: one file, default-export the component, import only from react, lucide-react and recharts, style with Tailwind utility classes, use realistic sample data, and make it look polished and responsive.'
+    )
+  } else {
+    lines.push(
+      '',
+      'Artifacts: for a substantial standalone deliverable (a web page, a React component, a diagram), put the complete source in one fenced code block tagged html, jsx or mermaid. Worky lets the user open it rendered in the Artifacts panel.'
     )
   }
   if (plan.browserTools) {

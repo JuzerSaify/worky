@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { toast as sonner } from 'sonner'
 import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
-export type PanelTab = 'files' | 'browser'
+export type PanelTab = 'artifacts' | 'files' | 'browser'
 export type SettingsSection = 'general' | 'agents' | 'models' | 'appearance' | 'browser' | 'about'
 
 interface Toast {
@@ -34,6 +34,8 @@ interface AppState {
   preview: { path: string; nonce: number } | null
   /** A run's change to review in the Files panel. */
   diff: { runId: string; path: string; nonce: number } | null
+  /** The artifact shown in the Artifacts tab (null = the chat's latest). */
+  artifactSel: { threadId: string; id: string; version?: number; nonce: number } | null
   /** Worky's own update status. */
   updateInfo: UpdateState
   toasts: Toast[]
@@ -54,6 +56,7 @@ interface AppState {
   showFile(path: string): void
   showDiff(runId: string, path: string): void
   setUpdateInfo(u: UpdateState): void
+  showArtifact(threadId: string, id: string, version?: number): void
   toast(t: Omit<Toast, 'id'>): void
   dismissToast(id: string): void
 }
@@ -94,6 +97,7 @@ export const useApp = create<AppState>((set, get) => ({
   preview: null,
   diff: null,
   updateInfo: { status: 'idle' },
+  artifactSel: null,
   toasts: [],
 
   async load() {
@@ -183,6 +187,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
   showDiff(runId, path) {
     set({ diff: { runId, path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
+    saveLayout(get())
+  },
+  showArtifact(threadId, id, version) {
+    set({ artifactSel: { threadId, id, version, nonce: Date.now() }, panelOpen: true, panelTab: 'artifacts' })
     saveLayout(get())
   },
   setUpdateInfo(u) {

@@ -144,6 +144,7 @@ function toolTitle(name: string, input: any): string {
     case 'worky_open_file':
       return short(i.path)
     case 'worky_notify':
+    case 'worky_artifact':
       return short(i.title)
     default: {
       const first = Object.values(i).find((v) => typeof v === 'string')
@@ -169,7 +170,8 @@ const WORKY_NAMES: Record<string, string> = {
   browser_screenshot: 'Screenshot',
   browser_back: 'Go back',
   worky_open_file: 'Show file',
-  worky_notify: 'Notify'
+  worky_notify: 'Notify',
+  worky_artifact: 'Publish artifact'
 }
 
 function prettyToolName(name: string): string {
