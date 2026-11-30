@@ -1,6 +1,7 @@
 import { webContents, type BrowserWindow, type WebContents } from 'electron'
 import type { CursorCommand } from '@shared/types'
 import { PAGE_RUNTIME } from './runtime'
+import { blockedBy, hostOf, looksLikeCheckout, RISK_TITLE, riskOf } from './guard'
 
 /**
  * Drives the agent browser (a <webview> in the workspace panel). Every pointer action is
@@ -11,6 +12,13 @@ import { PAGE_RUNTIME } from './runtime'
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>
   isError?: boolean
+}
+
+/** Settings and the approval card, supplied by the app. */
+export interface BrowserGuard {
+  blockedSites(): string[]
+  confirmEnabled(): boolean
+  confirm(runId: string, request: { title: string; detail: string; reason?: string }): Promise<'allowed' | 'denied' | 'expired'>
 }
 
 export interface ToolDef {
@@ -157,8 +165,40 @@ interface Snapshot {
 export class BrowserController {
   private wcId: number | null = null
   private waiters: Array<() => void> = []
+  private guard: BrowserGuard | null = null
+  /** A navigation the webview refused (blocked site) since the last action, reported back to the agent. */
+  private blockedNote: string | null = null
 
   constructor(private getWindow: () => BrowserWindow | null) {}
+
+  setGuard(guard: BrowserGuard) {
+    this.guard = guard
+  }
+
+  noteBlocked(site: string) {
+    this.blockedNote = site
+  }
+
+  /**
+   * Pause a risky step for the user's OK. Returns null to go ahead, or the text to send back
+   * to the agent when the user said no.
+   */
+  private async confirmStep(runId: string, title: string, detail: string, reason?: string): Promise<string | null> {
+    if (!this.guard?.confirmEnabled() || !runId) return null
+    this.setActive(null)
+    const outcome = await this.guard.confirm(runId, { title, detail, reason })
+    if (outcome === 'allowed') return null
+    return outcome === 'expired'
+      ? `Stopped before this step: the user did not confirm it (${detail}). Do not try another way to do it; tell them it is ready for them to finish.`
+      : `The user declined this step (${detail}). Do not try another way to do it; tell them what is ready and let them finish it themselves.`
+  }
+
+  private blockedText(site: string): ToolResult {
+    return {
+      content: [{ type: 'text', text: `Blocked: ${site} is on the user's blocked sites list (Settings → Browser). Don't try to reach it another way; tell the user if the task needs it.` }],
+      isError: true
+    }
+  }
 
   attach(id: number) {
     this.wcId = id
@@ -251,6 +291,10 @@ export class BrowserController {
     const changes: string[] = []
     if (url !== before.url) changes.push(`navigated to ${url}`)
     else if (title !== before.title) changes.push(`title is now "${title}"`)
+    if (this.blockedNote) {
+      changes.push(`a navigation to ${this.blockedNote} was blocked by the user's settings`)
+      this.blockedNote = null
+    }
     const head = changes.length ? `${lead} — ${changes.join(', ')}.` : `${lead}.`
     return head + '\n\n' + (await this.snapshot(wc, true))
   }
@@ -269,9 +313,14 @@ export class BrowserController {
     return hit
   }
 
-  async call(name: string, args: any, label: string): Promise<ToolResult> {
+  async call(name: string, args: any, label: string, runId = ''): Promise<ToolResult> {
     const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] })
     const wc = await this.contents()
+    this.blockedNote = null
+    const site = () => hostOf(wc.getURL()).replace(/^www\./, '') || 'this page'
+    // Pressing Enter to submit on a checkout page may complete a payment.
+    const submitCheck = () =>
+      looksLikeCheckout(wc.getURL(), wc.getTitle()) ? this.confirmStep(runId, 'Submit a payment form', `Submit the form on ${site()}`) : Promise.resolve(null)
     this.send('browser:reveal') // bring the Browser tab into view so the user can watch
     this.setActive(label)
     const before = { url: wc.getURL(), title: wc.getTitle() }
@@ -292,8 +341,11 @@ export class BrowserController {
           )
         }
         case 'browser_navigate': {
+          const url = normalizeUrl(String(args.url ?? ''))
+          const blocked = blockedBy(url, this.guard?.blockedSites() ?? [])
+          if (blocked) return this.blockedText(blocked)
           this.cursor({ action: 'hide' })
-          await loadUrl(wc, normalizeUrl(String(args.url ?? '')))
+          await loadUrl(wc, url)
           await this.waitForLoad(wc)
           await sleep(250)
           return text(await this.snapshot(wc, true))
@@ -316,6 +368,14 @@ export class BrowserController {
         }
         case 'browser_click': {
           const hit = await this.locate(wc, { id: args.id, selector: args.selector, text: args.text })
+          const risk = riskOf(hit.label)
+          if (risk) {
+            // Point at the button first, so the user sees exactly what the agent wants to press.
+            this.cursor({ action: 'move', x: hit.x, y: hit.y, label })
+            const refusal = await this.confirmStep(runId, RISK_TITLE[risk], `Click “${hit.label.trim()}” on ${site()}`)
+            if (refusal) return text(refusal)
+            this.setActive(label)
+          }
           if (hit.occluded) {
             // Something (an overlay, sticky header…) covers the target: click it programmatically.
             this.cursor({ action: 'move', x: hit.x, y: hit.y, label })
@@ -339,6 +399,8 @@ export class BrowserController {
             await this.typeInto(wc, q, value, label, args.clear !== false)
           }
           if (args.submit) {
+            const refusal = await submitCheck()
+            if (refusal) return text(`Typed ${value.length} characters but did not submit. ${refusal}`)
             await sleep(100)
             pressKey(wc, 'Enter')
             await this.settle(wc)
@@ -371,6 +433,8 @@ export class BrowserController {
             }
           }
           if (args.submit) {
+            const refusal = await submitCheck()
+            if (refusal) return text(`Filled ${plural(fields.length, 'field')} but did not submit. ${refusal}\n${report.join('\n')}`)
             await sleep(120)
             pressKey(wc, 'Enter')
             await this.settle(wc)
@@ -395,7 +459,12 @@ export class BrowserController {
           return text(`Hovering over ${hit.tag} "${hit.label}".\n\n` + (await this.snapshot(wc, true)))
         }
         case 'browser_press': {
-          pressKey(wc, String(args.key ?? 'Enter'))
+          const key = String(args.key ?? 'Enter')
+          if (/^enter$/i.test(key)) {
+            const refusal = await submitCheck()
+            if (refusal) return text(refusal)
+          }
+          pressKey(wc, key)
           await this.settle(wc)
           return text(await this.after(wc, before, `Pressed ${args.key}`))
         }

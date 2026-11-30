@@ -83,7 +83,7 @@ export class ToolBridge {
           }
           const result = name.startsWith('worky_')
             ? await this.hooks.callWorkyTool(name, args, runId)
-            : await this.browser.call(name, args, this.hooks.labelForRun(runId))
+            : await this.browser.call(name, args, this.hooks.labelForRun(runId), runId)
           return json(200, result)
         }
         json(404, { error: 'not found' })

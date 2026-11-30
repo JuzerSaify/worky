@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal } from 'lucide-react'
+import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from 'lucide-react'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
@@ -29,7 +29,7 @@ function Section({ title, description, children }: { title: string; description?
     <div>
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
-      <div className="mt-6">{children}</div>
+      <div className="mt-6 space-y-4">{children}</div>
     </div>
   )
 }
@@ -124,7 +124,7 @@ function Agents() {
     update({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...patch } } })
   return (
     <Section title="Agents" description="Worky drives the coding agents you already subscribe to. No API keys — each CLI uses its own sign-in.">
-      <div className="mb-4 flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4">
         <p className="text-[13px] text-muted-foreground">Checks run locally. “Test” sends one short prompt to confirm the agent is signed in and has usage left.</p>
         <Button size="sm" variant="outline" onClick={() => void runDoctor()} disabled={checking}>
           {checking ? 'Checking…' : 'Run checks'}
@@ -238,10 +238,77 @@ function Appearance() {
   )
 }
 
+/** "https://www.example.com/path" → "example.com" (matches the main process). */
+function siteOf(entry: string): string {
+  return entry
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/^\*\./, '')
+    .replace(/^www\./, '')
+}
+
+function BlockedSites() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const [draft, setDraft] = useState('')
+  const sites = settings.blockedSites ?? []
+  const add = () => {
+    const site = siteOf(draft)
+    if (!site || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site)) return
+    if (!sites.includes(site)) void update({ blockedSites: [...sites, site].sort() })
+    setDraft('')
+  }
+  return (
+    <div className="py-4">
+      <div className="text-sm font-medium">Blocked sites</div>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">Agents can’t open these sites or their subdomains in the Worky browser.</p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          add()
+        }}
+      >
+        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="example.com" className="h-8 flex-1" aria-label="Site to block" />
+        <Button size="sm" variant="outline" type="submit" disabled={!siteOf(draft)}>
+          Block
+        </Button>
+      </form>
+      {sites.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {sites.map((site) => (
+            <span key={site} className="flex h-7 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-2.5 font-mono text-xs">
+              {site}
+              <button
+                className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3"
+                onClick={() => void update({ blockedSites: sites.filter((s) => s !== site) })}
+                aria-label={`Unblock ${site}`}
+              >
+                <X />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function BrowserSettings() {
   const toast = useApp((s) => s.toast)
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
   return (
     <Section title="Browser" description="The agent browser uses its own isolated profile, separate from your everyday browser.">
+      <Group>
+        <Field label="Confirm before buying, sending or deleting" description="When an agent is about to place an order, pay, send a message or delete something, it waits for your OK.">
+          <Switch checked={settings.browserConfirm !== false} onCheckedChange={(v) => void update({ browserConfirm: v })} />
+        </Field>
+        <BlockedSites />
+      </Group>
       <Group>
         <Field label="Clear browsing data" description="Signs the agent browser out of every site and clears cookies, cache and storage.">
           <Button

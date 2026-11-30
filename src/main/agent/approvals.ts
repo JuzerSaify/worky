@@ -120,13 +120,11 @@ export function startApprovals(runId: string, rules: string[] = []) {
   runRules.set(runId, new Set(rules.filter(isValidRule)))
 }
 
-/** Ask the user; resolves with Claude Code's permission-prompt answer. */
-export function requestApproval(runId: string, tool: string, input: Record<string, unknown>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void): Promise<PromptResult> {
-  const rules = runRules.get(runId)
-  if (!rules) return Promise.resolve({ behavior: 'deny', message: 'This run has ended.' })
-  if ([...rules].some((r) => ruleMatches(r, tool, input))) return Promise.resolve({ behavior: 'allow', updatedInput: input })
+type Outcome = 'allowed' | 'denied' | 'expired'
 
-  const request: ApprovalRequest = { id: `ap-${Date.now().toString(36)}-${++seq}`, ...describeAction(tool, input) }
+/** Show a card and wait for the user. Resolves how it ended. */
+function ask(runId: string, described: Omit<ApprovalRequest, 'id'>, input: Record<string, unknown>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void): Promise<Outcome> {
+  const request: ApprovalRequest = { id: `ap-${Date.now().toString(36)}-${++seq}`, ...described }
   send({ type: 'approval', runId, request })
   onAsk?.(request)
   return new Promise((resolve) => {
@@ -140,22 +138,40 @@ export function requestApproval(runId: string, tool: string, input: Record<strin
         clearTimeout(timer)
         if (answer === 'expired') {
           send({ type: 'approval-resolved', runId, id: request.id, state: 'expired' })
-          return resolve({ behavior: 'deny', message: 'The user did not answer this permission request. Do not retry it; finish what you can without it and list what still needs their approval.' })
+          return resolve('expired')
         }
         const rule = answer.allow && answer.remember && request.rule && isValidRule(request.rule) ? request.rule : undefined
         if (rule) runRules.get(runId)?.add(rule)
         send({ type: 'approval-resolved', runId, id: request.id, state: answer.allow ? 'allowed' : 'denied', ...(rule ? { rule } : {}) })
-        resolve(
-          answer.allow
-            ? { behavior: 'allow', updatedInput: input }
-            : { behavior: 'deny', message: 'The user denied this action. Do not try it again in another way; continue without it or ask them what they would like instead.' }
-        )
+        resolve(answer.allow ? 'allowed' : 'denied')
         // Other requests waiting in this run that the new rule now covers.
         if (rule) for (const p of [...pending.values()]) if (p.runId === runId && ruleMatches(rule, p.request.tool, p.input)) p.settle({ allow: true })
       }
     }
     pending.set(request.id, entry)
   })
+}
+
+/** Ask the user; resolves with Claude Code's permission-prompt answer. */
+export async function requestApproval(runId: string, tool: string, input: Record<string, unknown>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void): Promise<PromptResult> {
+  const rules = runRules.get(runId)
+  if (!rules) return { behavior: 'deny', message: 'This run has ended.' }
+  if ([...rules].some((r) => ruleMatches(r, tool, input))) return { behavior: 'allow', updatedInput: input }
+  const outcome = await ask(runId, describeAction(tool, input), input, send, onAsk)
+  if (outcome === 'allowed') return { behavior: 'allow', updatedInput: input }
+  return {
+    behavior: 'deny',
+    message:
+      outcome === 'expired'
+        ? 'The user did not answer this permission request. Do not retry it; finish what you can without it and list what still needs their approval.'
+        : 'The user denied this action. Do not try it again in another way; continue without it or ask them what they would like instead.'
+  }
+}
+
+/** A one-off confirmation (browser guardrails). Never remembered: each risky step is asked. */
+export async function confirmAction(runId: string, request: Omit<ApprovalRequest, 'id' | 'rule' | 'ruleLabel'>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void): Promise<Outcome> {
+  if (!runRules.has(runId)) return 'denied'
+  return ask(runId, request, {}, send, onAsk)
 }
 
 export function answerApproval(id: string, answer: ApprovalAnswer): boolean {

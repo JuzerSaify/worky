@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Ban, Check, Clock, FilePen, Globe, Plug, ShieldQuestion, SquareTerminal } from 'lucide-react'
+import { Ban, Check, Clock, FilePen, Globe, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from 'lucide-react'
 import type { ApprovalRequest } from '@shared/types'
 import type { ApprovalState } from '@/store/threads'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ const KIND_ICON: Record<ApprovalRequest['kind'], React.ReactNode> = {
   edit: <FilePen />,
   web: <Globe />,
   mcp: <Plug />,
+  browser: <MousePointerClick />,
   other: <ShieldQuestion />
 }
 

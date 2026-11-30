@@ -11,27 +11,34 @@ import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { approvalsForRun, approveForRun, browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
+import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
 import { answerApproval } from './agent/approvals'
+import { blockedBy } from './browser/guard'
+import type { ApprovalRequest } from '@shared/types'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
+browser.setGuard({
+  blockedSites: () => getSettings().blockedSites ?? [],
+  confirmEnabled: () => getSettings().browserConfirm !== false,
+  confirm: (runId, request) => confirmForRun(runId, request, (r) => notifyApproval(runId, r))
+})
+
+/** The user may be in another app while a long run waits on them. */
+function notifyApproval(runId: string, request: ApprovalRequest) {
+  if (!win || win.isFocused() || !Notification.isSupported()) return
+  const n = new Notification({ title: `${labelForRun(runId)} needs your OK`, body: `${request.title}: ${request.detail.split('\n')[0].slice(0, 120)}` })
+  n.on('click', () => {
+    if (win?.isMinimized()) win.restore()
+    win?.focus()
+  })
+  n.show()
+}
 const bridge = new ToolBridge(browser, {
   labelForRun,
   browserForRun,
   approvalsForRun,
-  approve: (runId, tool, input) =>
-    approveForRun(runId, tool, input, (request) => {
-      // The user may be in another app while a long run waits on them.
-      if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: `${labelForRun(runId)} needs your OK`, body: `${request.title}: ${request.detail.split('\n')[0].slice(0, 120)}` })
-        n.on('click', () => {
-          if (win?.isMinimized()) win.restore()
-          win?.focus()
-        })
-        n.show()
-      }
-    }),
+  approve: (runId, tool, input) => approveForRun(runId, tool, input, (request) => notifyApproval(runId, request)),
   async callWorkyTool(name, args, runId) {
     const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError })
     if (name === 'worky_open_file') {
@@ -146,9 +153,23 @@ function createWindow() {
 
 function guardWebview(contents: WebContents) {
   if (contents.getType() !== 'webview') return
+  // Sites the user blocked stay blocked, however the page gets there (links, redirects, scripts).
+  const blocked = (url: string) => {
+    const site = blockedBy(url, getSettings().blockedSites ?? [])
+    if (site) {
+      browser.noteBlocked(site)
+      win?.webContents.send('browser:blocked', site)
+    }
+    return site
+  }
+  const guard = (e: Electron.Event, url: string) => {
+    if (blocked(url)) e.preventDefault()
+  }
+  contents.on('will-navigate', guard)
+  contents.on('will-redirect', guard)
   // Popups and target=_blank links stay inside the agent browser.
   contents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) contents.loadURL(url)
+    if (/^https?:/i.test(url) && !blocked(url)) contents.loadURL(url)
     return { action: 'deny' }
   })
 }

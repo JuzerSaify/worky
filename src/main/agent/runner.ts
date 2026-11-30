@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
 import { ADAPTERS, APPROVAL_TOOL, type McpLaunch } from '../providers/adapters'
-import { endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
+import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
@@ -74,6 +74,13 @@ export function approveForRun(runId: string, tool: string, input: Record<string,
   const run = runs.get(runId)
   if (!run || run.canceled) return Promise.resolve({ behavior: 'deny', message: 'This run has ended.' })
   return requestApproval(runId, tool, input, run.send, onAsk)
+}
+
+/** A browser step that needs the user's OK (purchase, send, delete). */
+export function confirmForRun(runId: string, request: { title: string; detail: string; reason?: string }, onAsk?: (r: ApprovalRequest) => void) {
+  const run = runs.get(runId)
+  if (!run || run.canceled) return Promise.resolve('denied' as const)
+  return confirmAction(runId, { tool: 'browser', kind: 'browser', ...request }, run.send, onAsk)
 }
 
 export function cwdForRun(runId: string): string {

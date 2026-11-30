@@ -42,6 +42,10 @@ export interface Settings {
   checkpoints: boolean
   /** Balanced mode: ask in the chat before actions outside the safe list (Claude Code). */
   approvals: boolean
+  /** Ask before an agent buys, sends or deletes something in the Worky browser. */
+  browserConfirm: boolean
+  /** Sites agents may not open in the Worky browser (domain, subdomains included). */
+  blockedSites: string[]
   providers: Record<ProviderId, ProviderConfig>
 }
 
@@ -148,7 +152,7 @@ export interface ApprovalRequest {
   id: string
   /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
   tool: string
-  kind: 'command' | 'edit' | 'web' | 'mcp' | 'other'
+  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'other'
   /** Short sentence: "Run a command", "Edit config.json". */
   title: string
   /** The command, path, URL or arguments, shown in a code box. */
@@ -246,6 +250,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoFallback: true,
   checkpoints: true,
   approvals: true,
+  browserConfirm: true,
+  blockedSites: [],
   providers: {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },
