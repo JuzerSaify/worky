@@ -20,6 +20,13 @@ import { activeConnectorDefs, connectorsForRun, type RunConnector } from '../con
 import { connectorsMentioned, scopeConnectors } from '@shared/connectors'
 import { pressure } from '@shared/usage'
 import { limitsFor, recordRun, refreshLimits, setLimits } from '../usage'
+import { memoryForRun, remember } from '../memory'
+import { explicitMemory, memoryLines } from '@shared/memory'
+import { discoverSkills } from '../skills'
+import { skillsForAgent } from '@shared/skills'
+import { environmentLine, projectFacts } from './context'
+import { cachedLocalServers, localServers } from '../local'
+import { LOCAL_AGENT_ORDER, LOCAL_LABEL, agentsForServer, parseLocalModelId } from '@shared/local'
 
 type Send = (e: AgentEvent) => void
 
@@ -85,6 +92,11 @@ function buildMcp(runId: string, bridge: ToolBridge, connectors: RunConnector[])
   return { ...launch, remotes, claudeConfigFile: file }
 }
 
+/** The agent a run is using right now. */
+export function providerForRun(runId: string): ProviderId | undefined {
+  return runs.get(runId)?.plan?.provider
+}
+
 export function labelForRun(runId: string): string {
   const plan = runs.get(runId)?.plan
   return plan ? PROVIDERS[plan.provider].name : 'Worky'
@@ -141,6 +153,15 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now(), send, approvals: false, attemptText: '' }
   runs.set(req.runId, run)
   holdAwake()
+  // "Remember that…" / "From now on…" in the person's own words: Worky saves it, whichever agent runs.
+  const settingsNow = getSettings()
+  if (settingsNow.memory?.enabled !== false) {
+    const wanted = explicitMemory(req.prompt, Boolean(req.cwd))
+    if (wanted) {
+      const saved = remember(wanted.text, wanted.scope, { project: req.cwd, source: 'user' })
+      if (saved.item) send({ type: 'notice', runId: req.runId, level: 'info', message: `Saved to ${wanted.scope === 'project' ? 'project' : 'your'} memory: “${saved.item.text}”` })
+    }
+  }
   startApprovals(req.runId, req.allowRules)
   const tried: ProviderId[] = []
   const t0 = Date.now()
@@ -189,7 +210,11 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     }
     // A request that names a connected app goes to an agent that can use connectors.
     // …and Worky's own choice steers away from agents close to their plan limits.
-    const needs = { connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0, pressure: (p: ProviderId) => pressure(limitsFor(p)) }
+    const needs: Parameters<typeof planRun>[5] = {
+      connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0,
+      pressure: (p: ProviderId) => pressure(limitsFor(p)),
+      local: quickLocalModel(settings, available)
+    }
     for (;;) {
       const plan = planRun(req, settings, available, tried, effortsFor, needs)
       if (!plan) {
@@ -206,6 +231,23 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         })
         await finish('error')
         return
+      }
+      // A model on this computer: check its server answers before starting the agent.
+      const local = parseLocalModelId(plan.model)
+      if (local) {
+        const problem = await localProblem(local, plan.provider)
+        if (problem) {
+          const onAuto = (req.provider ?? settings.defaultProvider) === 'auto'
+          if (onAuto && !needs.noLocal) {
+            needs.noLocal = true
+            send({ type: 'notice', runId: req.runId, level: 'info', message: `${problem} Using ${PROVIDERS[plan.provider].name}'s own model instead.` })
+            continue
+          }
+          send({ type: 'error', runId: req.runId, message: `${problem} Start it, or pick another model in the model menu.` })
+          await finish('error')
+          return
+        }
+        plan.local = local.server
       }
       tried.push(plan.provider)
       // Name the model in the plan so the chat header can show it ("Claude Code · Opus 5.5").
@@ -322,21 +364,41 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const cwd = req.cwd || homedir()
     run.cwd = cwd
     const argsSafe = canPassArgsSafely(status.path)
-    const sessionId = req.sessions?.[plan.provider]
+    const localModel = parseLocalModelId(plan.model)
+    const local = localModel ? { ...localModel, url: localUrl(settings, localModel.server) } : undefined
+    // Local runs start fresh with the chat as context: cloud sessions can't move to a local model
+    // (or back) safely, and the agent's own session stays untouched for its next cloud turn.
+    const sessionId = local ? undefined : req.sessions?.[plan.provider]
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
     const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
     // Connected apps reach the agent through Worky's loopback proxy (MCP-capable agents only).
-    const connected = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? await connectorsForRun().catch(() => []) : []
+    // Local models get a lean setup: fewer tools and a shorter brief keep small models on task.
+    const connected = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url && !local ? await connectorsForRun().catch(() => []) : []
     registerConnectors(connected)
     // Claude Code loads MCP tools on demand; the others get only the apps this chat is about.
     const recent = [req.prompt, ...(req.history ?? []).slice(-6).map((h) => h.text)].join('\n')
     const connectors = scopeConnectors(connected, recent, activeConnectorDefs(), plan.provider === 'claude')
+    // Context every agent starts with: the machine and date, the project's facts, memory and skills.
+    const memoryOn = settings.memory?.enabled !== false
+    const mem = memoryOn ? memoryForRun(req.cwd ?? null) : { global: [], project: [] }
+    const [facts, skills] = await Promise.all([
+      projectFacts(cwd, plan.provider).catch(() => ({ lines: [] as string[] })),
+      settings.skills?.share !== false ? discoverSkills(req.cwd ?? null).catch(() => []) : Promise.resolve([])
+    ])
+    const memoryBudget = local ? 600 : 1600
+    const useMcp = PROVIDERS[plan.provider].supportsBrowserTools && Boolean(bridge.url) && (!local || plan.browserTools)
     const instructions = workyInstructions({
+      environment: environmentLine(),
+      facts: facts.lines,
+      memory: { global: memoryLines(mem.global, memoryBudget), project: memoryLines(mem.project, memoryBudget) },
+      canRemember: memoryOn && settings.memory?.autoSave !== false && useMcp,
+      skills: local ? [] : skillsForAgent(skills, plan.provider, settings.skills?.disabled).slice(0, 40),
+      local: Boolean(local),
       mode,
       cwd,
       plan,
       userName: settings.userName,
-      workyTools: PROVIDERS[plan.provider].supportsBrowserTools,
+      workyTools: useMcp,
       connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
       projectInstructions: req.cwd ? settings.projects?.[req.cwd]?.instructions : undefined,
       otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
@@ -346,7 +408,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const userPrompt = handoffPrompt(req.prompt, plan.provider, Boolean(sessionId), req.history, run.handoff)
     const prompt = fold && !sessionId ? withContext(userPrompt, instructions) : userPrompt
     // Every MCP-capable agent gets the Worky tools; browser tools are added only when the task needs the web.
-    const mcp = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url ? buildMcp(req.runId, bridge, connectors) : undefined
+    const mcp = useMcp ? buildMcp(req.runId, bridge, connectors) : undefined
 
     // The model id the CLI expects (Antigravity: the effort variant) and whether --effort applies.
     const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort, { flags: status.flags, noVariant: opts.noVariant })
@@ -366,12 +428,17 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       passEffort: resolved.passEffort,
       approvalTool: settings.approvals !== false ? APPROVAL_TOOL : undefined,
       allowRules: req.allowRules,
-      images: req.images
+      // A local model only gets images it can read; the others still see the paths in the message.
+      images: local && localVision(localModel!) !== true ? undefined : req.images,
+      local
     })
     run.approvals = inv.args.includes('--permission-prompt-tool')
 
     run.attemptText = ''
     const relay: Send = (e) => {
+      if (local && e.type === 'session') return
+      if (local && e.type === 'usage') e = { ...e, costUsd: undefined }
+      if (local && e.type === 'limits') return
       if (e.type === 'error') errors.push(e.message)
       else if (e.type === 'limits') setLimits(e.provider, e.windows)
       else {
@@ -468,4 +535,49 @@ export function cancelRun(runId: string) {
 
 export function cancelAll() {
   for (const id of runs.keys()) cancelRun(id)
+}
+
+// ───────────────────────────── Local models ─────────────────────────────
+
+function localUrl(settings: ReturnType<typeof getSettings>, server: 'ollama' | 'lmstudio'): string {
+  const url = server === 'ollama' ? settings.local?.ollamaUrl || 'http://127.0.0.1:11434' : settings.local?.lmstudioUrl || 'http://127.0.0.1:1234'
+  return url.replace(/\/+$/, '')
+}
+
+function localVision(m: { server: 'ollama' | 'lmstudio'; name: string }): boolean | undefined {
+  return cachedLocalServers()
+    .find((s) => s.server === m.server)
+    ?.models.find((x) => x.name === m.name)?.vision
+}
+
+/** Why a local model can't run right now, or null when its server is up and has it. */
+async function localProblem(m: { server: 'ollama' | 'lmstudio'; name: string }, provider: ProviderId): Promise<string | null> {
+  const settings = getSettings()
+  const name = LOCAL_LABEL[m.server]
+  if (settings.local?.enabled === false) return `Local models are turned off in Settings.`
+  const servers = await localServers(settings.local).catch(() => [])
+  const server = servers.find((s) => s.server === m.server)
+  if (!server?.running) return `${name} isn't running at ${localUrl(settings, m.server)}.`
+  if (!agentsForServer(server).includes(provider)) {
+    return provider === 'claude' && m.server === 'ollama'
+      ? `Claude Code needs Ollama ${'0.14'} or newer for local models (this is ${server.version ?? 'older'}).`
+      : `${PROVIDERS[provider].name} can't run ${name} models.`
+  }
+  const model = server.models.find((x) => x.name === m.name)
+  if (!model) return `${name} doesn't have ${m.name} (pull it first).`
+  if (model.tools === false) return `${m.name} can't call tools, so agents can't run it.`
+  return null
+}
+
+/** The local model for quick questions, when it's set, its server is up, and an agent can run it. */
+function quickLocalModel(settings: ReturnType<typeof getSettings>, available: ProviderId[]): { model: string; label: string; agents: ProviderId[] } | undefined {
+  if (settings.local?.enabled === false) return undefined
+  const m = parseLocalModelId(settings.local?.quickModel)
+  if (!m) return undefined
+  const server = cachedLocalServers().find((s) => s.server === m.server && s.running)
+  const model = server?.models.find((x) => x.name === m.name)
+  if (!server || !model || model.tools === false) return undefined
+  const can = agentsForServer(server)
+  const agents = LOCAL_AGENT_ORDER.filter((p) => can.includes(p) && available.includes(p))
+  return agents.length ? { model: settings.local.quickModel, label: m.name, agents } : undefined
 }

@@ -12,13 +12,17 @@ import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { checkForUpdates, downloadUpdate, initUpdater, installUpdate, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, startRun } from './agent/runner'
+import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun } from './agent/runner'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
 import { answerApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
 import { initUsage, refreshLimits, usageSnapshot } from './usage'
+import { editMemory, forget, forgetAll, initMemory, remember, snapshot as memorySnapshot } from './memory'
+import { discoverSkills } from './skills'
+import { localServers } from './local'
+import { homedir } from 'node:os'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
 
 let win: BrowserWindow | null = null
@@ -60,6 +64,16 @@ const bridge = new ToolBridge(browser, {
       if ('error' in artifact) return reply(artifact.error, true)
       if (!sendForRun(runId, { type: 'artifact', runId, artifact })) return reply('This run has ended.', true)
       return reply(`Published “${artifact.title}” (${artifact.type}, id "${artifact.id}") to the user's Artifacts panel. Reuse the id to publish a new version.`)
+    }
+    if (name === 'worky_remember') {
+      const settings = getSettings()
+      if (settings.memory?.enabled === false || settings.memory?.autoSave === false) return reply('Memory saving is turned off in Worky settings, so nothing was saved.')
+      const scope = args.scope === 'project' ? 'project' : 'global'
+      const project = cwdForRun(runId)
+      const hasProject = Boolean(project) && project !== homedir()
+      const res = remember(String(args.text ?? ''), scope === 'project' && hasProject ? 'project' : 'global', { project: hasProject ? project : null, source: 'agent', agent: providerForRun(runId) })
+      if (res.error) return reply(res.error, true)
+      return reply(res.updated ? 'Already in memory; refreshed it.' : `Saved to ${scope === 'project' && hasProject ? 'project' : 'user'} memory.`)
     }
     if (name === 'worky_notify') {
       if (!Notification.isSupported()) return reply('Notifications are not supported on this system.')
@@ -311,6 +325,13 @@ function registerIpc() {
   }
   ipcMain.handle('attach:saveImage', async (_e, bytes: Uint8Array, ext: string) => saveImage(bytes, ext))
   ipcMain.handle('attach:describe', (_e, paths: string[]) => (Array.isArray(paths) ? paths.slice(0, 20).map((p) => describeAttachment(String(p))) : []))
+  ipcMain.handle('local:servers', (_e, force?: boolean) => localServers(getSettings().local, force === true))
+  ipcMain.handle('memory:list', () => memorySnapshot())
+  ipcMain.handle('memory:add', (_e, scope: 'global' | 'project', text: string, project?: string) => remember(String(text ?? ''), scope === 'project' ? 'project' : 'global', { project: project ?? null, source: 'user' }))
+  ipcMain.handle('memory:edit', (_e, id: string, text: string) => editMemory(String(id), String(text ?? '')))
+  ipcMain.handle('memory:forget', (_e, id: string) => forget(String(id)))
+  ipcMain.handle('memory:clear', (_e, scope: 'global' | 'all') => forgetAll(scope === 'all' ? 'all' : 'global'))
+  ipcMain.handle('skills:list', (_e, project?: string | null, force?: boolean) => discoverSkills(project ?? null, force === true))
   ipcMain.handle('usage:get', () => usageSnapshot())
   ipcMain.handle('usage:refresh', async () => {
     await refreshLimits(['codex', 'agy'], true)
@@ -442,6 +463,7 @@ if (!app.requestSingleInstanceLock()) {
     initArtifactProtocol()
     initConnectors((snap) => win?.webContents.send('connectors:changed', snap))
     initUsage((snap) => win?.webContents.send('usage:changed', snap))
+    initMemory((snap) => win?.webContents.send('memory:changed', snap))
     registerIpc()
     await bridge.start()
     createWindow()

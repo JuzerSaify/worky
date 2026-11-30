@@ -18,6 +18,7 @@ import {
   Attachment01Icon,
   BookOpen01Icon,
   BookOpen02Icon,
+  BookBookmark01Icon,
   BotIcon,
   BrainIcon,
   BrowserIcon,
@@ -54,6 +55,7 @@ import {
   GridTableIcon,
   Home01Icon,
   HourglassIcon,
+  LaptopIcon,
   Image01Icon,
   InformationCircleIcon,
   KeyboardIcon,
@@ -156,6 +158,7 @@ export const Atom = icon(Atom02Icon as IconNode, 'Atom')
 export const Ban = icon(UnavailableIcon as IconNode, 'Ban')
 export const Bell = icon(Notification01Icon as IconNode, 'Bell')
 export const BookOpen = icon(BookOpen01Icon as IconNode, 'BookOpen')
+export const BookMarked = icon(BookBookmark01Icon as IconNode, 'BookMarked')
 export const BookOpenText = icon(BookOpen02Icon as IconNode, 'BookOpenText')
 export const Bot = icon(BotIcon as IconNode, 'Bot')
 export const Brain = icon(BrainIcon as IconNode, 'Brain')
@@ -199,6 +202,7 @@ export const History = icon(Clock04Icon as IconNode, 'History')
 export const Hourglass = icon(HourglassIcon as IconNode, 'Hourglass')
 export const House = icon(Home01Icon as IconNode, 'House')
 export const Info = icon(InformationCircleIcon as IconNode, 'Info')
+export const Laptop = icon(LaptopIcon as IconNode, 'Laptop')
 export const Keyboard = icon(KeyboardIcon as IconNode, 'Keyboard')
 export const Layers = icon(Layers01Icon as IconNode, 'Layers')
 export const ListTodo = icon(CheckListIcon as IconNode, 'ListTodo')

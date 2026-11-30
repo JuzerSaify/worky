@@ -14,7 +14,14 @@ function merge(raw: Partial<Settings>): Settings {
   for (const id of PROVIDER_IDS) {
     providers[id] = { ...DEFAULT_SETTINGS.providers[id], ...(raw.providers?.[id] ?? {}) }
   }
-  return { ...DEFAULT_SETTINGS, ...raw, providers }
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    providers,
+    memory: { ...DEFAULT_SETTINGS.memory, ...(raw.memory ?? {}) },
+    skills: { ...DEFAULT_SETTINGS.skills, ...(raw.skills ?? {}) },
+    local: { ...DEFAULT_SETTINGS.local, ...(raw.local ?? {}) }
+  }
 }
 
 export function getSettings(): Settings {

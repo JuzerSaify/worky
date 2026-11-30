@@ -50,7 +50,21 @@ export interface Settings {
   autoUpdate: boolean
   /** Per-project settings, by folder path. */
   projects: Record<string, ProjectSettings>
+  /** Worky memory: facts agents carry between chats. */
+  memory: { enabled: boolean; autoSave: boolean }
+  /** Share the agent skills Worky finds with every agent. */
+  skills: { share: boolean; disabled: string[] }
+  /** Local model servers (Ollama, LM Studio). */
+  local: LocalSettings
   providers: Record<ProviderId, ProviderConfig>
+}
+
+export interface LocalSettings {
+  enabled: boolean
+  ollamaUrl: string
+  lmstudioUrl: string
+  /** On Auto, answer quick questions with this local model ("local:ollama:…"); '' = off. */
+  quickModel: string
 }
 
 export interface ProjectSettings {
@@ -118,6 +132,8 @@ export interface ModelOption {
   baseModel?: string
   /** Why the effort can't be chosen, when efforts is empty. */
   effortNote?: string
+  /** A model running on this computer, and the server it runs on. */
+  local?: 'ollama' | 'lmstudio'
 }
 
 export interface ProviderModels {
@@ -138,6 +154,8 @@ export interface RunPlan {
   category: TaskCategory
   reason: string
   browserTools: boolean
+  /** The model runs on this computer (Ollama or LM Studio), not the agent's cloud. */
+  local?: 'ollama' | 'lmstudio'
 }
 
 export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'writing' | 'files'
@@ -183,6 +201,8 @@ export interface HistoryEntry {
   agent?: ProviderId
   /** Files that turn changed. */
   files?: string[]
+  /** That turn ran on a local model (outside the agent's own session). */
+  local?: boolean
 }
 
 /** How an artifact is rendered in the workspace panel. */
@@ -322,6 +342,9 @@ export const DEFAULT_SETTINGS: Settings = {
   workspace: null,
   recentWorkspaces: [],
   projects: {},
+  memory: { enabled: true, autoSave: true },
+  skills: { share: true, disabled: [] },
+  local: { enabled: true, ollamaUrl: 'http://127.0.0.1:11434', lmstudioUrl: 'http://127.0.0.1:1234', quickModel: '' },
   browserTools: true,
   autoFallback: true,
   checkpoints: true,

@@ -1,4 +1,7 @@
 import { PROVIDERS } from '@shared/providers'
+import { getSettings } from '../settings'
+import { cachedLocalServers, localServers } from '../local'
+import { localModelOptions, localOption, parseLocalModelId } from '@shared/local'
 import { EFFORT_LEVELS, PROVIDER_IDS, type EffortLevel, type ModelOption, type ProviderId, type ProviderModels } from '@shared/types'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -335,6 +338,15 @@ function refresh(id: ProviderId): Promise<ProviderModels | null> {
  * TTL (they're refreshed in the background), so a run never waits on a CLI's model listing.
  */
 export async function listModels(force = false): Promise<ProviderModels[]> {
+  const [cloud, servers] = await Promise.all([listCloudModels(force), localServers(getSettings().local, force).catch(() => [])])
+  // Models on this computer join the menus of the agents that can run them.
+  return cloud.map((m) => {
+    const local = localModelOptions(servers, m.provider)
+    return local.length ? { ...m, models: [...m.models, ...local] } : m
+  })
+}
+
+async function listCloudModels(force: boolean): Promise<ProviderModels[]> {
   const out = await Promise.all(
     PROVIDER_IDS.map(async (id) => {
       const hit = cache.get(id)
@@ -349,6 +361,13 @@ export async function listModels(force = false): Promise<ProviderModels[]> {
 }
 
 export function modelOption(provider: ProviderId, id: string): ModelOption | undefined {
+  const local = parseLocalModelId(id)
+  if (local) {
+    const known = cachedLocalServers()
+      .find((s) => s.server === local.server)
+      ?.models.find((m) => m.name === local.name)
+    return localOption(known ?? { id, name: local.name, server: local.server })
+  }
   return cache.get(provider)?.models.find((m) => m.id === id)
 }
 
@@ -368,6 +387,9 @@ export function resolveRunModel(
   effort: EffortLevel,
   opts: { flags?: string[]; noVariant?: boolean } = {}
 ): { model?: string; label?: string; passEffort: boolean } {
+  // A model on this computer: the adapter points the agent at the local server; effort doesn't apply.
+  const local = parseLocalModelId(model)
+  if (local) return { model, label: local.name, passEffort: false }
   const opt = modelOption(provider, model)
   const label = opt?.id ? opt.label : undefined
   if (provider === 'opencode' && !opts.flags?.includes('--variant') && opts.flags) {

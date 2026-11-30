@@ -1,5 +1,6 @@
 import { PROVIDERS } from '@shared/providers'
 import type { HistoryEntry, ProviderId, RunPlan, WorkMode } from '@shared/types'
+import type { SkillInfo } from '@shared/skills'
 
 /** Progress from an agent that stopped partway, for the one taking over. */
 export interface Handoff {
@@ -20,13 +21,27 @@ export function workyInstructions(opts: {
   otherConnectors?: string[]
   /** The user's instructions for this project. */
   projectInstructions?: string
+  /** "Today is …, the computer runs …". */
+  environment?: string
+  /** Project facts: stack, commands, git state, notes files. */
+  facts?: string[]
+  /** Memory lines ("- …"), already within budget. */
+  memory?: { global: string[]; project: string[] }
+  /** The agent can save memories (worky_remember). */
+  canRemember?: boolean
+  /** Skills from other agents' folders, to read when a task matches. */
+  skills?: SkillInfo[]
+  /** The model runs on this computer: keep the brief short. */
+  local?: boolean
 }): string {
-  const { mode, cwd, plan, userName, workyTools, connectors = [], otherConnectors = [], projectInstructions } = opts
+  const { mode, cwd, plan, userName, workyTools, connectors = [], otherConnectors = [], projectInstructions, environment, facts = [], memory, canRemember, skills = [], local } = opts
   const lines = [
     'You are working inside Worky, a desktop super-agent app. The user reads your replies as Markdown in a chat, next to a workspace panel with their Files and a live Browser.',
     `Task type: ${mode === 'code' ? 'software engineering in the workspace' : 'knowledge work — research, writing, documents, files and the web'}.`,
     `Workspace: ${cwd}`,
     userName ? `The user's name is ${userName}.` : '',
+    environment ?? '',
+    ...(facts.length ? ['Project facts:', ...facts.map((f) => `- ${f}`)] : []),
     '',
     'How to work:',
     '- Understand the goal first. For multi-step work, state a short plan, then carry it out end to end without pausing for routine confirmation.',
@@ -35,6 +50,9 @@ export function workyInstructions(opts: {
     '- Keep replies clean and skimmable: short paragraphs, headings only when they help, fenced code blocks with a language tag.',
     '- Ask before anything destructive or irreversible: deleting files, force-pushing, sending emails or messages, purchases, changing account settings.'
   ]
+  if (local) {
+    lines.push('- You run on a model on the user\'s own computer. Stay focused: answer directly, read only the files you need, and keep tool calls few.')
+  }
   if (mode === 'cowork') {
     lines.push('- Produce real deliverables. When asked for a document, sheet or report, write it as a file in the workspace.')
   }
@@ -60,6 +78,24 @@ export function workyInstructions(opts: {
       ...connectors.map((c) => `- ${c.name} [${c.id}]${c.tools ? ` — ${c.tools} tools` : ''}`),
       '- When the task involves one of these apps, use its tools directly rather than asking the user to copy data across or opening its website.',
       '- Read before you write. Creating, changing or deleting records, sending messages and payments act on the user\'s real account: confirm those first unless the user clearly asked for that exact change.'
+    )
+  }
+  if (memory && (memory.global.length || memory.project.length)) {
+    lines.push('', 'Memory (lasting facts from earlier chats; act on them without repeating them back):')
+    if (memory.global.length) lines.push('About the user:', ...memory.global)
+    if (memory.project.length) lines.push('About this project:', ...memory.project)
+  }
+  if (canRemember) {
+    lines.push(
+      '',
+      'When the user states a lasting preference, corrects how you work, or you settle a project convention or decision, save it with worky_remember (one short sentence; scope "user" or "project"). Skip task details, one-off context and secrets. Do not announce routine saves.'
+    )
+  }
+  if (skills.length) {
+    lines.push(
+      '',
+      "Skills (the user's reusable playbooks from their agents' skill folders): when a task matches one, read its SKILL.md first and follow it.",
+      ...skills.map((s) => `- ${s.name}: ${s.description.slice(0, 160)} (${s.path})`)
     )
   }
   if (projectInstructions?.trim()) {
@@ -104,14 +140,14 @@ export function handoffPrompt(prompt: string, provider: ProviderId, hasSession: 
   if (hasSession) {
     let last = -1
     history.forEach((h, i) => {
-      if (h.role === 'assistant' && h.agent === provider) last = i
+      if (h.role === 'assistant' && h.agent === provider && !h.local) last = i
     })
     missed = last >= 0 ? history.slice(last + 1) : history
   }
   const blocks: string[] = []
   if (missed.length) {
     const lines = missed.map((h) => {
-      const who = h.role === 'user' ? 'User' : AGENT_NAME(h.agent)
+      const who = h.role === 'user' ? 'User' : `${AGENT_NAME(h.agent)}${h.local ? ' (local model)' : ''}`
       const files = h.files?.length ? `\n(Changed: ${h.files.join(', ')})` : ''
       return `${who}: ${h.text}${files}`
     })

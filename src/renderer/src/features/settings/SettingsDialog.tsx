@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, ExternalLink, Folder, Gauge, Globe, Info, Monitor, Moon, Palette, Plug, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Plug, Sun, User, SlidersHorizontal, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
 import { ConnectorsSettings } from '../connectors/ConnectorsSettings'
+import { MemorySettings } from '../memory/MemorySettings'
+import { SkillsSettings } from '../skills/SkillsSettings'
+import { LocalSettings } from '../local/LocalSettings'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
@@ -23,6 +26,9 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> =
   { id: 'connectors', label: 'Connectors', icon: <Plug /> },
   { id: 'usage', label: 'Usage', icon: <Gauge /> },
   { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
+  { id: 'local', label: 'Local models', icon: <Laptop /> },
+  { id: 'memory', label: 'Memory', icon: <Brain /> },
+  { id: 'skills', label: 'Skills', icon: <BookMarked /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
   { id: 'browser', label: 'Browser', icon: <Globe /> },
   { id: 'about', label: 'About', icon: <Info /> }
@@ -478,6 +484,9 @@ export function SettingsDialog() {
           {section === 'connectors' && <ConnectorsSettings />}
           {section === 'usage' && <UsageSettings />}
           {section === 'models' && <Models />}
+          {section === 'local' && <LocalSettings />}
+          {section === 'memory' && <MemorySettings />}
+          {section === 'skills' && <SkillsSettings />}
           {section === 'appearance' && <Appearance />}
           {section === 'browser' && <BrowserSettings />}
           {section === 'about' && <About />}

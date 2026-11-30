@@ -17,6 +17,7 @@ export function historyFor(messages: Message[], budget = 16_000): HistoryEntry[]
       role: m.role,
       text: clipped,
       agent: m.role === 'assistant' ? m.plan?.provider : undefined,
+      local: m.role === 'assistant' && m.plan?.local ? true : undefined,
       files: m.changes?.length ? m.changes.filter((f) => !m.undone?.includes(f.path)).map((f) => f.path).slice(0, 30) : undefined
     })
   }

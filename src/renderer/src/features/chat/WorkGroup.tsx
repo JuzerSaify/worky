@@ -66,7 +66,8 @@ const ICONS: Record<string, ReactNode> = {
   'Fetch page': <Globe />,
   'Web search': <Search />,
   'Update plan': <ListTodo />,
-  'Sub-agent': <Bot />
+  'Sub-agent': <Bot />,
+  'Saved to memory': <Brain />
 }
 
 /** A known tool's icon; other tools get a quiet dot rather than a generic wrench. */

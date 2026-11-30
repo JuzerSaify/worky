@@ -149,7 +149,14 @@ export function planRun(
   available: ProviderId[],
   exclude: ProviderId[] = [],
   effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts,
-  needs: { connectors?: boolean; pressure?: (p: ProviderId) => number } = {}
+  needs: {
+    connectors?: boolean
+    pressure?: (p: ProviderId) => number
+    /** A local model for quick questions on Auto, and the agents that can run it. */
+    local?: { model: string; label: string; agents: ProviderId[] }
+    /** The local server isn't answering: use the agents' own models. */
+    noLocal?: boolean
+  } = {}
 ): RunPlan | null {
   const pool = available.filter((p) => !exclude.includes(p))
   if (pool.length === 0) return null
@@ -201,8 +208,27 @@ export function planRun(
     cls.category === 'research' ||
     RX.site.test(req.prompt) ||
     /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
+  let model = settings.providers[provider].model || undefined
+  if (needs.noLocal && model?.startsWith('local:')) model = undefined
+  // Quick questions on Auto can go to a model on this computer: free, private, no plan usage.
+  // Only for short chats with no web, apps or images, which small local models handle well.
+  const quickLocal =
+    requested === 'auto' &&
+    !needs.noLocal &&
+    needs.local &&
+    cls.category === 'quick' &&
+    !needsBrowser &&
+    !needs.connectors &&
+    !req.images?.length &&
+    (req.history?.length ?? 0) <= 8
+      ? needs.local.agents.find((p) => pool.includes(p))
+      : undefined
+  if (quickLocal) {
+    provider = quickLocal
+    model = needs.local!.model
+    why = `answered on your computer with ${needs.local!.label}`
+  }
   const browserTools = settings.browserTools && PROVIDERS[provider].supportsBrowserTools && needsBrowser
-  const model = settings.providers[provider].model || undefined
 
   const extra = cls.signals.filter((s) => s !== cls.category)
   const effortLabel = EFFORT_META[effort].label

@@ -27,7 +27,7 @@ export const HELP: Record<ProviderId, HelpSpec> = {
     args: ['exec', '--help'],
     required: [['--json']],
     effort: '--config',
-    watch: ['--config', '--sandbox', '--skip-git-repo-check', '--model', '--image']
+    watch: ['--config', '--sandbox', '--skip-git-repo-check', '--model', '--image', '--oss', '--local-provider']
   },
   agy: {
     args: ['--help'],

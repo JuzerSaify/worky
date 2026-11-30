@@ -29,6 +29,19 @@ export const WORKY_TOOLS: ToolDef[] = [
     }
   },
   {
+    name: 'worky_remember',
+    description:
+      "Save a lasting fact to Worky's memory so future chats, with any agent, start out knowing it. Use it for preferences the user states (\"I use pnpm\", \"keep replies short\"), corrections to how you work, and a project's conventions or decisions. scope \"user\" is about the user everywhere; \"project\" applies only to this project. One short sentence each. Never save task details, temporary context, passwords or keys.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The fact, as one short sentence' },
+        scope: { type: 'string', enum: ['user', 'project'], description: 'user = about the user; project = this project only' }
+      },
+      required: ['text']
+    }
+  },
+  {
     name: 'worky_notify',
     description: 'Send a desktop notification. Use once when a long task (several minutes) finishes or when you are blocked on the user.',
     inputSchema: {

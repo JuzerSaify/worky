@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, MessageSquare, Pencil, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from '@/components/icons'
+import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, Laptop, MessageSquare, Pencil, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from '@/components/icons'
 import { useThreads } from '@/store/threads'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortLevel, type EffortMode, type ModelOption, type ProviderId } from '@shared/types'
@@ -95,7 +95,10 @@ export function ModelPicker() {
           const ready = Boolean(st?.installed && settings.providers[id].enabled)
           const paused = ready && st?.limitedUntil && st.limitedUntil > Date.now()
           const list = models[id]?.models ?? []
+          const cloud = list.filter((m) => !m.local)
+          const local = list.filter((m) => m.local)
           const chosen = selectedModel({ models, settings }, id)
+          const count = Math.max(cloud.length - 1, 1)
           if (!ready || !list.length) {
             return (
               <DropdownMenuItem key={id} disabled className="gap-3 rounded-lg py-2">
@@ -116,7 +119,11 @@ export function ModelPicker() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13.5px] font-medium">{PROVIDERS[id].name}</span>
                   <span className={cn('block truncate text-xs', paused ? 'text-warning' : 'text-muted-foreground')}>
-                    {paused ? `Usage limit · back about ${resetTime(st!.limitedUntil!)}` : current === id && chosen ? chosen.label : `${list.length - 1 > 0 ? list.length - 1 : 1} model${list.length - 1 === 1 ? '' : 's'}`}
+                    {paused
+                      ? `Usage limit · back about ${resetTime(st!.limitedUntil!)}`
+                      : current === id && chosen
+                        ? `${chosen.label}${chosen.local ? ' · on this computer' : ''}`
+                        : `${count} model${count === 1 ? '' : 's'}${local.length ? ` · ${local.length} local` : ''}`}
                   </span>
                 </span>
                 {!paused && <LimitMeter id={id} />}
@@ -126,7 +133,7 @@ export function ModelPicker() {
                   {PROVIDERS[id].name}
                   <span className="font-normal">{models[id]?.source === 'cli' ? 'From your CLI' : 'From the docs'}</span>
                 </DropdownMenuLabel>
-                {list.map((m) => (
+                {cloud.map((m) => (
                   <DropdownMenuItem key={m.id || 'default'} className="gap-3 rounded-lg py-2" onSelect={() => pick(id, m)}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-medium">{m.label}</span>
@@ -136,6 +143,24 @@ export function ModelPicker() {
                     <Check className={cn('size-4 shrink-0', current === id && chosen?.id === m.id ? 'opacity-100' : 'opacity-0')} />
                   </DropdownMenuItem>
                 ))}
+                {local.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Laptop className="size-3.5" /> On this computer
+                    </DropdownMenuLabel>
+                    {local.map((m) => (
+                      <DropdownMenuItem key={m.id} className="gap-3 rounded-lg py-2" onSelect={() => pick(id, m)}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-medium">{m.label}</span>
+                          {m.description && <span className="block truncate text-xs text-muted-foreground">{m.description}</span>}
+                        </span>
+                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Local</span>
+                        <Check className={cn('size-4 shrink-0', current === id && chosen?.id === m.id ? 'opacity-100' : 'opacity-0')} />
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                )}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )

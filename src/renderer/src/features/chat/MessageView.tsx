@@ -192,7 +192,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
                 <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
                 <span className="text-muted-foreground">
                   {plan.modelLabel ? `${plan.modelLabel}${SEP}` : ''}
-                  {EFFORT_META[plan.effort].label} effort
+                  {plan.local ? 'On this computer' : `${EFFORT_META[plan.effort].label} effort`}
                 </span>
               </span>
             </TooltipTrigger>

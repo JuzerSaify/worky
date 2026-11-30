@@ -37,6 +37,8 @@ export interface AdapterContext {
   allowRules?: string[]
   /** Images attached to the message (absolute paths). */
   images?: string[]
+  /** Run on a model served from this computer instead of the agent's cloud. */
+  local?: { server: 'ollama' | 'lmstudio'; name: string; url: string }
 }
 
 /** The Worky MCP tool Claude Code calls for permission prompts. */
@@ -180,7 +182,8 @@ const WORKY_NAMES: Record<string, string> = {
   browser_ask_user: 'Handed you the browser',
   worky_open_file: 'Show file',
   worky_notify: 'Notify',
-  worky_artifact: 'Publish artifact'
+  worky_artifact: 'Publish artifact',
+  worky_remember: 'Saved to memory'
 }
 
 /** Names of the connectors a run can use (catalog and custom), set by the runner. */
@@ -321,8 +324,9 @@ const claude: Adapter = {
   build(ctx) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose']
     if (can(ctx, '--include-partial-messages')) args.push('--include-partial-messages')
-    if (ctx.passEffort !== false && can(ctx, '--effort')) args.push('--effort', ctx.plan.effort)
-    if (ctx.plan.model) args.push('--model', ctx.plan.model)
+    if (ctx.passEffort !== false && !ctx.local && can(ctx, '--effort')) args.push('--effort', ctx.plan.effort)
+    if (ctx.local) args.push('--model', ctx.local.name)
+    else if (ctx.plan.model) args.push('--model', ctx.plan.model)
     if (ctx.sessionId) args.push('--resume', ctx.sessionId)
     if (!ctx.foldInstructions) args.push('--append-system-prompt', ctx.instructions)
     args.push(...autonomyClaude(ctx.autonomy, ctx.allowRules))
@@ -332,7 +336,9 @@ const claude: Adapter = {
     const ask = ctx.autonomy === 'balanced' && ctx.mcp && ctx.approvalTool && can(ctx, '--permission-prompt-tool')
     if (ask) args.push('--permission-prompt-tool', ctx.approvalTool!)
     // A person may take a while to answer; keep Claude Code from timing the tool call out.
-    return { args, stdin: ctx.prompt, ...(ask ? { env: { MCP_TOOL_TIMEOUT: String(20 * 60_000) } } : {}) }
+    const env: Record<string, string> = ask ? { MCP_TOOL_TIMEOUT: String(20 * 60_000) } : {}
+    if (ctx.local) Object.assign(env, claudeLocalEnv(ctx.local))
+    return { args, stdin: ctx.prompt, ...(Object.keys(env).length ? { env } : {}) }
   },
   parser(runId, emit) {
     const join = new TextJoiner(runId, emit)
@@ -440,6 +446,46 @@ const claude: Adapter = {
   }
 }
 
+// ───────────────────────────── Local models ─────────────────────────────
+
+const DEFAULT_LOCAL_URL = { ollama: 'http://127.0.0.1:11434', lmstudio: 'http://127.0.0.1:1234' }
+
+function isDefaultUrl(l: NonNullable<AdapterContext['local']>): boolean {
+  const norm = (u: string) => u.replace('localhost', '127.0.0.1').replace(/\/+$/, '')
+  return norm(l.url) === DEFAULT_LOCAL_URL[l.server]
+}
+
+/** Claude Code on Ollama's Anthropic-compatible API (Ollama 0.14+). Every model slot is the local model. */
+export function claudeLocalEnv(l: NonNullable<AdapterContext['local']>): Record<string, string> {
+  return {
+    ANTHROPIC_BASE_URL: l.url,
+    ANTHROPIC_AUTH_TOKEN: 'ollama',
+    ANTHROPIC_API_KEY: '',
+    ANTHROPIC_MODEL: l.name,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: l.name,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: l.name,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: l.name,
+    CLAUDE_CODE_SUBAGENT_MODEL: l.name,
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+  }
+}
+
+/** OpenCode: the local server as an OpenAI-compatible provider with this one model. */
+export function opencodeLocalConfig(l: NonNullable<AdapterContext['local']>): Record<string, unknown> {
+  return {
+    provider: {
+      [l.server]: {
+        npm: '@ai-sdk/openai-compatible',
+        name: l.server === 'ollama' ? 'Ollama' : 'LM Studio',
+        options: { baseURL: `${l.url}/v1` },
+        models: { [l.name]: { name: l.name } }
+      }
+    },
+    model: `${l.server}/${l.name}`
+  }
+}
+
 // ───────────────────────────── Codex ─────────────────────────────
 
 function toml(v: string): string {
@@ -454,8 +500,16 @@ const codex: Adapter = {
     const args = ['exec']
     // Codex sees attached images itself (vision), not just their paths.
     if (ctx.images?.length && can(ctx, '--image')) args.push('--image', ctx.images.join(','))
-    args.push('--json', '--skip-git-repo-check', '-C', ctx.cwd, '--sandbox', sandbox, '-c', `model_reasoning_effort=${ctx.plan.effort}`)
-    if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    args.push('--json', '--skip-git-repo-check', '-C', ctx.cwd, '--sandbox', sandbox)
+    let env: Record<string, string> | undefined
+    if (ctx.local) {
+      // Codex's open-source mode talks to Ollama or LM Studio directly.
+      args.push('--oss', '--local-provider', ctx.local.server, '-m', ctx.local.name)
+      if (ctx.local.server === 'ollama' && !isDefaultUrl(ctx.local)) env = { CODEX_OSS_BASE_URL: `${ctx.local.url}/v1` }
+    } else {
+      args.push('-c', `model_reasoning_effort=${ctx.plan.effort}`)
+      if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    }
     if (ctx.mcp) {
       const env = Object.entries(ctx.mcp.env)
         .map(([k, v]) => `${k}=${toml(v)}`)
@@ -486,10 +540,10 @@ const codex: Adapter = {
     if (ctx.sessionId) args.push('resume', ctx.sessionId)
     if (ctx.argsSafe) {
       args.push(ctx.prompt)
-      return { args }
+      return { args, env }
     }
     args.push('-')
-    return { args, stdin: ctx.prompt }
+    return { args, stdin: ctx.prompt, env }
   },
   parser(runId, emit) {
     const join = new TextJoiner(runId, emit)
@@ -695,11 +749,12 @@ const opencode: Adapter = {
   foldsContext: () => true,
   build(ctx) {
     const args = ['run', '--format', 'json']
-    if (ctx.plan.model) args.push('-m', ctx.plan.model)
+    if (ctx.local) args.push('-m', `${ctx.local.server}/${ctx.local.name}`)
+    else if (ctx.plan.model) args.push('-m', ctx.plan.model)
     // OpenCode attaches files (images included) to the message.
     if (ctx.flags?.includes('--file')) for (const img of ctx.images ?? []) args.push('--file', img)
     // v1 took a --variant for reasoning effort (high/max on the common reasoning models); v2 removed it.
-    if (ctx.passEffort !== false && (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') && can(ctx, '--variant') && ctx.flags) {
+    if (ctx.passEffort !== false && !ctx.local && (ctx.plan.effort === 'high' || ctx.plan.effort === 'max') && can(ctx, '--variant') && ctx.flags) {
       args.push('--variant', ctx.plan.effort)
     }
     if (ctx.sessionId) args.push('--session', ctx.sessionId)
@@ -709,11 +764,14 @@ const opencode: Adapter = {
       else if (can(ctx, '--dangerously-skip-permissions')) args.push('--dangerously-skip-permissions')
     }
     const env: Record<string, string> = {}
+    const config: Record<string, unknown> = {}
     if (ctx.mcp) {
       const mcp: Record<string, unknown> = { worky: { type: 'local', command: [ctx.mcp.command, ...ctx.mcp.args], environment: ctx.mcp.env, enabled: true } }
       for (const r of ctx.mcp.remotes ?? []) mcp[r.id] = { type: 'remote', url: r.url, enabled: true }
-      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ mcp })
+      config.mcp = mcp
     }
+    if (ctx.local) Object.assign(config, opencodeLocalConfig(ctx.local))
+    if (Object.keys(config).length) env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config)
     if (ctx.argsSafe) {
       args.push(ctx.prompt)
       return { args, env }

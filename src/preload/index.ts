@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
+import type { MemorySnapshot } from '@shared/memory'
+import type { SkillInfo } from '@shared/skills'
+import type { LocalServer } from '@shared/local'
 import type { AgentEvent, AppInfo, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -38,6 +41,20 @@ const api = {
     download: (): Promise<void> => ipcRenderer.invoke('updater:download'),
     install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  memory: {
+    list: (): Promise<MemorySnapshot> => ipcRenderer.invoke('memory:list'),
+    add: (scope: 'global' | 'project', text: string, project?: string): Promise<{ error?: string }> => ipcRenderer.invoke('memory:add', scope, text, project),
+    edit: (id: string, text: string): Promise<void> => ipcRenderer.invoke('memory:edit', id, text),
+    forget: (id: string): Promise<void> => ipcRenderer.invoke('memory:forget', id),
+    clear: (scope: 'global' | 'all'): Promise<void> => ipcRenderer.invoke('memory:clear', scope),
+    onChange: (cb: (s: MemorySnapshot) => void) => listen<MemorySnapshot>('memory:changed', cb)
+  },
+  local: {
+    servers: (force?: boolean): Promise<LocalServer[]> => ipcRenderer.invoke('local:servers', force)
+  },
+  skills: {
+    list: (project?: string | null, force?: boolean): Promise<SkillInfo[]> => ipcRenderer.invoke('skills:list', project ?? null, force)
   },
   attach: {
     /** Save a pasted image; resolves with its path and a thumbnail. */
