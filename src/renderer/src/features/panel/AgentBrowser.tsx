@@ -1,3 +1,4 @@
+import { useApp } from '@/store/app'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, Lock, MousePointer2, RotateCw, X, Compass } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -50,6 +51,8 @@ export function AgentBrowser() {
       try {
         const u = el.getURL()
         setUrl(u)
+        // The tab shows the page's title, like a browser tab.
+        useApp.setState({ browserPage: { url: u, title: el.getTitle() } })
         setDraft(u === 'about:blank' ? '' : u)
         setNav({ back: el.canGoBack(), forward: el.canGoForward() })
       } catch {
@@ -70,7 +73,9 @@ export function AgentBrowser() {
     el.addEventListener('did-stop-loading', onStop)
     el.addEventListener('did-navigate', sync)
     el.addEventListener('did-navigate-in-page', sync)
+    el.addEventListener('page-title-updated', sync)
     return () => {
+      el.removeEventListener('page-title-updated', sync)
       el.removeEventListener('dom-ready', onReady)
       el.removeEventListener('did-start-loading', onStart)
       el.removeEventListener('did-stop-loading', onStop)

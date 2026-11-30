@@ -48,7 +48,14 @@ export interface Settings {
   blockedSites: string[]
   /** Download new versions in the background and install them on restart. */
   autoUpdate: boolean
+  /** Per-project settings, by folder path. */
+  projects: Record<string, ProjectSettings>
   providers: Record<ProviderId, ProviderConfig>
+}
+
+export interface ProjectSettings {
+  /** Added to every run in this project, like project instructions in other AI apps. */
+  instructions?: string
 }
 
 export interface ProviderInfo {
@@ -314,6 +321,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autonomy: 'balanced',
   workspace: null,
   recentWorkspaces: [],
+  projects: {},
   browserTools: true,
   autoFallback: true,
   checkpoints: true,

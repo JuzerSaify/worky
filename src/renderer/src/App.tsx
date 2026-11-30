@@ -10,6 +10,7 @@ import { AgentPanel } from '@/features/panel/AgentPanel'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { CommandPalette } from '@/features/palette/CommandPalette'
 import { Onboarding } from '@/features/onboarding/Onboarding'
+import { ProjectDialog } from '@/features/projects/ProjectDialog'
 import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout'
 
 /** Folds the sidebar away while the workspace panel needs the room, and brings it back after. */
@@ -50,6 +51,7 @@ function Shell() {
       </main>
       <AgentPanel />
       <SettingsDialog />
+      <ProjectDialog />
       <CommandPalette />
     </div>
   )

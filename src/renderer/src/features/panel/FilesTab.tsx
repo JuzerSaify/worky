@@ -231,14 +231,18 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
 }
 
 export function FilesTab() {
-  const workspace = useApp((s) => s.settings?.workspace ?? null)
+  const defaultWorkspace = useApp((s) => s.settings?.workspace ?? null)
   const update = useApp((s) => s.update)
   const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
+  const move = useThreads((s) => s.move)
+  // The open chat's project; a new chat shows the folder it will start in.
+  const started = Boolean(thread?.messages.length)
+  const workspace = started ? (thread?.workspace ?? null) : defaultWorkspace
   const running = useThreads((s) => Object.keys(s.runs).length)
   const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [diffSel, setDiffSel] = useState<{ runId: string; path: string } | null>(null)
-  const root = thread?.workspace ?? workspace
+  const root = workspace
   const changed = useMemo(() => changedFiles(thread, root), [thread, root])
   const preview = useApp((s) => s.preview)
   const diff = useApp((s) => s.diff)
@@ -284,13 +288,17 @@ export function FilesTab() {
         <span className="flex size-12 items-center justify-center rounded-2xl bg-muted">
           <FolderOpen className="size-5 text-muted-foreground" />
         </span>
-        <div className="mt-4 text-sm font-medium">No folder open</div>
-        <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">Open a project folder to browse its files and see what the agent changes.</p>
+        <div className="mt-4 text-sm font-medium">{started ? 'This chat has no project' : 'No folder open'}</div>
+        <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">
+          {started ? 'Move it into a project folder to browse its files and see what agents change.' : 'Open a project folder to browse its files and see what the agent changes.'}
+        </p>
         <Button
           className="mt-5"
           onClick={async () => {
             const dir = await window.worky.dialog.pickFolder()
-            if (dir) void update({ workspace: dir })
+            if (!dir) return
+            if (started && thread) move(thread.id, dir)
+            void update({ workspace: dir })
           }}
         >
           <FolderOpen /> Open folder

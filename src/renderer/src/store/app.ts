@@ -25,8 +25,14 @@ interface AppState {
   signinTesting: Partial<Record<ProviderId, boolean>>
   sidebarOpen: boolean
   panelOpen: boolean
+  /** Workspace tabs that are open, in order; the panel shows only these. */
+  panelTabs: PanelTab[]
   panelTab: PanelTab
   panelWidth: number
+  /** The page the Worky browser shows, for its tab's title. */
+  browserPage: { url: string; title: string } | null
+  /** The project whose instructions dialog is open. */
+  projectDialog: string | null
   settingsOpen: boolean
   settingsSection: SettingsSection
   paletteOpen: boolean
@@ -48,7 +54,10 @@ interface AppState {
   runDoctor(): Promise<void>
   testSignIn(id: ProviderId): Promise<void>
   setSidebar(open: boolean): void
+  /** Open (adding the tab if needed) or hide the panel. */
   setPanel(open: boolean, tab?: PanelTab): void
+  closeTab(tab: PanelTab): void
+  setProjectDialog(path: string | null): void
   setPanelWidth(w: number): void
   openSettings(section?: SettingsSection): void
   closeSettings(): void
@@ -63,18 +72,28 @@ interface AppState {
 
 const LAYOUT_KEY = 'worky.layout.v1'
 
-function readLayout(): { sidebarOpen: boolean; panelOpen: boolean; panelWidth: number } {
+const TABS: PanelTab[] = ['browser', 'files', 'artifacts']
+
+function readLayout(): { sidebarOpen: boolean; panelOpen: boolean; panelWidth: number; panelTabs: PanelTab[]; panelTab: PanelTab } {
   try {
     const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}')
-    return { sidebarOpen: raw.sidebarOpen ?? true, panelOpen: raw.panelOpen ?? false, panelWidth: raw.panelWidth ?? 480 }
+    const tabs = Array.isArray(raw.panelTabs) ? (raw.panelTabs as PanelTab[]).filter((t) => TABS.includes(t)) : []
+    return {
+      sidebarOpen: raw.sidebarOpen ?? true,
+      // The workspace starts closed; it opens when you or an agent opens something in it.
+      panelOpen: false,
+      panelWidth: raw.panelWidth ?? 480,
+      panelTabs: tabs,
+      panelTab: tabs.includes(raw.panelTab) ? raw.panelTab : (tabs[0] ?? 'files')
+    }
   } catch {
-    return { sidebarOpen: true, panelOpen: false, panelWidth: 480 }
+    return { sidebarOpen: true, panelOpen: false, panelWidth: 480, panelTabs: [], panelTab: 'files' }
   }
 }
 
-function saveLayout(s: Pick<AppState, 'sidebarOpen' | 'panelOpen' | 'panelWidth'>) {
+function saveLayout(s: Pick<AppState, 'sidebarOpen' | 'panelOpen' | 'panelWidth' | 'panelTabs' | 'panelTab'>) {
   try {
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarOpen: s.sidebarOpen, panelOpen: s.panelOpen, panelWidth: s.panelWidth }))
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarOpen: s.sidebarOpen, panelWidth: s.panelWidth, panelTabs: s.panelTabs, panelTab: s.panelTab }))
   } catch {
     /* storage unavailable */
   }
@@ -90,7 +109,8 @@ export const useApp = create<AppState>((set, get) => ({
   loadingModels: false,
   signinTesting: {},
   ...readLayout(),
-  panelTab: 'files',
+  browserPage: null,
+  projectDialog: null,
   settingsOpen: false,
   settingsSection: 'general',
   paletteOpen: false,
@@ -169,7 +189,21 @@ export const useApp = create<AppState>((set, get) => ({
     saveLayout(get())
   },
   setPanel(open, tab) {
-    set({ panelOpen: open, ...(tab ? { panelTab: tab } : {}) })
+    const tabs = get().panelTabs
+    if (open && tab) set({ panelOpen: true, panelTab: tab, panelTabs: tabs.includes(tab) ? tabs : [...tabs, tab] })
+    else set({ panelOpen: open })
+    saveLayout(get())
+  },
+  setProjectDialog(path) {
+    set({ projectDialog: path })
+  },
+  closeTab(tab) {
+    const tabs = get().panelTabs
+    const i = tabs.indexOf(tab)
+    const next = tabs.filter((t) => t !== tab)
+    const active = get().panelTab === tab ? (next[Math.min(i, next.length - 1)] ?? 'files') : get().panelTab
+    // Closing the last tab closes the workspace.
+    set({ panelTabs: next, panelTab: active, panelOpen: next.length > 0 && get().panelOpen })
     saveLayout(get())
   },
   setPanelWidth(w) {
@@ -186,12 +220,12 @@ export const useApp = create<AppState>((set, get) => ({
     set({ paletteOpen: open })
   },
   showDiff(runId, path) {
-    set({ diff: { runId, path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
-    saveLayout(get())
+    set({ diff: { runId, path, nonce: Date.now() } })
+    get().setPanel(true, 'files')
   },
   showArtifact(threadId, id, version) {
-    set({ artifactSel: { threadId, id, version, nonce: Date.now() }, panelOpen: true, panelTab: 'artifacts' })
-    saveLayout(get())
+    set({ artifactSel: { threadId, id, version, nonce: Date.now() } })
+    get().setPanel(true, 'artifacts')
   },
   setUpdateInfo(u) {
     const prev = get().updateInfo
@@ -205,8 +239,8 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
   showFile(path) {
-    set({ preview: { path, nonce: Date.now() }, panelOpen: true, panelTab: 'files' })
-    saveLayout(get())
+    set({ preview: { path, nonce: Date.now() } })
+    get().setPanel(true, 'files')
   },
   toast(t) {
     const fn = t.tone === 'success' ? sonner.success : t.tone === 'danger' ? sonner.error : sonner

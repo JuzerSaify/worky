@@ -38,3 +38,14 @@ describe('handing a chat to another agent', () => {
     expect(p).toMatch(/continue from there instead of starting over/)
   })
 })
+
+describe('project instructions', () => {
+  it('adds the project’s instructions to every run in it', async () => {
+    const { workyInstructions } = await import('../src/main/agent/prompts')
+    const plan = { provider: 'claude' as const, effort: 'medium' as const, category: 'code' as const, reason: '', browserTools: false }
+    const text = workyInstructions({ mode: 'code', cwd: '/p', plan, projectInstructions: 'Use pnpm, never npm.' })
+    expect(text).toContain('Project instructions from the user')
+    expect(text).toContain('Use pnpm, never npm.')
+    expect(workyInstructions({ mode: 'code', cwd: '/p', plan, projectInstructions: '   ' })).not.toContain('Project instructions')
+  })
+})

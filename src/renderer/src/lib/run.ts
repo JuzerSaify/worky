@@ -61,7 +61,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = []) {
       effort: settings.effort,
       autonomy: settings.autonomy,
       workMode: settings.workMode,
-      cwd: thread.workspace ?? settings.workspace,
+      cwd: thread.workspace,
       sessions: thread.sessions,
       lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
       allowRules: thread.allowRules,

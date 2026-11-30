@@ -45,6 +45,7 @@ import {
   FileScriptIcon,
   Folder01Icon,
   FolderOpenIcon,
+  FolderAddIcon,
   FolderSearchIcon,
   FolderTreeIcon,
   GeometricShapes01Icon,
@@ -84,6 +85,7 @@ import {
   SlidersHorizontalIcon,
   SourceCodeIcon,
   SquareLock02Icon,
+  StarIcon,
   StopIcon,
   Sun03Icon,
   TestTube01Icon,
@@ -217,6 +219,8 @@ export const PanelRight = icon(SidebarRightIcon as IconNode, 'PanelRight')
 export const PanelRightClose = icon(SidebarRight01Icon as IconNode, 'PanelRightClose')
 export const Pencil = icon(PencilEdit01Icon as IconNode, 'Pencil')
 export const Plug = icon(PlugSocketIcon as IconNode, 'Plug')
+export const FolderPlus = icon(FolderAddIcon as IconNode, 'FolderPlus')
+export const Star = icon(StarIcon as IconNode, 'Star')
 export const Paperclip = icon(Attachment01Icon as IconNode, 'Paperclip')
 export const Plus = icon(Add01Icon as IconNode, 'Plus')
 export const RefreshCw = icon(RefreshIcon as IconNode, 'RefreshCw')

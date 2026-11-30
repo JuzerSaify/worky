@@ -74,6 +74,8 @@ export interface Thread {
   createdAt: number
   updatedAt: number
   workspace: string | null
+  /** Starred chats stay at the top of the sidebar. */
+  pinned?: boolean
   mode: WorkMode
   sessions: Partial<Record<ProviderId, string>>
   lastProvider?: ProviderId
@@ -93,6 +95,11 @@ interface ThreadState {
   setActive(id: string | null): void
   rename(id: string, title: string): void
   remove(id: string): void
+  /** Move a chat to another project (or none). Agents start fresh sessions there with the chat so far. */
+  move(id: string, workspace: string | null): void
+  togglePin(id: string): void
+  /** Drop a message and everything after it (editing a message reruns from there). */
+  truncateFrom(threadId: string, messageId: string): Message | undefined
   clearAll(): void
   addTurn(threadId: string, prompt: string, attachments?: Attachment[]): { runId: string; messageId: string }
   markUndone(runId: string, paths: string[]): void
@@ -198,6 +205,25 @@ export const useThreads = create<ThreadState>()(
         const t = get().threads[id]
         if (!t) return
         set({ threads: { ...get().threads, [id]: { ...t, title: title.trim() || t.title } } })
+      },
+      move(id, workspace) {
+        const t = get().threads[id]
+        if (!t || t.workspace === workspace) return
+        // Agent sessions belong to a folder, so the next turn starts a new one (with the chat handed over).
+        set({ threads: { ...get().threads, [id]: { ...t, workspace, sessions: {}, updatedAt: Date.now() } } })
+      },
+      togglePin(id) {
+        const t = get().threads[id]
+        if (t) set({ threads: { ...get().threads, [id]: { ...t, pinned: !t.pinned } } })
+      },
+      truncateFrom(threadId, messageId) {
+        const t = get().threads[threadId]
+        if (!t) return undefined
+        const i = t.messages.findIndex((m) => m.id === messageId)
+        if (i < 0) return undefined
+        // The agents' sessions still hold the dropped turns, so start fresh ones; the kept turns are handed over.
+        set({ threads: { ...get().threads, [threadId]: { ...t, messages: t.messages.slice(0, i), sessions: {}, updatedAt: Date.now() } } })
+        return t.messages[i]
       },
       remove(id) {
         const threads = { ...get().threads }

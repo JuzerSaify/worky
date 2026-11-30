@@ -149,7 +149,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   const settings = getSettings()
   // Snapshot the workspace (so this run's changes can be reviewed and undone) while the agent
   // is being chosen; the agent only starts once the snapshot exists.
-  const workdir = req.cwd || settings.workspace || homedir()
+  const workdir = req.cwd || homedir()
   const checkpoint: Promise<{ ok: boolean; reason?: string } | null> =
     settings.checkpoints && workdir !== homedir() ? beginCheckpoint(req.runId, workdir).catch(() => null) : Promise.resolve(null)
   let checkpointNoted = false
@@ -319,7 +319,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const status = await ensureStatus(plan.provider)
     if (!status.path) return resolve('retry')
     const adapter = ADAPTERS[plan.provider]
-    const cwd = req.cwd || settings.workspace || homedir()
+    const cwd = req.cwd || homedir()
     run.cwd = cwd
     const argsSafe = canPassArgsSafely(status.path)
     const sessionId = req.sessions?.[plan.provider]
@@ -338,6 +338,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       userName: settings.userName,
       workyTools: PROVIDERS[plan.provider].supportsBrowserTools,
       connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
+      projectInstructions: req.cwd ? settings.projects?.[req.cwd]?.instructions : undefined,
       otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
     })
     const fold = adapter.foldsContext({ argsSafe })

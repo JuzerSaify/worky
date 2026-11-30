@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, House, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from '@/components/icons'
+import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, MessageSquare, Pencil, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from '@/components/icons'
+import { useThreads } from '@/store/threads'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortLevel, type EffortMode, type ModelOption, type ProviderId } from '@shared/types'
 import { selectedModel, useApp } from '@/store/app'
@@ -246,40 +247,65 @@ export function EffortPicker() {
 }
 
 /** Workspace folder menu for the chat header. */
+/**
+ * The open chat's project (its folder). In a chat that has started, picking another project moves
+ * the chat there; on a new chat it sets where the chat will run. "No project" chats run in the home
+ * folder and appear under Chats in the sidebar.
+ */
 export function WorkspaceMenu() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
+  const toast = useApp((s) => s.toast)
+  const setProjectDialog = useApp((s) => s.setProjectDialog)
+  const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
+  const move = useThreads((s) => s.move)
+  const started = Boolean(thread?.messages.length)
+  const current = started ? thread!.workspace : settings.workspace
+  const pick = async (w: string | null) => {
+    if (started && thread) {
+      if (w === thread.workspace) return
+      move(thread.id, w)
+      if (w) await update({ workspace: w })
+      toast({ title: w ? `Moved to ${folderName(w)}` : 'Moved out of its project', description: 'The next reply starts a fresh agent session with this chat handed over.' })
+    } else await update({ workspace: w })
+  }
   const choose = async () => {
     const dir = await window.worky.dialog.pickFolder()
-    if (dir) await update({ workspace: dir })
+    if (dir) await pick(dir)
   }
+  const projects = [...new Set([...(current ? [current] : []), ...settings.recentWorkspaces])]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" className="max-w-56 gap-1.5 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent">
-          <Folder />
-          <span className="truncate">{settings.workspace ? folderName(settings.workspace) : 'Home folder'}</span>
+          {current ? <Folder /> : <MessageSquare />}
+          <span className="truncate">{current ? folderName(current) : 'No project'}</span>
           <ChevronDown className="size-3 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72 rounded-xl p-1.5">
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Workspace</DropdownMenuLabel>
-        {settings.recentWorkspaces.map((w) => (
-          <DropdownMenuItem key={w} className="gap-3 rounded-lg py-2" onSelect={() => void update({ workspace: w })}>
-            <Row icon={<Folder className="text-muted-foreground" />} title={folderName(w)} detail={shortPath(w, 40)} selected={settings.workspace === w} />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{started ? 'Move this chat to' : 'Start this chat in'}</DropdownMenuLabel>
+        {projects.map((w) => (
+          <DropdownMenuItem key={w} className="gap-3 rounded-lg py-2" onSelect={() => void pick(w)}>
+            <Row icon={<Folder className="text-muted-foreground" />} title={folderName(w)} detail={shortPath(w, 40)} selected={current === w} />
           </DropdownMenuItem>
         ))}
-        <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void update({ workspace: null })}>
-          <Row icon={<House className="text-muted-foreground" />} title="Home folder" selected={!settings.workspace} />
+        <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void pick(null)}>
+          <Row icon={<MessageSquare className="text-muted-foreground" />} title="No project" detail="A plain chat, in your home folder" selected={!current} />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void choose()}>
           <FolderOpen className="mx-0.5 text-muted-foreground" /> Open folder…
         </DropdownMenuItem>
-        {settings.workspace && (
-          <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void window.worky.shell.openPath(settings.workspace!)}>
-            <ExternalLink className="mx-0.5 text-muted-foreground" /> Show in file manager
-          </DropdownMenuItem>
+        {current && (
+          <>
+            <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => setProjectDialog(current)}>
+              <Pencil className="mx-0.5 text-muted-foreground" /> Project instructions…
+            </DropdownMenuItem>
+            <DropdownMenuItem className="gap-3 rounded-lg py-2" onSelect={() => void window.worky.shell.openPath(current)}>
+              <ExternalLink className="mx-0.5 text-muted-foreground" /> Show in file manager
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

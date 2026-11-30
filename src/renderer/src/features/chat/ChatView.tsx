@@ -147,7 +147,7 @@ export function ChatView() {
         <div ref={content} className="mx-auto w-full max-w-[760px] space-y-8 px-8 pt-6 pb-10">
           {thread.messages.map((m, i) =>
             m.role === 'user' ? (
-              <UserMessage key={m.id} message={m} />
+              <UserMessage key={m.id} message={m} threadId={thread.id} canEdit={!running} />
             ) : (
               <AssistantMessage key={m.id} message={m} threadId={thread.id} isLast={i === thread.messages.length - 1} />
             )

@@ -83,7 +83,7 @@ describe('images reach the agents', () => {
   })
   it('attaches them to OpenCode with --file when it supports it', () => {
     const args = ADAPTERS.opencode.build(imgCtx('opencode', ['--format', '--file'])).args
-    expect(args.filter((a, i) => args[i - 1] === '--file')).toEqual(['/u/a.png', '/u/b.jpg'])
+    expect(args.filter((_, i) => args[i - 1] === '--file')).toEqual(['/u/a.png', '/u/b.jpg'])
     expect(ADAPTERS.opencode.build(imgCtx('opencode', ['--format'])).args).not.toContain('--file')
   })
 })

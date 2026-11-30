@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Check, CircleAlert, Copy, FileText, Info, RotateCw, TriangleAlert } from '@/components/icons'
+import { Ban, Check, CircleAlert, Copy, FileText, Info, Pencil, RotateCw, TriangleAlert } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
@@ -8,13 +8,16 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
-import { retryLast } from '@/lib/run'
+import { retryLast, sendPrompt } from '@/lib/run'
 import { SEP, WorkGroup } from './WorkGroup'
 import { ChangesBar } from './ChangesBar'
 import { ApprovalCard } from './ApprovalCard'
 import { ArtifactChip } from '../artifacts/ArtifactChip'
 
-export const UserMessage = memo(function UserMessage({ message }: { message: Message }) {
+export const UserMessage = memo(function UserMessage({ message, threadId, canEdit }: { message: Message; threadId: string; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(message.text)
+  const [copied, setCopied] = useState(false)
   const images = message.attachments?.filter((a) => a.image) ?? []
   const files = message.attachments?.filter((a) => !a.image) ?? []
   return (
@@ -52,9 +55,66 @@ export const UserMessage = memo(function UserMessage({ message }: { message: Mes
           ))}
         </div>
       )}
-      <div className="selectable max-w-[80%] rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
+      {editing ? (
+        <div className="w-full max-w-[80%] rounded-3xl bg-bubble p-3">
+          <textarea
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(false)
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                resend()
+              }
+            }}
+            rows={Math.min(10, Math.max(2, draft.split('\n').length))}
+            className="block w-full resize-none bg-transparent px-2 py-1 text-[15px] leading-relaxed outline-none"
+            aria-label="Edit message"
+          />
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <span className="mr-auto pl-2 text-[12px] text-muted-foreground">Sending reruns the chat from here.</span>
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => (setDraft(message.text), setEditing(false))}>
+              Cancel
+            </Button>
+            <Button size="sm" className="rounded-full" disabled={!draft.trim()} onClick={resend}>
+              Send
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="group/msg flex max-w-[80%] flex-col items-end">
+          <div className="selectable rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
+          <div className="mt-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100">
+            <IconAction
+              label={copied ? 'Copied' : 'Copy'}
+              onClick={() => {
+                void copyText(message.text)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1200)
+              }}
+            >
+              {copied ? <Check /> : <Copy />}
+            </IconAction>
+            {canEdit && (
+              <IconAction label="Edit" onClick={() => (setDraft(message.text), setEditing(true))}>
+                <Pencil />
+              </IconAction>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
+
+  function resend() {
+    const text = draft.trim()
+    if (!text) return
+    setEditing(false)
+    const cut = useThreads.getState().truncateFrom(threadId, message.id)
+    void sendPrompt(text, cut?.attachments ?? message.attachments)
+  }
 })
 
 const PUBLISH = /^(Publish artifact|(worky\.)?worky_artifact)$/
