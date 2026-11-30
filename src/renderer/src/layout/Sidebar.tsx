@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { PROVIDER_IDS, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { activeRunFor, useThreads, type Thread } from '@/store/threads'
+import { activeRunFor, useThreads, waitingOnUser, type Thread } from '@/store/threads'
 import { Logo, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -124,6 +124,7 @@ function ThreadItem({ thread, active }: { thread: Thread; active: boolean }) {
   const [draft, setDraft] = useState(thread.title)
   const [menuOpen, setMenuOpen] = useState(false)
   const running = Boolean(activeRunFor(thread))
+  const waiting = waitingOnUser(thread)
 
   if (editing) {
     return (
@@ -161,7 +162,11 @@ function ThreadItem({ thread, active }: { thread: Thread; active: boolean }) {
       )}
     >
       <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-      {running && <Spinner className="size-3.5 text-brand" />}
+      {waiting ? (
+        <span className="size-2 shrink-0 rounded-full bg-warning" title="Waiting for your approval" />
+      ) : (
+        running && <Spinner className="size-3.5 text-brand" />
+      )}
       <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <button

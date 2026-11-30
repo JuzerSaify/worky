@@ -28,7 +28,8 @@ export async function sendPrompt(text: string) {
       workMode: settings.workMode,
       cwd: thread.workspace ?? settings.workspace,
       sessions: thread.sessions,
-      lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined
+      lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
+      allowRules: thread.allowRules
     })
   } catch (err) {
     useThreads.getState().apply({ type: 'error', runId, message: String(err) })

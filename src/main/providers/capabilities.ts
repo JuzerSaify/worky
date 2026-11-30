@@ -21,7 +21,7 @@ export const HELP: Record<ProviderId, HelpSpec> = {
     args: ['--help'],
     required: [['--output-format'], ['--print', '-p']],
     effort: '--effort',
-    watch: ['--effort', '--include-partial-messages', '--append-system-prompt', '--mcp-config', '--permission-mode', '--allowedTools', '--model', '--resume']
+    watch: ['--effort', '--include-partial-messages', '--append-system-prompt', '--mcp-config', '--permission-mode', '--permission-prompt-tool', '--allowedTools', '--model', '--resume']
   },
   codex: {
     args: ['exec', '--help'],

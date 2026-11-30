@@ -8,6 +8,7 @@
  */
 'use strict'
 
+const http = require('node:http')
 const readline = require('node:readline')
 
 const BRIDGE = process.env.WORKY_BRIDGE_URL || ''
@@ -22,14 +23,37 @@ function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n')
 }
 
-async function bridge(path, body) {
-  const res = await fetch(BRIDGE + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'content-type': 'application/json', 'x-worky-token': TOKEN, 'x-worky-run': RUN },
-    body: body ? JSON.stringify(body) : undefined
+/**
+ * Calls the Worky app. Uses node:http rather than fetch: an approval waits for a person, and
+ * fetch gives up after five minutes without response headers.
+ */
+function bridge(path, body) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : undefined
+    const req = http.request(
+      BRIDGE + path,
+      {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', 'x-worky-token': TOKEN, 'x-worky-run': RUN }
+      },
+      (res) => {
+        let text = ''
+        res.setEncoding('utf8')
+        res.on('data', (c) => (text += c))
+        res.on('end', () => {
+          if (res.statusCode !== 200) return reject(new Error('Worky app responded ' + res.statusCode))
+          try {
+            resolve(JSON.parse(text))
+          } catch (err) {
+            reject(err)
+          }
+        })
+      }
+    )
+    req.on('error', reject)
+    if (data) req.write(data)
+    req.end()
   })
-  if (!res.ok) throw new Error('Worky app responded ' + res.status)
-  return res.json()
 }
 
 async function handle(msg) {

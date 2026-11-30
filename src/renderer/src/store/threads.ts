@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
-import type { AgentEvent, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
+import type { AgentEvent, ApprovalRequest, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode } from '@shared/types'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -19,6 +19,9 @@ export type Part =
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; tool: ToolCall }
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+  | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string }
+
+export type ApprovalState = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export type RunStatus = 'running' | 'success' | 'error' | 'canceled'
 
@@ -49,6 +52,8 @@ export interface Thread {
   mode: WorkMode
   sessions: Partial<Record<ProviderId, string>>
   lastProvider?: ProviderId
+  /** Actions the user chose to always allow in this chat (permission rules). */
+  allowRules?: string[]
   messages: Message[]
 }
 
@@ -234,6 +239,15 @@ export const useThreads = create<ThreadState>()(
               case 'notice':
                 m.parts.push({ kind: 'notice', level: e.level, text: e.message })
                 break
+              case 'approval':
+                m.parts.push({ kind: 'approval', request: e.request, state: 'pending' })
+                break
+              case 'approval-resolved': {
+                const i = m.parts.findIndex((p) => p.kind === 'approval' && p.request.id === e.id)
+                if (i >= 0) m.parts[i] = { ...(m.parts[i] as Extract<Part, { kind: 'approval' }>), state: e.state, rule: e.rule }
+                if (e.rule && !t.allowRules?.includes(e.rule)) t.allowRules = [...(t.allowRules ?? []), e.rule]
+                break
+              }
               case 'log':
                 m.logs = [...(m.logs ?? []), e.line].slice(-80)
                 break
@@ -245,7 +259,11 @@ export const useThreads = create<ThreadState>()(
                 m.durationMs = e.durationMs
                 // Close any tool rows the agent never reported back on.
                 m.parts = m.parts.map((p) =>
-                  p.kind === 'tool' && p.tool.status === 'running' ? { kind: 'tool', tool: { ...p.tool, status: e.status === 'success' ? 'done' : 'error', endedAt: Date.now() } } : p
+                  p.kind === 'tool' && p.tool.status === 'running'
+                    ? { kind: 'tool', tool: { ...p.tool, status: e.status === 'success' ? 'done' : 'error', endedAt: Date.now() } }
+                    : p.kind === 'approval' && p.state === 'pending'
+                      ? { ...p, state: 'expired' }
+                      : p
                 )
                 break
             }
@@ -266,12 +284,22 @@ export const useThreads = create<ThreadState>()(
         // Runs can't survive a restart; mark anything left running as canceled.
         if (!state) return
         for (const t of Object.values(state.threads)) {
-          t.messages = t.messages.map((m) => (m.status === 'running' ? { ...m, status: 'canceled' } : m))
+          t.messages = t.messages.map((m) =>
+            m.status === 'running'
+              ? { ...m, status: 'canceled', parts: m.parts.map((p) => (p.kind === 'approval' && p.state === 'pending' ? { ...p, state: 'expired' } : p)) }
+              : m
+          )
         }
       }
     }
   )
 )
+
+/** Threads with an agent waiting on the user's approval. */
+export function waitingOnUser(thread: Thread | undefined): boolean {
+  const last = thread?.messages[thread.messages.length - 1]
+  return Boolean(last?.status === 'running' && last.parts.some((p) => p.kind === 'approval' && p.state === 'pending'))
+}
 
 export function activeRunFor(thread: Thread | undefined): Message | undefined {
   if (!thread) return undefined

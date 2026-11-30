@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentEvent, AppInfo, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult } from '@shared/types'
+import type { AgentEvent, AppInfo, ApprovalAnswer, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -28,6 +28,7 @@ const api = {
   agent: {
     run: (req: RunRequest): Promise<boolean> => ipcRenderer.invoke('agent:run', req),
     cancel: (runId: string): Promise<void> => ipcRenderer.invoke('agent:cancel', runId),
+    approve: (id: string, answer: ApprovalAnswer): Promise<boolean> => ipcRenderer.invoke('agent:approve', id, answer),
     onEvent: (cb: (e: AgentEvent) => void) => listen<AgentEvent>('agent:event', cb)
   },
   browser: {

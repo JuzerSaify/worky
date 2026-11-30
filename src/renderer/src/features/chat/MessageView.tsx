@@ -11,6 +11,7 @@ import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast } from '@/lib/run'
 import { WorkGroup } from './WorkGroup'
 import { ChangesBar } from './ChangesBar'
+import { ApprovalCard } from './ApprovalCard'
 
 export function UserMessage({ message }: { message: Message }) {
   return (
@@ -20,13 +21,18 @@ export function UserMessage({ message }: { message: Message }) {
   )
 }
 
-type Block = { kind: 'text'; text: string } | { kind: 'work'; parts: Part[] } | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+type Block =
+  | { kind: 'text'; text: string }
+  | { kind: 'work'; parts: Part[] }
+  | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+  | Extract<Part, { kind: 'approval' }>
 
 function toBlocks(parts: Part[]): Block[] {
   const out: Block[] = []
   for (const p of parts) {
     if (p.kind === 'text') out.push({ kind: 'text', text: p.text })
     else if (p.kind === 'notice') out.push({ kind: 'notice', level: p.level, text: p.text })
+    else if (p.kind === 'approval') out.push(p)
     else {
       const last = out[out.length - 1]
       if (last?.kind === 'work') last.parts.push(p)
@@ -101,6 +107,8 @@ export function AssistantMessage({ message, threadId, isLast }: { message: Messa
           <Markdown key={i} text={b.text} />
         ) : b.kind === 'work' ? (
           <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} />
+        ) : b.kind === 'approval' ? (
+          <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={plan ? PROVIDERS[plan.provider].name : 'The agent'} />
         ) : (
           <div key={i} className={cn('my-2.5 flex items-start gap-2 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
             {b.level === 'warn' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}

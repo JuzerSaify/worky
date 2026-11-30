@@ -22,6 +22,17 @@ export const WORKY_TOOLS: ToolDef[] = [
   }
 ]
 
+/** Claude Code's permission prompt tool (`--permission-prompt-tool mcp__worky__worky_approve`). */
+export const APPROVE_TOOL: ToolDef = {
+  name: 'worky_approve',
+  description: 'Internal to Worky: asks the user to approve an action. Worky calls this for you when needed; never call it yourself.',
+  inputSchema: {
+    type: 'object',
+    properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } },
+    required: ['tool_name', 'input']
+  }
+}
+
 export interface BridgeHooks {
   /** Provider label shown on the agent cursor. */
   labelForRun(runId: string): string
@@ -29,6 +40,10 @@ export interface BridgeHooks {
   browserForRun(runId: string): boolean
   /** Handles worky_* tools. */
   callWorkyTool(name: string, args: any, runId: string): Promise<ToolResult>
+  /** Whether this run routes permission prompts through Worky. */
+  approvalsForRun(runId: string): boolean
+  /** Ask the user about one action; resolves with Claude Code's permission-prompt answer. */
+  approve(runId: string, tool: string, input: Record<string, unknown>): Promise<unknown>
 }
 
 /**
@@ -55,12 +70,17 @@ export class ToolBridge {
       const runId = String(req.headers['x-worky-run'] ?? '')
       try {
         if (req.method === 'GET' && req.url === '/tools') {
-          return json(200, { tools: this.hooks.browserForRun(runId) ? [...BROWSER_TOOLS, ...WORKY_TOOLS] : WORKY_TOOLS })
+          const tools = [...(this.hooks.browserForRun(runId) ? BROWSER_TOOLS : []), ...WORKY_TOOLS, ...(this.hooks.approvalsForRun(runId) ? [APPROVE_TOOL] : [])]
+          return json(200, { tools })
         }
         if (req.method === 'POST' && req.url === '/call') {
           const body = JSON.parse(await readBody(req))
           const name = String(body.name)
           const args = body.arguments ?? {}
+          if (name === APPROVE_TOOL.name) {
+            const answer = await this.hooks.approve(runId, String(args.tool_name ?? ''), args.input && typeof args.input === 'object' ? args.input : {})
+            return json(200, { content: [{ type: 'text', text: JSON.stringify(answer) }] })
+          }
           const result = name.startsWith('worky_')
             ? await this.hooks.callWorkyTool(name, args, runId)
             : await this.browser.call(name, args, this.hooks.labelForRun(runId))
@@ -71,6 +91,8 @@ export class ToolBridge {
         json(200, { content: [{ type: 'text', text: `Worky bridge error: ${err?.message ?? err}` }], isError: true })
       }
     })
+    // Approval calls stay open until the user answers, so no request timeout on this loopback server.
+    this.server.requestTimeout = 0
     await new Promise<void>((resolve) => this.server!.listen(0, '127.0.0.1', () => resolve()))
     const { port } = this.server.address() as AddressInfo
     this.url = `http://127.0.0.1:${port}`

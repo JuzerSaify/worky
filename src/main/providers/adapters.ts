@@ -27,7 +27,14 @@ export interface AdapterContext {
   flags?: string[]
   /** Pass the effort flag (false when the model id already encodes the effort, e.g. Antigravity variants). */
   passEffort?: boolean
+  /** Ask the user through Worky (an MCP tool) before actions outside the allowed list. */
+  approvalTool?: string
+  /** Extra permission rules the user allowed for this chat. */
+  allowRules?: string[]
 }
+
+/** The Worky MCP tool Claude Code calls for permission prompts. */
+export const APPROVAL_TOOL = 'mcp__worky__worky_approve'
 
 /** Whether the installed CLI lists a flag; unknown help means trust the documented interface. */
 function can(ctx: AdapterContext, flag: string): boolean {
@@ -222,7 +229,7 @@ class TextJoiner {
   }
 }
 
-function autonomyClaude(a: Autonomy): string[] {
+function autonomyClaude(a: Autonomy, extra: string[] = []): string[] {
   if (a === 'full') return ['--dangerously-skip-permissions']
   if (a === 'readonly') return ['--permission-mode', 'plan']
   const allowed = [
@@ -264,7 +271,7 @@ function autonomyClaude(a: Autonomy): string[] {
     'Bash(rg:*)',
     'Bash(find:*)'
   ]
-  return ['--permission-mode', 'acceptEdits', '--allowedTools', ...allowed]
+  return ['--permission-mode', 'acceptEdits', '--allowedTools', ...allowed, ...extra.filter((r) => !allowed.includes(r))]
 }
 
 // ───────────────────────────── Claude Code ─────────────────────────────
@@ -279,9 +286,13 @@ const claude: Adapter = {
     if (ctx.plan.model) args.push('--model', ctx.plan.model)
     if (ctx.sessionId) args.push('--resume', ctx.sessionId)
     if (!ctx.foldInstructions) args.push('--append-system-prompt', ctx.instructions)
-    args.push(...autonomyClaude(ctx.autonomy))
+    args.push(...autonomyClaude(ctx.autonomy, ctx.allowRules))
     if (ctx.mcp) args.push('--mcp-config', ctx.mcp.claudeConfigFile)
-    return { args, stdin: ctx.prompt }
+    // Balanced: anything outside the allowed list becomes an approval card instead of a refusal.
+    const ask = ctx.autonomy === 'balanced' && ctx.mcp && ctx.approvalTool && can(ctx, '--permission-prompt-tool')
+    if (ask) args.push('--permission-prompt-tool', ctx.approvalTool!)
+    // A person may take a while to answer; keep Claude Code from timing the tool call out.
+    return { args, stdin: ctx.prompt, ...(ask ? { env: { MCP_TOOL_TIMEOUT: String(20 * 60_000) } } : {}) }
   },
   parser(runId, emit) {
     const join = new TextJoiner(runId, emit)

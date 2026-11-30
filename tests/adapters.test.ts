@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Autonomy, EffortLevel, ProviderId, RunPlan } from '@shared/types'
-import { ADAPTERS, type AdapterContext, type McpLaunch } from '../src/main/providers/adapters'
+import { ADAPTERS, APPROVAL_TOOL, type AdapterContext, type McpLaunch } from '../src/main/providers/adapters'
 import { classifyFailure } from '../src/main/agent/limits'
 import { replay } from './helpers'
 
@@ -122,6 +122,19 @@ describe('command lines', () => {
     expect(ADAPTERS.claude.build(ctx('claude', { autonomy: 'readonly' })).args).toContain('plan')
     expect(ADAPTERS.claude.build(ctx('claude', { autonomy: 'full' })).args).toContain('--dangerously-skip-permissions')
     expect(ADAPTERS.claude.build(ctx('claude', { foldInstructions: true })).args).not.toContain('--append-system-prompt')
+  })
+
+  it('Claude Code: Balanced routes permission prompts to Worky and adds the chat\'s allowed rules', () => {
+    const inv = ADAPTERS.claude.build(ctx('claude', { mcp, approvalTool: APPROVAL_TOOL, allowRules: ['Bash(git push:*)'] }))
+    expect(pair(inv.args, '--permission-prompt-tool')).toBe('mcp__worky__worky_approve')
+    expect(inv.args).toContain('Bash(git push:*)')
+    expect(Number(inv.env?.MCP_TOOL_TIMEOUT)).toBeGreaterThanOrEqual(15 * 60_000)
+    // Not without the Worky MCP server, not outside Balanced, not on a CLI that lacks the flag.
+    expect(ADAPTERS.claude.build(ctx('claude', { approvalTool: APPROVAL_TOOL })).args).not.toContain('--permission-prompt-tool')
+    expect(ADAPTERS.claude.build(ctx('claude', { mcp, approvalTool: APPROVAL_TOOL, autonomy: 'full' })).args).not.toContain('--permission-prompt-tool')
+    const old = ADAPTERS.claude.build(ctx('claude', { mcp, approvalTool: APPROVAL_TOOL, flags: ['--output-format', '--print', '--mcp-config'] }))
+    expect(old.args).not.toContain('--permission-prompt-tool')
+    expect(old.env).toBeUndefined()
   })
 
   it('Codex: sandbox per autonomy, effort override, MCP config and resume order', () => {

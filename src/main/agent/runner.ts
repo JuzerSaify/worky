@@ -3,8 +3,9 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS, type AgentEvent, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
-import { ADAPTERS, type McpLaunch } from '../providers/adapters'
+import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
+import { ADAPTERS, APPROVAL_TOOL, type McpLaunch } from '../providers/adapters'
+import { endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
@@ -25,6 +26,9 @@ interface ActiveRun {
   plan?: RunPlan
   cwd?: string
   started: number
+  send: Send
+  /** Permission prompts for the current attempt go through Worky's approval cards. */
+  approvals: boolean
 }
 
 const runs = new Map<string, ActiveRun>()
@@ -61,6 +65,17 @@ export function browserForRun(runId: string): boolean {
   return Boolean(runs.get(runId)?.plan?.browserTools)
 }
 
+export function approvalsForRun(runId: string): boolean {
+  return Boolean(runs.get(runId)?.approvals)
+}
+
+/** A permission prompt from the agent: shown as a card in the chat until the user answers. */
+export function approveForRun(runId: string, tool: string, input: Record<string, unknown>, onAsk?: (r: ApprovalRequest) => void): Promise<PromptResult> {
+  const run = runs.get(runId)
+  if (!run || run.canceled) return Promise.resolve({ behavior: 'deny', message: 'This run has ended.' })
+  return requestApproval(runId, tool, input, run.send, onAsk)
+}
+
 export function cwdForRun(runId: string): string {
   return runs.get(runId)?.cwd ?? getSettings().workspace ?? homedir()
 }
@@ -79,11 +94,13 @@ async function limitedProviders(): Promise<ProviderId[]> {
 }
 
 export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge): Promise<void> {
-  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now() }
+  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now(), send, approvals: false }
   runs.set(req.runId, run)
+  startApprovals(req.runId, req.allowRules)
   const tried: ProviderId[] = []
   let checkpointed = false
   const finish = async (status: RunStatus) => {
+    endApprovals(req.runId)
     if (checkpointed) {
       const files = await endCheckpoint(req.runId)
       if (files?.length) send({ type: 'changes', runId: req.runId, files })
@@ -173,6 +190,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     send({ type: 'error', runId: req.runId, message: String(err?.message ?? err) })
     await finish('error')
   } finally {
+    endApprovals(req.runId)
     runs.delete(req.runId)
     const cfg = join(runDir(), `mcp-${req.runId}.json`)
     if (existsSync(cfg)) rmSync(cfg, { force: true })
@@ -233,8 +251,11 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       mcp,
       argsSafe,
       flags: status.flags,
-      passEffort: resolved.passEffort
+      passEffort: resolved.passEffort,
+      approvalTool: settings.approvals !== false ? APPROVAL_TOOL : undefined,
+      allowRules: req.allowRules
     })
+    run.approvals = inv.args.includes('--permission-prompt-tool')
 
     const relay: Send = (e) => {
       if (e.type === 'error') errors.push(e.message)
@@ -307,6 +328,7 @@ export function cancelRun(runId: string) {
   const run = runs.get(runId)
   if (!run) return
   run.canceled = true
+  endApprovals(runId)
   if (run.proc) killTree(run.proc.child)
 }
 

@@ -40,6 +40,8 @@ export interface Settings {
   autoFallback: boolean
   /** Snapshot the workspace before each run so its changes can be reviewed and undone. */
   checkpoints: boolean
+  /** Balanced mode: ask in the chat before actions outside the safe list (Claude Code). */
+  approvals: boolean
   providers: Record<ProviderId, ProviderConfig>
 }
 
@@ -137,6 +139,31 @@ export interface RunRequest {
   sessions?: Partial<Record<ProviderId, string>>
   /** Provider used for the previous turn in this thread (for continuity). */
   lastProvider?: ProviderId
+  /** Actions the user chose to always allow in this chat, as Claude Code permission rules. */
+  allowRules?: string[]
+}
+
+/** An action an agent wants to take that needs the user's OK (Balanced permissions). */
+export interface ApprovalRequest {
+  id: string
+  /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
+  tool: string
+  kind: 'command' | 'edit' | 'web' | 'mcp' | 'other'
+  /** Short sentence: "Run a command", "Edit config.json". */
+  title: string
+  /** The command, path, URL or arguments, shown in a code box. */
+  detail: string
+  /** The agent's own explanation, when it gave one. */
+  reason?: string
+  /** Rule that "Always allow in this chat" would add, and how to describe it. */
+  rule?: string
+  ruleLabel?: string
+}
+
+export interface ApprovalAnswer {
+  allow: boolean
+  /** Also allow matching actions for the rest of this chat. */
+  remember?: boolean
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -175,6 +202,8 @@ export type AgentEvent =
   | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
   | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
   | { type: 'changes'; runId: string; files: ChangedFile[] }
+  | { type: 'approval'; runId: string; request: ApprovalRequest }
+  | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string }
   | { type: 'log'; runId: string; line: string }
   | { type: 'error'; runId: string; message: string }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
@@ -216,6 +245,7 @@ export const DEFAULT_SETTINGS: Settings = {
   browserTools: true,
   autoFallback: true,
   checkpoints: true,
+  approvals: true,
   providers: {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },

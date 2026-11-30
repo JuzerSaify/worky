@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notifica
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
-import { PROVIDER_IDS, type AppInfo, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { PROVIDER_IDS, type AppInfo, type ApprovalAnswer, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
 import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
@@ -11,13 +11,27 @@ import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
+import { approvalsForRun, approveForRun, browserForRun, cancelAll, cancelRun, cwdForRun, labelForRun, startRun } from './agent/runner'
+import { answerApproval } from './agent/approvals'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
 const bridge = new ToolBridge(browser, {
   labelForRun,
   browserForRun,
+  approvalsForRun,
+  approve: (runId, tool, input) =>
+    approveForRun(runId, tool, input, (request) => {
+      // The user may be in another app while a long run waits on them.
+      if (win && !win.isFocused() && Notification.isSupported()) {
+        const n = new Notification({ title: `${labelForRun(runId)} needs your OK`, body: `${request.title}: ${request.detail.split('\n')[0].slice(0, 120)}` })
+        n.on('click', () => {
+          if (win?.isMinimized()) win.restore()
+          win?.focus()
+        })
+        n.show()
+      }
+    }),
   async callWorkyTool(name, args, runId) {
     const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError })
     if (name === 'worky_open_file') {
@@ -184,6 +198,7 @@ function registerIpc() {
     return true
   })
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
+  ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true }))
 
   ipcMain.handle('dialog:pickFolder', async () => {
     if (!win) return null
