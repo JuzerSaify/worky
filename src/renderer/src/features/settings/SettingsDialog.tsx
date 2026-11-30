@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from 'lucide-react'
+import { Cpu, ExternalLink, Folder, Globe, Info, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
@@ -27,7 +27,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> =
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <div>
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+      <h2 className="text-[19px] font-medium tracking-[-0.015em]">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-6 space-y-4">{children}</div>
     </div>
@@ -449,18 +449,18 @@ export function SettingsDialog() {
   const close = useApp((s) => s.closeSettings)
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="flex h-[min(660px,88vh)] max-w-[min(920px,94vw)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[min(920px,94vw)]">
+      <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="flex h-[min(660px,88vh)] max-w-[min(920px,94vw)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[min(920px,94vw)]">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">Configure Worky</DialogDescription>
-        <nav className="w-56 shrink-0 border-r bg-sidebar p-3">
-          <div className="px-3 pt-2 pb-4 text-base font-semibold">Settings</div>
+        <nav className="w-56 shrink-0 border-r bg-sidebar p-2.5">
+          <div className="px-2.5 pt-3 pb-4 text-[15px] font-medium tracking-[-0.01em]">Settings</div>
           {SECTIONS.map((s) => (
             <button
               key={s.id}
               onClick={() => openSettings(s.id)}
               className={cn(
-                'mb-0.5 flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors [&_svg]:size-4',
-                section === s.id ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+                'mb-px flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 [&_svg]:size-[17px]',
+                section === s.id ? 'bg-sidebar-accent text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
               )}
             >
               {s.icon}

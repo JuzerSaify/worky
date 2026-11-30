@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileDiff, Undo2 } from 'lucide-react'
+import { FileDiff, Undo2 } from '@/components/icons'
 import type { ChangedFile } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'

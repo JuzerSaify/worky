@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, FileText, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, FileText, Plus, Square, X } from '@/components/icons'
 import { ModelPicker, EffortPicker } from '@/components/pickers'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Keyboard, ChevronsDown } from 'lucide-react'
+import { Keyboard, ChevronsDown } from '@/components/icons'
 import type { CursorCommand } from '@shared/types'
 import { cn } from '@/lib/utils'
 

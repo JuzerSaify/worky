@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowDown, BookOpen, FlaskConical, GitCompare, Globe, Search, TriangleAlert, Workflow } from 'lucide-react'
+import { AppWindow, ArrowDown, BookOpen, FlaskConical, GitCompare, Globe, Search, TriangleAlert, Workflow } from '@/components/icons'
 import { PROVIDERS } from '@shared/providers'
 import { ProviderIcon } from '@/components/brand'
 import { useApp, installedProviders } from '@/store/app'

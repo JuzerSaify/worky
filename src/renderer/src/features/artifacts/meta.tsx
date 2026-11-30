@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AppWindow, Atom, CodeXml, FileText, Shapes, Sheet, Workflow } from 'lucide-react'
+import { AppWindow, Atom, CodeXml, FileText, Shapes, Sheet, Workflow } from '@/components/icons'
 import type { ArtifactType } from '@shared/types'
 import { cn } from '@/lib/utils'
 

@@ -79,7 +79,7 @@ Hairline first, shadow second. Surfaces separate with a 1 px line; shadows are s
 
 ## Iconography
 
-Lucide, stroke 1.75, at 16 px in rows and 18 px in navigation. Agents always appear with their real logos (Claude Code, Codex, Antigravity, OpenCode), never a generic icon. No sparkles, no emoji.
+Hugeicons "stroke rounded" (MIT): soft corners and a 1.5 stroke, the style current AI products share. Sizes: 16 px in rows, 17 px in navigation, 18 px for the composer's controls. Screens import icons from `src/renderer/src/components/icons.tsx`, never from an icon package, so the set stays consistent and only the icons in use are bundled. Agents always appear with their real logos (Claude Code, Codex, Antigravity, OpenCode), never a generic icon. No sparkles, no emoji.
 
 ## Components
 
@@ -87,14 +87,14 @@ Lucide, stroke 1.75, at 16 px in rows and 18 px in navigation. Agents always app
 |---|---|
 | Home | The shape the leading AI apps share: one centred question ("What should we work on, Juzer?") at 28px medium, the composer, a muted line saying which agents are ready in which folder, then four quiet suggestion rows (icon, label, description; no boxes). |
 | Composer | 24 px radius, hairline border, composer shadow. Text on top; the bottom row has + (add files, also by drag and drop) on the left and model, effort and a solid ink send circle on the right. Attached files show as small chips above the text. |
-| Sidebar | Plain rows with 17px icons at regular weight: New chat, Search chats, Artifacts, Agents. Chats follow under small sentence-case date headings; the active chat is a soft fill, nothing more. Profile at the bottom. |
+| Sidebar | Plain rows with 17px icons at regular weight: New chat and Search chats. Chats follow under small sentence-case date headings; the active chat is a soft fill, nothing more. Profile at the bottom. |
 | Reply header | Plain text: the agent's logo at 16px, its name in medium weight, then model and effort in muted text. No tiles, no chips. |
 | Work log | One quiet line ("Worked for 8s · 5 steps") that opens to the steps. Paths are relative to the workspace. |
 | Approval card | Warning-tinted border, the exact command in a code box, then Deny, Always allow, Allow. Resolved cards collapse to one line. |
 | Changes bar | "N files changed +A −D" with Review and Undo. Undo always confirms. |
 | Artifact card | Type tile in the type's tint, title, type and version, Open. |
 | Workspace panel | Underline tabs: Artifacts, Files, Browser. Never squeezes the chat below 520 px. |
-| Menus | Card surface, 10 px radius, `shadow-md`, 32 px rows. |
+| Menus | Card surface, 14 px radius, `shadow-md`, 8 px rounded rows at 13.5 px. Dialogs use an 18 px radius and never put focus on a control when they open. |
 | Toasts | Bottom centre, one line plus a description, an action when there is one. |
 
 ## Artifact type colours

@@ -25,7 +25,7 @@ import {
   TextSearch,
   Undo2,
   Wrench
-} from 'lucide-react'
+} from '@/components/icons'
 import type { Part, ToolCall } from '@/store/threads'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/form'

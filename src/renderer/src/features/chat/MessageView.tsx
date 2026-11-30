@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from 'lucide-react'
+import { Ban, Check, CircleAlert, Copy, Info, RotateCw, TriangleAlert } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'

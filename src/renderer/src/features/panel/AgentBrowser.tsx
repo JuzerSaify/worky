@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, Lock, MousePointer2, RotateCw, X, Compass } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, Lock, MousePointer2, RotateCw, X, Compass } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AgentCursor } from './AgentCursor'

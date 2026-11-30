@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ExternalLink, PanelRight, Undo2 } from 'lucide-react'
+import { ArrowLeft, ExternalLink, PanelRight, Undo2 } from '@/components/icons'
 import { artifactTypeForName } from '@shared/artifacts'
 import { openAsArtifact } from '@/lib/artifacts'
 import type { ChangedFile } from '@shared/types'

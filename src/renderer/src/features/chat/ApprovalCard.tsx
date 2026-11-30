@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Ban, Check, Clock, FilePen, Globe, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from 'lucide-react'
+import { Ban, Check, Clock, FilePen, Globe, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from '@/components/icons'
 import type { ApprovalRequest } from '@shared/types'
 import type { ApprovalState } from '@/store/threads'
 import { Button } from '@/components/ui/button'

@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Check, Copy, PanelRight } from 'lucide-react'
+import { Check, Copy, PanelRight } from '@/components/icons'
 import { artifactTypeForFence } from '@shared/artifacts'
 import { copyText } from '@/lib/utils'
 import { useHighlight } from '@/lib/highlight'

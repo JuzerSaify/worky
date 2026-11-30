@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { cn } from '@/lib/utils'

@@ -1,4 +1,4 @@
-import { PanelLeftOpen, PanelRight, PanelRightClose, SquarePen } from 'lucide-react'
+import { PanelLeftOpen, PanelRight, PanelRightClose, SquarePen } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'

@@ -205,9 +205,9 @@
   }
 }
 
-/* Refined iconography: a lighter, consistent stroke for every Lucide icon. */
-svg.lucide {
-  stroke-width: 1.75;
+/* Icons (Hugeicons stroke rounded, see components/icons.tsx) never squash in a flex row. */
+svg.icon {
+  flex-shrink: 0;
 }
 
 /* Custom title bar: draggable regions, with interactive children opted out. */

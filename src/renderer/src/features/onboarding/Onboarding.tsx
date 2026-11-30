@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import { LoaderCircle } from '@/components/icons'
 import { cn } from '@/lib/utils'
 
 export function Spinner({ className }: { className?: string }) {

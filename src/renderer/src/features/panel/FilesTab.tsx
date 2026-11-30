@@ -16,7 +16,7 @@ import {
   PanelRight,
   RotateCw,
   Undo2
-} from 'lucide-react'
+} from '@/components/icons'
 import type { ChangedFile } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads, type Thread } from '@/store/threads'

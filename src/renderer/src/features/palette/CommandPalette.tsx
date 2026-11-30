@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FolderOpen, FolderTree, Globe, MessageSquare, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun } from 'lucide-react'
+import { FolderOpen, FolderTree, Globe, MessageSquare, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'

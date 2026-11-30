@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Ellipsis, FolderOpen, Hammer, Maximize2, Minimize2, RotateCw, Trash2, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Ellipsis, FolderOpen, Hammer, Maximize2, Minimize2, RotateCw, Trash2, TriangleAlert, X } from '@/components/icons'
 import { ARTIFACT_EXT, ARTIFACT_SOURCE_LANG } from '@shared/artifacts'
 import type { ArtifactType } from '@shared/types'
 import { useApp } from '@/store/app'

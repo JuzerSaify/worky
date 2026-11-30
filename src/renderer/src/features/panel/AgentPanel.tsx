@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { FolderTree, Globe, Layers, X } from 'lucide-react'
+import { FolderTree, Globe, Layers, X } from '@/components/icons'
 import { useApp, type PanelTab } from '@/store/app'
 import { Button } from '@/components/ui/button'
 import { cn, isMac } from '@/lib/utils'

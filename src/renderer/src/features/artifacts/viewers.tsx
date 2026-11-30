@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp } from '@/components/icons'
 import type { ArtifactType } from '@shared/types'
 import { Markdown } from '@/components/markdown'
 import { Spinner } from '@/components/form'

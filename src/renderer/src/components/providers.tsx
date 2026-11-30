@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Circle, CircleCheck, CircleX, Copy, ExternalLink, TriangleAlert } from 'lucide-react'
+import { Check, Circle, CircleCheck, CircleX, Copy, ExternalLink, TriangleAlert } from '@/components/icons'
 import { PROVIDERS } from '@shared/providers'
 import type { CheckStatus, ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'

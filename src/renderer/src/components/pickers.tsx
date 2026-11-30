@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, House, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, House, Plus, RefreshCw, Settings2, Shield, ShieldAlert, ShieldCheck } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortLevel, type EffortMode, type ModelOption, type ProviderId } from '@shared/types'
 import { selectedModel, useApp } from '@/store/app'

@@ -15,9 +15,8 @@ import {
   SquarePen,
   Trash2,
   Cpu,
-  Layers,
   Palette
-} from 'lucide-react'
+} from '@/components/icons'
 import { PROVIDER_IDS, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { activeRunFor, useThreads, waitingOnUser } from '@/store/threads'
@@ -55,8 +54,6 @@ export function Sidebar() {
   const activeId = useThreads((s) => s.activeId)
   const setSidebar = useApp((s) => s.setSidebar)
   const setPalette = useApp((s) => s.setPalette)
-  const setPanel = useApp((s) => s.setPanel)
-  const openSettings = useApp((s) => s.openSettings)
 
   const groups = useMemo(() => {
     const out = new Map<string, Row[]>()
@@ -88,8 +85,6 @@ export function Sidebar() {
       <nav className="space-y-px px-2 pt-1 pb-2">
         <NavRow icon={<SquarePen />} label="New chat" hint={hotkey('N')} onClick={startNewTask} />
         <NavRow icon={<Search />} label="Search chats" hint={hotkey('K')} onClick={() => setPalette(true)} />
-        <NavRow icon={<Layers />} label="Artifacts" onClick={() => setPanel(true, 'artifacts')} />
-        <NavRow icon={<Cpu />} label="Agents" onClick={() => openSettings('agents')} />
       </nav>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
