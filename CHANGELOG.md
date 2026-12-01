@@ -2,6 +2,16 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## Unreleased
+
+### The composer, as one surface
+- What needs you now sits right above the message box, on the same surface instead of in the chat. That covers approvals (Allow, Deny, Always allow), browser hand-offs (Continue), and a queued follow-up.
+- The agent's to-do list shows there while it works: progress at a glance, and the whole list on a click.
+- A quiet status line shows the project, its git branch, and how long the agent has been working or that it's waiting for you.
+- An approval mode beside +: Ask me first, Approve for me, or Read only.
+- A flatter, lighter look: one surface, plain-text model and effort, and a smaller send button.
+- The work log keeps only the latest version of a plan, shown as a checklist rather than raw JSON.
+
 ## 0.6.0
 
 ### Updates that stay out of your way

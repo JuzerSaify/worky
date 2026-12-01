@@ -4,7 +4,6 @@ import { useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { WorkspaceMenu } from '@/components/pickers'
 import { cn, isMac, hotkey } from '@/lib/utils'
 import { startNewTask } from '@/lib/run'
 
@@ -52,7 +51,6 @@ export function ChatHeader() {
         </>
       )}
       <div className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{hasMessages ? title : ''}</div>
-      <WorkspaceMenu />
       <IconTip label={panelOpen ? 'Hide workspace' : 'Show workspace'} kbd={hotkey('J')}>
         <Button
           variant="ghost"

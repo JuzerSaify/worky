@@ -52,6 +52,7 @@ import {
   FolderTreeIcon,
   GeometricShapes01Icon,
   GitCompareIcon,
+  GitBranchIcon,
   Globe02Icon,
   GridTableIcon,
   Home01Icon,
@@ -196,6 +197,7 @@ export const FolderOpen = icon(FolderOpenIcon as IconNode, 'FolderOpen')
 export const FolderSearch = icon(FolderSearchIcon as IconNode, 'FolderSearch')
 export const FolderTree = icon(FolderTreeIcon as IconNode, 'FolderTree')
 export const Gauge = icon(DashboardSpeed01Icon as IconNode, 'Gauge')
+export const GitBranch = icon(GitBranchIcon as IconNode, 'GitBranch')
 export const GitCompare = icon(GitCompareIcon as IconNode, 'GitCompare')
 export const Globe = icon(Globe02Icon as IconNode, 'Globe')
 export const Hammer = icon(Wrench01Icon as IconNode, 'Hammer')

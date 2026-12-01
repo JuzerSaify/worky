@@ -153,3 +153,30 @@ describe('summaries with several apps', () => {
     expect(summarizeSteps([s('app:gmail', 'Gmail'), s('linear', 'Linear')], (id) => names[id])).toBe('Used Gmail and Linear')
   })
 })
+
+describe('agent plans', async () => {
+  const { parsePlan } = await import('@shared/steps')
+  it('reads Claude Code and OpenCode to-do lists', () => {
+    const input = JSON.stringify({ todos: [{ content: 'Find the bug', status: 'completed' }, { content: 'Fix it', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
+    expect(parsePlan({ input })).toEqual([
+      { text: 'Find the bug', status: 'done' },
+      { text: 'Fix it', status: 'active' },
+      { text: 'Test it', status: 'todo' }
+    ])
+  })
+  it('reads what survives of a clipped list', () => {
+    const input = '{"todos":[{"content":"Find the bug","status":"completed","activeForm":"x"},{"content":"Fix \\"it\\"","status":"in_progress","activeForm":"y"},{"content":"Tes'
+    expect(parsePlan({ input })).toEqual([
+      { text: 'Find the bug', status: 'done' },
+      { text: 'Fix "it"', status: 'active' }
+    ])
+  })
+  it('reads Codex plans, treating the first open item as the current one', () => {
+    expect(parsePlan({ output: '☑ Read the code\n☐ Change the handler\n☐ Run tests' })).toEqual([
+      { text: 'Read the code', status: 'done' },
+      { text: 'Change the handler', status: 'active' },
+      { text: 'Run tests', status: 'todo' }
+    ])
+    expect(parsePlan({ input: '{}', output: '' })).toEqual([])
+  })
+})

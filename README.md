@@ -47,6 +47,7 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
   - *Bigger updates* show what's new and the download size. You choose "Restart to update", "Restart when done" (waits for running agents), or let them install when you quit. Afterwards "What's new" shows once.
   - Release notes come from `CHANGELOG.md`, so GitHub and the app say the same thing. Settings → About has the channel (Stable or Beta), automatic downloads and silent fixes. The portable exe doesn’t self-update.
 - **Agent updates.** Settings → Agents shows when Claude Code, Codex or OpenCode has a newer version, and updates it with the CLI's own updater (`claude update`, `codex update`, `opencode upgrade`).
+- **Everything that needs you, above the message box.** Approvals, browser hand-offs, the agent's to-do list with progress, and a queued follow-up sit on the same surface as the input. A quiet status line shows the project, its branch and how long the agent has been working. Beside +, the approval mode switches between asking first, approving everything and read only.
 - **A composer that keeps up.**
   - Type a follow-up while an agent works and it sends when the agent finishes.
   - `@` adds a project file, and `/` offers ready-made requests (review, test, fix, plan, explain, commit, docs, remember) plus your skills.

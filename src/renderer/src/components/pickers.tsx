@@ -204,7 +204,7 @@ export function EffortBars({ level, className }: { level: EffortMode; className?
 }
 
 /** Effort picker: only the levels the selected model accepts (all levels while on Auto). */
-export function EffortPicker() {
+export function EffortPicker({ plain }: { plain?: boolean } = {}) {
   const settings = useApp((s) => s.settings)!
   const models = useApp((s) => s.models)
   const update = useApp((s) => s.update)
@@ -218,7 +218,7 @@ export function EffortPicker() {
       <Tooltip>
         <TooltipTrigger asChild>
           <span className={cn(pill, 'inline-flex cursor-default items-center opacity-70')}>
-            <EffortBars level="medium" /> Default effort
+            {!plain && <EffortBars level="medium" />} {plain ? 'Default' : 'Default effort'}
           </span>
         </TooltipTrigger>
         <TooltipContent className="max-w-64">{model?.effortNote ?? `${model?.label ?? PROVIDERS[provider].name} sets its own reasoning effort.`}</TooltipContent>
@@ -233,8 +233,8 @@ export function EffortPicker() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className={pill}>
-          <EffortBars level={effective === 'auto' ? 'high' : effective} />
-          {effective === 'auto' ? 'Auto effort' : EFFORT_META[effective].label}
+          {!plain && <EffortBars level={effective === 'auto' ? 'high' : effective} />}
+          {effective === 'auto' ? (plain ? 'Auto' : 'Auto effort') : EFFORT_META[effective].label}
           <ChevronDown className="size-3 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
@@ -277,7 +277,7 @@ export function EffortPicker() {
  * the chat there; on a new chat it sets where the chat will run. "No project" chats run in the home
  * folder and appear under Chats in the sidebar.
  */
-export function WorkspaceMenu() {
+export function WorkspaceMenu({ compact }: { compact?: boolean } = {}) {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   const toast = useApp((s) => s.toast)
@@ -302,13 +302,20 @@ export function WorkspaceMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="max-w-56 gap-1.5 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(
+            'max-w-56 gap-1.5 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent',
+            compact && 'h-7 rounded-full px-2.5 text-[12.5px] [&_svg:not([class*=size-])]:size-3.5'
+          )}
+        >
           {current ? <Folder /> : <MessageSquare />}
           <span className="truncate">{current ? folderName(current) : 'No project'}</span>
           <ChevronDown className="size-3 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72 rounded-xl p-1.5">
+      <DropdownMenuContent align={compact ? 'start' : 'end'} side={compact ? 'top' : 'bottom'} className="w-72 rounded-xl p-1.5">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{started ? 'Move this chat to' : 'Start this chat in'}</DropdownMenuLabel>
         {projects.map((w) => (
           <DropdownMenuItem key={w} className="gap-3 rounded-lg py-2" onSelect={() => void pick(w)}>
@@ -341,4 +348,32 @@ export const AUTONOMY_META: Record<Autonomy, { label: string; description: strin
   readonly: { label: 'Read-only', description: 'Plans and answers. Never edits files or runs commands.', icon: <Shield /> },
   balanced: { label: 'Balanced', description: 'Edits files and runs common dev commands. Asks for the rest.', icon: <ShieldCheck /> },
   full: { label: 'Full access', description: 'No permission checks. Use only in folders you trust.', icon: <ShieldAlert /> }
+}
+
+/** How freely agents act, as the composer shows it. */
+const AUTONOMY_CHIP: Record<Autonomy, string> = { readonly: 'Read only', balanced: 'Ask me first', full: 'Approve for me' }
+
+/** Approval mode, beside + in the composer: ask before risky steps, approve everything, or read only. */
+export function AutonomyChip() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const current = settings.autonomy
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className={cn(pill, 'gap-1.5 px-2.5 [&_svg]:size-[15px]', current === 'full' && 'text-foreground')} aria-label={`Approval mode: ${AUTONOMY_CHIP[current]}`}>
+          {AUTONOMY_META[current].icon}
+          <span className="hidden sm:inline">{AUTONOMY_CHIP[current]}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="w-80 rounded-xl p-1.5">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">What agents may do without asking</DropdownMenuLabel>
+        {(['balanced', 'full', 'readonly'] as Autonomy[]).map((a) => (
+          <DropdownMenuItem key={a} className="gap-3 rounded-lg py-2" onSelect={() => void update({ autonomy: a })}>
+            <Row icon={<span className="text-muted-foreground [&_svg]:size-4">{AUTONOMY_META[a].icon}</span>} title={AUTONOMY_CHIP[a]} detail={AUTONOMY_META[a].description} selected={current === a} />
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }

@@ -30,7 +30,8 @@ import {
   Undo2
 } from '@/components/icons'
 import { appById } from '@shared/apps'
-import { describeStep, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
+import { describeStep, parsePlan, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
+import { PlanMark } from './ComposerTray'
 import { useConnectors } from '@/store/connectors'
 import { ConnectorLogo } from '../connectors/ConnectorLogo'
 import type { Part, ToolCall } from '@/store/threads'
@@ -123,6 +124,8 @@ function stepTime(t: ToolCall): string | null {
 function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
   const [open, setOpen] = useState(false)
   const view = describeStep(tool, root)
+  const plan = /^(Update plan|Read plan)$/.test(plainToolName(tool.name)) ? parsePlan(tool) : []
+  if (plan.length) view.target = `${plan.filter((i) => i.status === 'done').length} of ${plan.length} done`
   const detail = Boolean(tool.input || tool.output)
   const running = tool.status === 'running'
   const failed = tool.status === 'error'
@@ -144,7 +147,19 @@ function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
         {time && <span className="shrink-0 text-[11.5px] text-muted-foreground/70 tabular-nums">{time}</span>}
         {detail && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />}
       </button>
-      {open && detail && (
+      {open && plan.length > 0 && (
+        <ul className="mt-0.5 mb-2 ml-[26px] space-y-1">
+          {plan.map((it, i) => (
+            <li key={i} className="flex items-start gap-2.5 text-[13px]">
+              <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+                <PlanMark status={running ? it.status : it.status === 'active' ? 'todo' : it.status} />
+              </span>
+              <span className={cn('min-w-0', it.status === 'done' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : 'text-foreground/80')}>{it.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && detail && !plan.length && (
         <div className="mt-0.5 mb-2 ml-[26px] space-y-1.5">
           {tool.input && (
             <pre className="selectable scroll-thin max-h-40 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
@@ -193,7 +208,10 @@ const VISIBLE_WHILE_RUNNING = 6
  * collapsed until you want the detail.
  */
 export function WorkGroup({ parts, running, root }: { parts: Part[]; running: boolean; root?: string | null }) {
-  const steps = parts.filter((p) => p.kind === 'tool' || p.kind === 'thinking') as Step[]
+  // A plan is rewritten as the agent goes; only its latest version is worth a row.
+  const isPlan = (p: Part) => p.kind === 'tool' && /^(Update plan|Read plan)$/.test(plainToolName(p.tool.name))
+  const lastPlan = parts.reduce((at, p, i) => (isPlan(p) ? i : at), -1)
+  const steps = parts.filter((p, i) => (p.kind === 'tool' || p.kind === 'thinking') && (!isPlan(p) || i === lastPlan)) as Step[]
   const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool')
   const hasTools = tools.length > 0
   const [open, setOpen] = useState(running && hasTools)

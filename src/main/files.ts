@@ -55,3 +55,11 @@ export async function searchFiles(root: string, query: string): Promise<FileHit[
   if (!root) return []
   return rankFiles(await projectFiles(root), query, 30)
 }
+
+/** The checked-out branch of a project, for the composer's status line ('' when not a repository). */
+export function gitBranch(root: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (!root) return resolve('')
+    execFile('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, timeout: 1500, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim()))
+  })
+}

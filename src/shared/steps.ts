@@ -303,3 +303,34 @@ export function summarizeSteps(steps: Array<{ name: string; title?: string; stat
   const text = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`
   return text[0].toUpperCase() + text.slice(1)
 }
+
+export type PlanItem = { text: string; status: 'done' | 'active' | 'todo' }
+
+/**
+ * An agent's to-do list from its latest plan step: Claude Code's TodoWrite and OpenCode's
+ * todowrite (JSON input with todos), or Codex's plan (☑/☐ lines). The input may be clipped, so
+ * a JSON read falls back to picking the items out one by one.
+ */
+export function parsePlan(t: { input?: string; output?: string }): PlanItem[] {
+  const fromLines = (text?: string) =>
+    (text ?? '')
+      .split('\n')
+      .map((l) => l.match(/^\s*([☑☐✓✔◻□]|\[[ xX]\])\s+(.+)$/))
+      .filter((m): m is RegExpMatchArray => Boolean(m))
+      .map((m) => ({ text: m[2].trim(), status: (/[☑✓✔]|\[[xX]\]/.test(m[1]) ? 'done' : 'todo') as PlanItem['status'] }))
+  const status = (s: unknown): PlanItem['status'] => (s === 'completed' || s === 'done' ? 'done' : s === 'in_progress' || s === 'active' ? 'active' : 'todo')
+  if (t.input) {
+    try {
+      const todos = (JSON.parse(t.input) as { todos?: Array<{ content?: string; text?: string; status?: string; activeForm?: string }> }).todos
+      if (Array.isArray(todos) && todos.length) return todos.filter((x) => x.content || x.text).map((x) => ({ text: String(x.content ?? x.text), status: status(x.status) }))
+    } catch {
+      // Clipped JSON: read the items that made it through.
+      const items = [...t.input.matchAll(/"content"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*?"status"\s*:\s*"(\w+)"/g)].map((m) => ({ text: JSON.parse(`"${m[1]}"`) as string, status: status(m[2]) }))
+      if (items.length) return items
+    }
+  }
+  const lines = fromLines(t.output)
+  // Codex marks nothing as in progress: the first open item is the one being worked on.
+  const firstOpen = lines.findIndex((l) => l.status === 'todo')
+  return lines.map((l, i) => (i === firstOpen ? { ...l, status: 'active' as const } : l))
+}

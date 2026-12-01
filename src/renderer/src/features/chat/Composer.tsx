@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, BookMarked, Clock, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Pencil, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, BookMarked, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
 import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
-import { ModelPicker, EffortPicker } from '@/components/pickers'
+import { AutonomyChip, ModelPicker, EffortPicker } from '@/components/pickers'
+import { ComposerTray } from './ComposerTray'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -232,6 +233,15 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const remove = (path: string) => setAtts(atts.filter((a) => a.path !== path))
 
   return (
+    <div className="rounded-[22px] bg-muted/60 dark:bg-white/[0.045]">
+      <ComposerTray
+        running={Boolean(runningId)}
+        onEditQueued={(q) => {
+          setText(q.text)
+          setAtts(q.attachments)
+          requestAnimationFrame(() => ref.current?.focus())
+        }}
+      />
     <div
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
@@ -249,7 +259,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'relative rounded-[24px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/20',
+        'relative rounded-[20px] border border-border/80 bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.08]',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -291,42 +301,6 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
           onHover={setSel}
           hint={trigger.kind === 'file' ? (root ? (trigger.query ? `No files match “${trigger.query}”` : 'Looking for files…') : 'Open a project to mention its files') : undefined}
         />
-      )}
-      {queued && (
-        <div className="mx-3 mt-3 flex items-center gap-2.5 rounded-xl border bg-muted/40 py-2 pr-1.5 pl-3 text-[13px]">
-          <Clock className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">
-            <span className="text-muted-foreground">{runningId ? 'Sends when the agent finishes: ' : 'Queued: '}</span>
-            {queued.text || `${queued.attachments.length} file${queued.attachments.length === 1 ? '' : 's'}`}
-          </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="size-7 text-muted-foreground"
-                aria-label="Edit queued message"
-                onClick={() => {
-                  setText(queued.text)
-                  setAtts(queued.attachments)
-                  if (activeId) setQueued(activeId, null)
-                  requestAnimationFrame(() => ref.current?.focus())
-                }}
-              >
-                <Pencil />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Edit</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-xs" className="size-7 text-muted-foreground" aria-label="Remove queued message" onClick={() => activeId && setQueued(activeId, null)}>
-                <X />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Don’t send</TooltipContent>
-          </Tooltip>
-        </div>
       )}
       <textarea
         id="worky-composer"
@@ -371,15 +345,15 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             submit()
           }
         }}
-        placeholder={runningId ? 'Add a follow-up. It sends when the agent finishes' : 'Ask anything, @ to add a file, / for commands'}
-        className="scroll-thin block max-h-[280px] min-h-[52px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground"
+        placeholder={runningId ? 'Add a follow-up' : 'Ask anything'}
+        className="scroll-thin block max-h-[280px] min-h-[48px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/80"
       />
-      <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
+      <div className="flex items-center gap-0.5 px-2 pt-0.5 pb-2">
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-9 rounded-full text-muted-foreground hover:text-foreground" aria-label="Add files and connectors">
+                <Button variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground hover:text-foreground" aria-label="Add files and connectors">
                   <Plus className="size-[18px]" />
                 </Button>
               </DropdownMenuTrigger>
@@ -396,13 +370,14 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AutonomyChip />
         <div className="flex-1" />
         <ModelPicker />
-        <EffortPicker />
+        <EffortPicker plain />
         {runningId && hasInput && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button size="icon" variant="ghost" onClick={submit} aria-label="Send when the agent finishes" className="ml-1 size-9 rounded-full text-muted-foreground hover:text-foreground">
+              <Button size="icon" variant="ghost" onClick={submit} aria-label="Send when the agent finishes" className="ml-1 size-8 rounded-full text-muted-foreground hover:text-foreground">
                 <ArrowUp className="size-[18px]" strokeWidth={2.4} />
               </Button>
             </TooltipTrigger>
@@ -412,7 +387,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         {runningId ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button size="icon" className="ml-1 size-9 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
+              <Button size="icon" className="ml-1 size-8 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
                 <Square className="size-3.5 fill-current" />
               </Button>
             </TooltipTrigger>
@@ -424,12 +399,13 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             onClick={submit}
             disabled={!canSend}
             aria-label="Send"
-            className={cn('ml-1 size-9 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
+            className={cn('ml-1 size-8 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
           >
             <ArrowUp className="size-[18px]" strokeWidth={2.4} />
           </Button>
         )}
       </div>
+    </div>
     </div>
   )
 }
