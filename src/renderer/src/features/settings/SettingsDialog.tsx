@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Plug, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
-import { ConnectorsSettings } from '../connectors/ConnectorsSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
 import { LocalSettings } from '../local/LocalSettings'
@@ -24,7 +23,6 @@ import { cn, shortPath } from '@/lib/utils'
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: 'general', label: 'General', icon: <User /> },
   { id: 'agents', label: 'Agents', icon: <Cpu /> },
-  { id: 'connectors', label: 'Connectors', icon: <Plug /> },
   { id: 'usage', label: 'Usage', icon: <Gauge /> },
   { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
   { id: 'local', label: 'Local models', icon: <Laptop /> },
@@ -514,7 +512,6 @@ export function SettingsDialog() {
         <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-10 py-9">
           {section === 'general' && <General />}
           {section === 'agents' && <Agents />}
-          {section === 'connectors' && <ConnectorsSettings />}
           {section === 'usage' && <UsageSettings />}
           {section === 'models' && <Models />}
           {section === 'local' && <LocalSettings />}

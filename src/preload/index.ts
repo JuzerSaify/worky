@@ -109,6 +109,8 @@ const api = {
   fs: {
     isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('fs:isDir', p),
     list: (dir: string): Promise<Array<{ name: string; path: string; dir: boolean }>> => ipcRenderer.invoke('fs:list', dir),
+    /** Project files matching what follows "@" in the composer. */
+    search: (root: string, query: string): Promise<Array<{ path: string; name: string }>> => ipcRenderer.invoke('fs:search', root, query),
     read: (file: string): Promise<{ size: number; truncated: boolean; binary: boolean; text: string; error?: string }> =>
       ipcRenderer.invoke('fs:read', file)
   },

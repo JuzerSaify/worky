@@ -23,6 +23,7 @@ import { initUsage, refreshLimits, usageSnapshot } from './usage'
 import { editMemory, forget, forgetAll, initMemory, remember, snapshot as memorySnapshot } from './memory'
 import { discoverSkills } from './skills'
 import { localServers } from './local'
+import { searchFiles } from './files'
 import { homedir } from 'node:os'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
 
@@ -406,6 +407,7 @@ function registerIpc() {
   })
   // Files panel: list a directory and read a file for preview.
   const HIDDEN = new Set(['.git', '.DS_Store', 'Thumbs.db', 'desktop.ini'])
+  ipcMain.handle('fs:search', (_e, root: string, query: string) => searchFiles(String(root ?? ''), String(query ?? '')))
   ipcMain.handle('fs:list', (_e, dir: string) => {
     try {
       return readdirSync(dir, { withFileTypes: true })

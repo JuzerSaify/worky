@@ -1,7 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
-  ChevronsUpDown,
   Ellipsis,
   ExternalLink,
   Keyboard,
@@ -46,6 +45,9 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/form'
+import { useConnectors } from '@/store/connectors'
+import { appById } from '@shared/apps'
+import { ConnectorLogo } from '@/features/connectors/ConnectorLogo'
 import { cn, dayBucket, isMac, hotkey } from '@/lib/utils'
 import { startNewTask } from '@/lib/run'
 
@@ -181,7 +183,10 @@ export function Sidebar() {
 
       <div className="border-t border-sidebar-border p-2">
         <UpdateRow />
-        <ProfileMenu />
+        <div className="flex items-center gap-2">
+          <ProfileMenu />
+          <ConnectorsButton />
+        </div>
       </div>
     </aside>
   )
@@ -451,6 +456,32 @@ function UpdateRow() {
   )
 }
 
+/** Apps to show on the button before anything is connected. */
+const SHOWCASE = ['notion', 'linear', 'atlassian']
+
+/** "Connect apps", beside the profile: the apps agents can work in, with their logos. */
+function ConnectorsButton() {
+  const setOpen = useApp((s) => s.setConnectorsOpen)
+  const { states, custom } = useConnectors()
+  const connected = Object.keys(states).filter((id) => states[id]?.status === 'connected' || states[id]?.status === 'expired')
+  const shown = (connected.length ? connected : SHOWCASE).slice(0, 3)
+  const defs = shown.map((id) => appById(id, custom)).filter((d): d is NonNullable<typeof d> => Boolean(d))
+  return (
+    <button
+      onClick={() => setOpen(true)}
+      aria-label={connected.length ? `Connected apps, ${connected.length}` : 'Connect apps'}
+      className="flex h-10 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full border border-sidebar-border bg-background px-4 text-[13.5px] font-medium shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors hover:bg-sidebar-accent"
+    >
+      <span className="truncate">{connected.length ? `${connected.length} app${connected.length === 1 ? '' : 's'} connected` : 'Connect apps'}</span>
+      <span className="flex shrink-0 items-center gap-1" aria-hidden>
+        {defs.map((d) => (
+          <ConnectorLogo key={d.id} def={d} size={15} bare />
+        ))}
+      </span>
+    </button>
+  )
+}
+
 function ProfileMenu() {
   const settings = useApp((s) => s.settings)!
   const providers = useApp((s) => s.providers)
@@ -462,23 +493,22 @@ function ProfileMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent">
-          <UserAvatar name={name} />
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate text-sm font-medium">{name}</div>
-            <div className="truncate text-xs text-muted-foreground">
-              {connected} agent{connected === 1 ? '' : 's'} connected
-            </div>
-          </div>
-          <ChevronsUpDown className="size-4 text-muted-foreground" />
+        <button
+          aria-label={`${name}, ${connected} agent${connected === 1 ? '' : 's'} connected`}
+          title={`${name} · ${connected} agent${connected === 1 ? '' : 's'} connected`}
+          className="shrink-0 rounded-full p-0.5 transition-shadow outline-none hover:ring-2 hover:ring-sidebar-border focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:ring-2 data-[state=open]:ring-sidebar-border"
+        >
+          <UserAvatar name={name} className="size-9" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-xl">
+      <DropdownMenuContent side="top" align="start" className="w-64 rounded-xl">
         <DropdownMenuLabel className="flex items-center gap-3 py-2 font-normal">
           <UserAvatar name={name} />
           <div className="leading-tight">
             <div className="text-sm font-medium">{name}</div>
-            <div className="text-xs text-muted-foreground">Local profile</div>
+            <div className="text-xs text-muted-foreground">
+              {connected} agent{connected === 1 ? '' : 's'} connected
+            </div>
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

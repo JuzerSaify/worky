@@ -29,10 +29,10 @@ import {
   TextSearch,
   Undo2
 } from '@/components/icons'
-import { connectorById } from '@shared/connectors'
+import { appById } from '@shared/apps'
 import { describeStep, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
 import { useConnectors } from '@/store/connectors'
-import { ConnectorLogo } from '../connectors/ConnectorsSettings'
+import { ConnectorLogo } from '../connectors/ConnectorLogo'
 import type { Part, ToolCall } from '@/store/threads'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/form'
@@ -87,7 +87,7 @@ export function toolIcon(name: string): ReactNode {
 /** A connected app's own logo, at the size of a step icon. */
 function AppMark({ id }: { id: string }) {
   const custom = useConnectors((s) => s.custom)
-  const def = connectorById(id, custom) ?? { id, name: id, category: 'automation' as const, description: '', url: '', auth: 'oauth' as const, docs: '' }
+  const def = appById(id, custom) ?? { id, name: id, category: 'automation' as const, description: '', url: '', auth: 'oauth' as const, docs: '' }
   return <ConnectorLogo def={def} size={16} />
 }
 
@@ -211,7 +211,7 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
     const doing = current ? describeStep(current, root) : null
     label = <span className="shimmer-text truncate">{doing ? [doing.verb, doing.target].filter(Boolean).join(' ') : lastThought || !hasTools ? 'Thinking' : 'Working'}</span>
   } else {
-    label = <span className="truncate">{hasTools ? summarizeSteps(tools.map((s) => s.tool), (id) => connectorById(id, custom)?.name ?? id) : 'Thought'}</span>
+    label = <span className="truncate">{hasTools ? summarizeSteps(tools.map((s) => s.tool), (id) => appById(id, custom)?.name ?? id) : 'Thought'}</span>
   }
   const hidden = running && !all ? Math.max(0, steps.length - VISIBLE_WHILE_RUNNING) : 0
   const visible = hidden ? steps.slice(-VISIBLE_WHILE_RUNNING) : steps

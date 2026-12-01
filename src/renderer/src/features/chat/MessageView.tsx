@@ -7,6 +7,8 @@ import { ProviderIcon, Logo } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
+import { PROVIDER_IDS, type ProviderId } from '@shared/types'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast, sendPrompt } from '@/lib/run'
 import { SEP, WorkGroup } from './WorkGroup'
@@ -159,6 +161,39 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums">{formatDuration(Math.max(0, now - since))}</span>
 }
 
+/** Ask again: with the same agent, or a second opinion from another one. */
+function RegenerateMenu({ threadId, current }: { threadId: string; current?: ProviderId }) {
+  const providers = useApp((s) => s.providers)
+  const settings = useApp((s) => s.settings)
+  const others = PROVIDER_IDS.filter((id) => id !== current && providers[id]?.installed && settings?.providers[id].enabled)
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-xs" className="size-7 text-muted-foreground data-[state=open]:bg-accent" aria-label="Regenerate">
+              <RotateCw />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Regenerate</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="start" side="top" className="w-64 rounded-xl p-1.5">
+        <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, current)}>
+          <RotateCw /> Try again{current ? ` with ${PROVIDERS[current].name}` : ''}
+        </DropdownMenuItem>
+        {others.length > 0 && <DropdownMenuSeparator />}
+        {others.length > 0 && <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Ask another agent</DropdownMenuLabel>}
+        {others.map((id) => (
+          <DropdownMenuItem key={id} className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, id, { keep: true })}>
+            <ProviderIcon id={id} size={16} /> {PROVIDERS[id].name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <Tooltip>
@@ -282,11 +317,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
           >
             {copied ? <Check /> : <Copy />}
           </IconAction>
-          {isLast && (
-            <IconAction label="Regenerate" onClick={() => retryLast(threadId)}>
-              <RotateCw />
-            </IconAction>
-          )}
+          {isLast && <RegenerateMenu threadId={threadId} current={message.plan?.provider} />}
           <span className="ml-2 text-xs text-muted-foreground tabular-nums" title={usageDetail(message.usage)}>
             {message.durationMs != null && formatDuration(message.durationMs)}
             {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}

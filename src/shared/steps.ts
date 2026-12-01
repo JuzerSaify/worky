@@ -289,7 +289,10 @@ export function summarizeSteps(steps: Array<{ name: string; title?: string; stat
   const parts: string[] = []
   if (files.edit.size) parts.push(`edited ${plural(files.edit.size, 'file')}`)
   if (files.write.size) parts.push(`created ${plural(files.write.size, 'file')}`)
-  if (apps.size) parts.push(`used ${[...apps].slice(0, 2).join(' and ')}${apps.size > 2 ? ` and ${apps.size - 2} more` : ''}`)
+  if (apps.size) {
+    const list = [...apps]
+    parts.push(`used ${list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list[0]}, ${list[1]} and ${list.length - 2} more`}`)
+  }
   if (browser) parts.push(`took ${plural(browser, 'step')} in the browser`)
   if (commands) parts.push(`ran ${plural(commands, 'command')}`)
   if (files.read.size) parts.push(`read ${plural(files.read.size, 'file')}`)

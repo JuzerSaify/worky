@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { titleFromPrompt } from '@shared/composer'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
 import { uid } from '@/lib/utils'
@@ -82,6 +83,8 @@ export interface Thread {
   /** Actions the user chose to always allow in this chat (permission rules). */
   allowRules?: string[]
   artifacts?: Record<string, Artifact>
+  /** A follow-up typed while an agent was working: sent when the run ends. */
+  queued?: { text: string; attachments: Attachment[] }
   messages: Message[]
 }
 
@@ -98,6 +101,7 @@ interface ThreadState {
   /** Move a chat to another project (or none). Agents start fresh sessions there with the chat so far. */
   move(id: string, workspace: string | null): void
   togglePin(id: string): void
+  setQueued(id: string, queued: { text: string; attachments: Attachment[] } | null): void
   /** Drop a message and everything after it (editing a message reruns from there). */
   truncateFrom(threadId: string, messageId: string): Message | undefined
   clearAll(): void
@@ -142,10 +146,7 @@ function fileStorage<T>(): PersistStorage<T> {
   }
 }
 
-function titleFrom(prompt: string): string {
-  const t = prompt.replace(/\s+/g, ' ').trim()
-  return t.length > 52 ? t.slice(0, 50).trimEnd() + '…' : t || 'New task'
-}
+const titleFrom = titleFromPrompt
 
 /** Insert a new artifact or a new version of one (unchanged content adds no version). */
 export function upsertArtifact(all: Record<string, Artifact>, p: ArtifactPayload, runId?: string): { artifacts: Record<string, Artifact>; version: number } {
@@ -211,6 +212,10 @@ export const useThreads = create<ThreadState>()(
         if (!t || t.workspace === workspace) return
         // Agent sessions belong to a folder, so the next turn starts a new one (with the chat handed over).
         set({ threads: { ...get().threads, [id]: { ...t, workspace, sessions: {}, updatedAt: Date.now() } } })
+      },
+      setQueued(id, queued) {
+        const t = get().threads[id]
+        if (t) set({ threads: { ...get().threads, [id]: { ...t, queued: queued ?? undefined } } })
       },
       togglePin(id) {
         const t = get().threads[id]

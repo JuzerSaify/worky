@@ -11,6 +11,20 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - A Beta channel in Settings → About, for new features first.
 - **Agent updates.** Settings → Agents shows when Claude Code, Codex or OpenCode has a newer version, and updates it with the CLI's own updater in one click.
 
+### A smarter composer
+- **Queue a follow-up while an agent works.** It sends as soon as the agent finishes, and you can edit or drop it until then.
+- **@ to add a project file**, found as you type (letters can be skipped: "lgnts" finds login.ts).
+- **/ for ready-made requests:** review, test, fix, plan, explain, commit, docs and remember. Your own skills appear in the same list.
+- **Regenerate** replaces the last reply, or asks another agent for a second opinion beside it.
+- Chat titles read like a subject line ("Fix the login bug", not "hey can you fix the login bug please").
+
+### Connectors
+- **Connect apps** sits beside your profile and opens Connectors in a dialog of their own, with categories and search.
+- Apps connected in the agents themselves now show their logos and names in the work log. That covers claude.ai connectors in Claude Code and MCP servers you added. 30 common apps are recognised, including Gmail, Google Drive, Slack, GitHub and Figma.
+
+### Faster
+- The interface code is now minified, and screens you don't open at launch load the first time you open them. The code Worky loads at startup is 60% smaller (2.2 MB to 0.86 MB).
+
 ### A clearer work log
 - Every step reads in plain words, whichever agent did it: "Read SKILL.md", "Ran pnpm test", "Searched for 'setSessionCookie'". File names come first, with their folder shown quietly beside them.
 - While an agent works you see what it's doing right now, with the latest steps under it. When it's done, one line sums it up ("Edited 3 files, created a file and ran 2 commands").

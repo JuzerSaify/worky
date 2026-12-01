@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { sendQueued } from '@/lib/run'
 import type { AgentEvent, ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
@@ -45,6 +46,8 @@ export function useAgentEvents() {
         const threads = useThreads.getState()
         const threadId = threads.runs[e.runId]?.[0]
         threads.apply(e)
+        // A follow-up typed while this run worked goes out now.
+        if (e.type === 'done' && threadId) setTimeout(() => sendQueued(threadId), 0)
         // A newly published artifact opens in the workspace panel, if its chat is the one on screen.
         if (e.type === 'artifact' && threadId && threadId === useThreads.getState().activeId) useApp.getState().showArtifact(threadId, e.artifact.id)
       }

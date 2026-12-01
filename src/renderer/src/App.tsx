@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Toaster } from 'sonner'
 import { useApp } from '@/store/app'
 import { useAgentEvents, useShortcuts, useTheme } from '@/hooks/useAppEffects'
@@ -7,12 +7,24 @@ import { Sidebar } from '@/layout/Sidebar'
 import { ChatHeader } from '@/layout/ChatHeader'
 import { ChatView } from '@/features/chat/ChatView'
 import { AgentPanel } from '@/features/panel/AgentPanel'
-import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { CommandPalette } from '@/features/palette/CommandPalette'
-import { Onboarding } from '@/features/onboarding/Onboarding'
 import { ProjectDialog } from '@/features/projects/ProjectDialog'
-import { UpdateDialog } from '@/features/updates/UpdateDialog'
 import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout'
+
+// Screens that aren't on the first view load the first time they open, which keeps launch fast.
+const SettingsDialog = lazy(() => import('@/features/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })))
+const ConnectorsDialog = lazy(() => import('@/features/connectors/ConnectorsSettings').then((m) => ({ default: m.ConnectorsDialog })))
+const UpdateDialog = lazy(() => import('@/features/updates/UpdateDialog').then((m) => ({ default: m.UpdateDialog })))
+const Onboarding = lazy(() => import('@/features/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
+
+/** Mounts a lazy screen once it's first wanted, then keeps it (so its closing animation plays). */
+function Later({ when, children }: { when: boolean; children: React.ReactNode }) {
+  const [wanted, setWanted] = useState(when)
+  useEffect(() => {
+    if (when) setWanted(true)
+  }, [when])
+  return wanted ? <Suspense fallback={null}>{children}</Suspense> : null
+}
 
 /** Folds the sidebar away while the workspace panel needs the room, and brings it back after. */
 function useAutoSidebar() {
@@ -39,6 +51,9 @@ function useAutoSidebar() {
 
 function Shell() {
   const sidebarOpen = useApp((s) => s.sidebarOpen)
+  const settingsOpen = useApp((s) => s.settingsOpen)
+  const connectorsOpen = useApp((s) => s.connectorsOpen)
+  const updateDialog = useApp((s) => s.updateDialog)
   useShortcuts()
   useAutoSidebar()
   return (
@@ -51,9 +66,16 @@ function Shell() {
         </div>
       </main>
       <AgentPanel />
-      <SettingsDialog />
+      <Later when={settingsOpen}>
+        <SettingsDialog />
+      </Later>
       <ProjectDialog />
-      <UpdateDialog />
+      <Later when={updateDialog !== null}>
+        <UpdateDialog />
+      </Later>
+      <Later when={connectorsOpen}>
+        <ConnectorsDialog />
+      </Later>
       <CommandPalette />
     </div>
   )
@@ -74,7 +96,13 @@ export function App() {
   if (!settings) return <div className="h-full bg-background" />
   return (
     <TooltipProvider delayDuration={400}>
-      {settings.onboarded ? <Shell /> : <Onboarding />}
+      {settings.onboarded ? (
+        <Shell />
+      ) : (
+        <Suspense fallback={<div className="h-full bg-background" />}>
+          <Onboarding />
+        </Suspense>
+      )}
       <Toaster position="bottom-center" theme={dark ? 'dark' : 'light'} toastOptions={{ className: 'rounded-xl' }} />
     </TooltipProvider>
   )

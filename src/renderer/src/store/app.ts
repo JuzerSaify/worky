@@ -33,6 +33,8 @@ interface AppState {
   browserPage: { url: string; title: string } | null
   /** The project whose instructions dialog is open. */
   projectDialog: string | null
+  connectorsOpen: boolean
+  setConnectorsOpen(open: boolean): void
   /** The update dialog: an update on offer, or what's new after one. */
   updateDialog: 'offer' | 'whatsnew' | null
   settingsOpen: boolean
@@ -115,6 +117,10 @@ export const useApp = create<AppState>((set, get) => ({
   browserPage: null,
   projectDialog: null,
   updateDialog: null,
+  connectorsOpen: false,
+  setConnectorsOpen(open) {
+    set({ connectorsOpen: open })
+  },
   settingsOpen: false,
   settingsSection: 'general',
   paletteOpen: false,
@@ -219,6 +225,8 @@ export const useApp = create<AppState>((set, get) => ({
     saveLayout(get())
   },
   openSettings(section) {
+    // Connectors have their own dialog now; older links into Settings land there.
+    if (section === 'connectors') return set({ connectorsOpen: true, settingsOpen: false })
     set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) })
   },
   closeSettings() {

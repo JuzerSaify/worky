@@ -25,6 +25,8 @@ export default defineConfig({
     plugins: [react(), tailwindcss()],
     build: {
       outDir: resolve(__dirname, 'out/renderer'),
+      // electron-vite leaves bundles unminified; the renderer is parsed on every launch, so shrink it.
+      minify: true,
       rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') }
     }
   }

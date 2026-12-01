@@ -1,4 +1,5 @@
 import type { AgentEvent, Autonomy, ProviderId, RunPlan } from '@shared/types'
+import { KNOWN_APPS, resolveApp, serverLabel } from '@shared/apps'
 import { TOOL_NAMES, humanTool } from '@shared/steps'
 import { CONNECTORS } from '@shared/connectors'
 import { parseClaudeRateLimit } from '@shared/usage'
@@ -213,13 +214,34 @@ export function registerConnectors(list: Array<{ id: string; name: string }>) {
   for (const c of list) connectorNames.set(c.id, c.name)
 }
 
-/** The connector a tool belongs to: "mcp__linear__create_issue" (Claude, Codex) or "linear_create_issue" (OpenCode). */
+/**
+ * The app a tool belongs to: a Worky connector ("mcp__linear__create_issue" from Claude Code and
+ * Codex, "linear_create_issue" from OpenCode), or an app the person connected to the agent itself
+ * ("mcp__claude_ai_Gmail__search_threads" → "app:gmail").
+ */
 export function connectorOf(name: string): string | undefined {
-  const mcp = name.match(/^mcp__([^_].*?)__/)
-  if (mcp) return mcp[1] !== 'worky' && connectorNames.has(mcp[1]) ? mcp[1] : undefined
+  const mcp = name.match(/^mcp__(.+?)__/)
+  if (mcp) {
+    if (mcp[1] === 'worky') return undefined
+    if (connectorNames.has(mcp[1])) return mcp[1]
+    return resolveApp(mcp[1], [...connectorNames].map(([id, name]) => ({ id, name })))
+  }
   let best: string | undefined
   for (const id of connectorNames.keys()) if (name.startsWith(id + '_') && (!best || id.length > best.length)) best = id
-  return best
+  if (best) return best
+  // OpenCode names the person's own MCP tools "<server>_<tool>" too.
+  for (const app of KNOWN_APPS) {
+    const ids = [app.id, app.id.replace(/_/g, '-'), app.id.replace(/_/g, '')]
+    if (ids.some((id) => name.toLowerCase().startsWith(id + '_'))) return `app:${app.id}`
+  }
+  return undefined
+}
+
+/** The display name of an MCP server: the connector's or app's name, or the server's own. */
+function serverName(server: string): string {
+  const app = connectorNames.get(server) ? server : resolveApp(server, [...connectorNames].map(([id, name]) => ({ id, name })))
+  if (app?.startsWith('app:')) return KNOWN_APPS.find((a) => `app:${a.id}` === app)?.name ?? serverLabel(server)
+  return (app && connectorNames.get(app)) ?? serverLabel(server)
 }
 
 
@@ -228,11 +250,17 @@ function prettyToolName(name: string): string {
   if (WORKY_NAMES[bare]) return WORKY_NAMES[bare]
   if (name.startsWith('mcp__')) {
     const [, server, ...rest] = name.split('__')
-    return `${connectorNames.get(server) ?? humanTool(server)} · ${humanTool(rest.join('__'))}`
+    return `${serverName(server)} · ${humanTool(rest.join('__'))}`
   }
   // OpenCode names MCP tools "<server>_<tool>".
   const app = connectorOf(name)
-  if (app) return `${connectorNames.get(app)} · ${humanTool(name.slice(app.length + 1))}`
+  if (app && !app.startsWith('app:')) return `${connectorNames.get(app)} · ${humanTool(name.slice(app.length + 1))}`
+  if (app) {
+    const known = KNOWN_APPS.find((a) => `app:${a.id}` === app)!
+    const prefix = name.match(/^[^_]+(?:_[^_]+)?_/)?.[0] ?? ''
+    const rest = [known.id, known.id.replace(/_/g, '-'), known.id.replace(/_/g, '')].map((id) => id + '_').find((p) => name.toLowerCase().startsWith(p)) ?? prefix
+    return `${known.name} · ${humanTool(name.slice(rest.length))}`
+  }
   return TOOL_NAMES[name] ?? humanTool(name)
 }
 

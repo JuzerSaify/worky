@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, BookMarked, Clock, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Pencil, Plug, Plus, Square, X } from '@/components/icons'
+import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
@@ -10,6 +11,49 @@ import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { cn } from '@/lib/utils'
 import { cancelRun, sendPrompt } from '@/lib/run'
+
+type PickItem =
+  | { kind: 'file'; path: string; name: string }
+  | { kind: 'command'; name: string; description: string; text: string; skill?: boolean }
+
+/** The list that opens on "@" (project files) or "/" (ready-made requests and your skills). */
+function Picker({ items, sel, onPick, onHover, hint }: { items: PickItem[]; sel: number; onPick: (i: PickItem) => void; onHover: (i: number) => void; hint?: string }) {
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // A block body on purpose: scrollIntoView can return a promise, and an effect must return nothing.
+    list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [sel])
+  return (
+    <div ref={list} role="listbox" className="scroll-thin absolute right-0 bottom-full left-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
+      {items.length === 0 && hint && <div className="px-2.5 py-2 text-[13px] text-muted-foreground">{hint}</div>}
+      {items.map((it, i) => (
+        <button
+          key={it.kind === 'file' ? it.path : `${it.skill ? 's' : 'c'}:${it.name}`}
+          data-i={i}
+          role="option"
+          aria-selected={i === sel}
+          onMouseDown={(e) => (e.preventDefault(), onPick(it))}
+          onMouseMove={() => onHover(i)}
+          className={cn('flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]', i === sel && 'bg-accent')}
+        >
+          {it.kind === 'file' ? (
+            <>
+              <FileText className="size-4 shrink-0 text-muted-foreground" />
+              <span className="shrink-0 font-medium">{it.name}</span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">{it.path.slice(0, -it.name.length).replace(/\/$/, '')}</span>
+            </>
+          ) : (
+            <>
+              {it.skill ? <BookMarked className="size-4 shrink-0 text-muted-foreground" /> : <span className="w-4 shrink-0 text-center font-mono text-muted-foreground">/</span>}
+              <span className="shrink-0 font-medium">{it.name}</span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">{it.description}</span>
+            </>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /** Read a pasted or dropped image file into bytes Worky can save. */
 async function imageBytes(file: File): Promise<{ bytes: Uint8Array; ext: string }> {
@@ -58,6 +102,50 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const openSettings = useApp((s) => s.openSettings)
   const toast = useApp((s) => s.toast)
   const connected = useConnectors((s) => Object.values(s.states).filter((c) => c.status === 'connected' && c.enabled).length)
+  const activeId = useThreads((s) => s.activeId)
+  const queued = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.queued : undefined))
+  const setQueued = useThreads((s) => s.setQueued)
+
+  // "@" for project files, "/" for commands and skills.
+  const [trigger, setTrigger] = useState<ReturnType<typeof composerTrigger>>(null)
+  const [items, setItems] = useState<PickItem[]>([])
+  const [sel, setSel] = useState(0)
+  const [skills, setSkills] = useState<PickItem[]>([])
+  useEffect(() => {
+    if (trigger?.kind !== 'command' || skills.length) return
+    void window.worky.skills
+      .list(root)
+      .then((list) => setSkills(list.map((k) => ({ kind: 'command' as const, name: k.name, description: k.description || 'Skill', text: `Use the ${k.name} skill: `, skill: true }))))
+      .catch(() => {})
+  }, [trigger?.kind, root, skills.length])
+  useEffect(() => {
+    if (!trigger) return setItems([])
+    setSel(0)
+    if (trigger.kind === 'command') {
+      setItems(matchCommands<PickItem & { kind: 'command' }>([...COMMANDS.map((c) => ({ kind: 'command' as const, ...c })), ...(skills as Array<PickItem & { kind: 'command' }>)], trigger.query))
+      return
+    }
+    if (!root) return setItems([])
+    let live = true
+    const t = setTimeout(() => void window.worky.fs.search(root, trigger.query).then((hits) => live && setItems(hits.map((h) => ({ kind: 'file' as const, ...h })))), 60)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [trigger?.kind, trigger?.query, root, skills])
+  const blurTimer = useRef<number | undefined>(undefined)
+  const watchCaret = (el: HTMLTextAreaElement) => {
+    window.clearTimeout(blurTimer.current)
+    setTrigger(composerTrigger(el.value, el.selectionStart))
+  }
+  // Close the list when focus moves elsewhere in Worky; not when the window itself loses focus
+  // (switching apps), and never with a stale timer from an earlier blur.
+  const closeOnBlur = () => {
+    window.clearTimeout(blurTimer.current)
+    blurTimer.current = window.setTimeout(() => {
+      if (document.hasFocus() && document.activeElement !== ref.current) setTrigger(null)
+    }, 150)
+  }
 
   useEffect(() => {
     const el = ref.current
@@ -100,13 +188,44 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
     }
   }
 
-  const canSend = !runningId && !adding && (text.trim().length > 0 || atts.length > 0)
-  const submit = () => {
-    if (!canSend) return
-    void sendPrompt(text, atts)
+  const pick = (it: PickItem) => {
+    if (!trigger) return
+    const el = ref.current
+    const caret = el?.selectionStart ?? text.length
+    if (it.kind === 'file') {
+      // The mention becomes an attachment chip; the agent gets the file as context.
+      const next = text.slice(0, trigger.start) + text.slice(caret)
+      setText(next)
+      void addFiles([`${root}/${it.path}`])
+      requestAnimationFrame(() => el?.setSelectionRange(trigger.start, trigger.start))
+    } else {
+      setText(it.text)
+      requestAnimationFrame(() => {
+        el?.focus()
+        el?.setSelectionRange(it.text.length, it.text.length)
+      })
+    }
+    setTrigger(null)
+  }
+
+  const hasInput = text.trim().length > 0 || atts.length > 0
+  const canSend = !adding && hasInput
+  const clearInput = () => {
     writeDraft(draftKey, '')
     setText('')
     setAtts([])
+    setTrigger(null)
+  }
+  const submit = () => {
+    if (!canSend) return
+    if (runningId && activeId) {
+      // An agent is working: this goes out as soon as it finishes.
+      setQueued(activeId, queued ? { text: `${queued.text}\n\n${text}`.trim(), attachments: [...queued.attachments, ...atts] } : { text, attachments: atts })
+      clearInput()
+      return
+    }
+    void sendPrompt(text, atts)
+    clearInput()
   }
   const images = atts.filter((a) => a.image)
   const files = atts.filter((a) => !a.image)
@@ -130,7 +249,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'rounded-[24px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/20',
+        'relative rounded-[24px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/20',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -164,6 +283,51 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
           )}
         </div>
       )}
+      {trigger && (items.length > 0 || trigger.kind === 'file') && (
+        <Picker
+          items={items}
+          sel={sel}
+          onPick={pick}
+          onHover={setSel}
+          hint={trigger.kind === 'file' ? (root ? (trigger.query ? `No files match “${trigger.query}”` : 'Looking for files…') : 'Open a project to mention its files') : undefined}
+        />
+      )}
+      {queued && (
+        <div className="mx-3 mt-3 flex items-center gap-2.5 rounded-xl border bg-muted/40 py-2 pr-1.5 pl-3 text-[13px]">
+          <Clock className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">
+            <span className="text-muted-foreground">{runningId ? 'Sends when the agent finishes: ' : 'Queued: '}</span>
+            {queued.text || `${queued.attachments.length} file${queued.attachments.length === 1 ? '' : 's'}`}
+          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="size-7 text-muted-foreground"
+                aria-label="Edit queued message"
+                onClick={() => {
+                  setText(queued.text)
+                  setAtts(queued.attachments)
+                  if (activeId) setQueued(activeId, null)
+                  requestAnimationFrame(() => ref.current?.focus())
+                }}
+              >
+                <Pencil />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Edit</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-xs" className="size-7 text-muted-foreground" aria-label="Remove queued message" onClick={() => activeId && setQueued(activeId, null)}>
+                <X />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Don’t send</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
       <textarea
         id="worky-composer"
         ref={ref}
@@ -175,14 +339,39 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         }}
         value={text}
         rows={1}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          watchCaret(e.target)
+        }}
+        onClick={(e) => watchCaret(e.currentTarget)}
+        onBlur={closeOnBlur}
+        onFocus={() => window.clearTimeout(blurTimer.current)}
         onKeyDown={(e) => {
+          if (trigger && (items.length > 0 || e.key === 'Escape')) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const n = items.length || 1
+              setSel((v) => (v + (e.key === 'ArrowDown' ? 1 : -1) + n) % n)
+              return
+            }
+            if ((e.key === 'Enter' || e.key === 'Tab') && items[sel] && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              pick(items[sel])
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              setTrigger(null)
+              return
+            }
+          }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             submit()
           }
         }}
-        placeholder="Ask anything"
+        placeholder={runningId ? 'Add a follow-up. It sends when the agent finishes' : 'Ask anything, @ to add a file, / for commands'}
         className="scroll-thin block max-h-[280px] min-h-[52px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
@@ -210,6 +399,16 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         <div className="flex-1" />
         <ModelPicker />
         <EffortPicker />
+        {runningId && hasInput && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="icon" variant="ghost" onClick={submit} aria-label="Send when the agent finishes" className="ml-1 size-9 rounded-full text-muted-foreground hover:text-foreground">
+                <ArrowUp className="size-[18px]" strokeWidth={2.4} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Send when the agent finishes · Enter</TooltipContent>
+          </Tooltip>
+        )}
         {runningId ? (
           <Tooltip>
             <TooltipTrigger asChild>

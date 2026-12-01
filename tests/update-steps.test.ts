@@ -116,3 +116,40 @@ describe('the work log', () => {
     ])
   })
 })
+
+describe('apps in the work log', async () => {
+  const { resolveApp, normalizeServer, serverLabel, appById } = await import('@shared/apps')
+  const { connectorOf } = await import('../src/main/providers/adapters')
+  it('recognises apps connected in the agents themselves, not just through Worky', () => {
+    expect(normalizeServer('claude_ai_Google_Drive')).toBe('googledrive')
+    expect(resolveApp('claude_ai_Gmail')).toBe('app:gmail')
+    expect(resolveApp('github-mcp')).toBe('app:github')
+    expect(resolveApp('Google_Drive')).toBe('app:google_drive')
+    expect(resolveApp('claude_ai_Supabase')).toBe('supabase') // a Worky connector by name
+    expect(resolveApp('my_internal_tools')).toBeUndefined()
+    expect(serverLabel('claude_ai_my_tools')).toBe('My tools')
+    expect(appById('app:gmail')?.name).toBe('Gmail')
+  })
+  it('tags each agent’s tool names with the app', () => {
+    expect(connectorOf('mcp__linear__create_issue')).toBe('linear')
+    expect(connectorOf('mcp__claude_ai_Gmail__search_threads')).toBe('app:gmail')
+    expect(connectorOf('mcp__worky__browser_click')).toBeUndefined()
+    expect(connectorOf('github_create_pull_request')).toBe('app:github') // OpenCode
+    expect(connectorOf('read_file')).toBeUndefined()
+  })
+  it('names their steps by the app', () => {
+    const events: AgentEvent[] = []
+    const p = ADAPTERS.claude.parser('r', (e) => events.push(e))
+    p.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__claude_ai_Gmail__search_threads', input: { query: 'invoice' } }] } }))
+    expect(events.find((e) => e.type === 'tool')).toMatchObject({ name: 'Gmail · Search threads', connector: 'app:gmail', title: 'invoice' })
+  })
+})
+
+describe('summaries with several apps', () => {
+  it('lists apps the way people say them', () => {
+    const s = (connector: string, name: string) => ({ name: `${name} · Search`, title: 'x', status: 'done', connector })
+    const names: Record<string, string> = { 'app:gmail': 'Gmail', 'app:google_drive': 'Google Drive', 'app:github': 'GitHub', linear: 'Linear' }
+    expect(summarizeSteps([s('app:gmail', 'Gmail'), s('app:google_drive', 'Google Drive'), s('app:github', 'GitHub'), s('linear', 'Linear')], (id) => names[id])).toBe('Used Gmail, Google Drive and 2 more')
+    expect(summarizeSteps([s('app:gmail', 'Gmail'), s('linear', 'Linear')], (id) => names[id])).toBe('Used Gmail and Linear')
+  })
+})

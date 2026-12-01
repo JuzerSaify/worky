@@ -1,4 +1,4 @@
-import type { Attachment, HistoryEntry } from '@shared/types'
+import type { Attachment, HistoryEntry, ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads, type Message } from '@/store/threads'
 
@@ -41,15 +41,15 @@ export function attachmentContext(atts: Attachment[], root?: string | null): str
 }
 
 /** Sends a prompt through the Worky super-agent, creating a task if none is open. */
-export async function sendPrompt(text: string, attachments: Attachment[] = []) {
+export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; provider?: ProviderId } = {}) {
   const typed = text.trim()
   const shown = typed || (attachments.some((a) => a.image) ? 'What’s in this image?' : attachments.length ? 'Take a look at these files.' : '')
   if (!shown) return
   const settings = useApp.getState().settings
   if (!settings) return
   const store = useThreads.getState()
-  const threadId =
-    store.activeId && store.threads[store.activeId] ? store.activeId : store.create({ workspace: settings.workspace, mode: settings.workMode })
+  const target = opts.threadId ?? store.activeId
+  const threadId = target && store.threads[target] ? target : store.create({ workspace: settings.workspace, mode: settings.workMode })
   const thread = useThreads.getState().threads[threadId]
   const { runId } = useThreads.getState().addTurn(threadId, shown, attachments)
   const prompt = shown + attachmentContext(attachments, thread.workspace ?? settings.workspace)
@@ -59,13 +59,13 @@ export async function sendPrompt(text: string, attachments: Attachment[] = []) {
       runId,
       threadId,
       prompt,
-      provider: settings.defaultProvider,
+      provider: opts.provider ?? settings.defaultProvider,
       effort: settings.effort,
       autonomy: settings.autonomy,
       workMode: settings.workMode,
       cwd: thread.workspace,
       sessions: thread.sessions,
-      lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
+      lastProvider: !opts.provider && settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
       lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools } : undefined,
       allowRules: thread.allowRules,
       history: historyFor(thread.messages),
@@ -77,10 +77,25 @@ export async function sendPrompt(text: string, attachments: Attachment[] = []) {
   }
 }
 
-export function retryLast(threadId: string) {
+/**
+ * Ask again. "Try again" replaces the last reply; asking another agent keeps it, so the two
+ * answers sit side by side (and the second agent sees the first).
+ */
+export function retryLast(threadId: string, provider?: ProviderId, opts: { keep?: boolean } = {}) {
   const thread = useThreads.getState().threads[threadId]
   const lastUser = [...(thread?.messages ?? [])].reverse().find((m) => m.role === 'user')
-  if (lastUser) void sendPrompt(lastUser.text, lastUser.attachments)
+  if (!lastUser) return
+  if (!opts.keep) useThreads.getState().truncateFrom(threadId, lastUser.id)
+  void sendPrompt(lastUser.text, lastUser.attachments, { threadId, provider })
+}
+
+/** A run ended: send the follow-up queued in its chat, if any. */
+export function sendQueued(threadId: string) {
+  const t = useThreads.getState().threads[threadId]
+  if (!t?.queued) return
+  const { text, attachments } = t.queued
+  useThreads.getState().setQueued(threadId, null)
+  void sendPrompt(text, attachments, { threadId })
 }
 
 export function cancelRun(runId: string | undefined) {

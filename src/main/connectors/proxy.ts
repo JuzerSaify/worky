@@ -68,7 +68,7 @@ export async function startProxy(resolve: (id: string) => ProxyTarget | undefine
       if (up.status === 401 && token !== undefined) {
         void up.body?.cancel()
         const fresh = await target.unauthorized()
-        if (!fresh) return rpcError(res, 401, `${target.name}'s sign-in has expired. Ask the person to reconnect ${target.name} in Worky (Settings → Connectors).`)
+        if (!fresh) return rpcError(res, 401, `${target.name}'s sign-in has expired. Ask the person to reconnect ${target.name} in Worky (Connect apps, beside their profile).`)
         up = await send(fresh)
       }
       const out: Record<string, string> = {}

@@ -9,28 +9,8 @@ import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/form'
 import { cn } from '@/lib/utils'
-import { LOGOS } from './logos'
-
-/** The service's own mark on a white tile, the way app icons sit in both themes. */
-export function ConnectorLogo({ def, size = 36 }: { def: ConnectorDef; size?: number }) {
-  const key = def.id.startsWith('cloudflare_') ? 'cloudflare' : def.id
-  const svg = LOGOS[key]
-  const src = useMemo(() => (svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : null), [svg])
-  return (
-    <div
-      className="grid shrink-0 place-items-center bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[0_0_0_1px_rgb(255_255_255/0.08)]"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
-    >
-      {src ? (
-        <img src={src} alt="" draggable={false} className={cn('object-contain', size < 24 ? 'size-[72%]' : 'size-[58%]')} />
-      ) : (
-        <span className="font-semibold tracking-[-0.02em] text-[#101214]" style={{ fontSize: Math.round(size * 0.42) }}>
-          {def.name.charAt(0).toUpperCase()}
-        </span>
-      )}
-    </div>
-  )
-}
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { ConnectorLogo } from './ConnectorLogo'
 
 type Filter = 'all' | 'connected' | ConnectorCategory
 
@@ -208,7 +188,13 @@ function AddCustom() {
   )
 }
 
-export function ConnectorsSettings() {
+/**
+ * Connectors, in a dialog of their own (opened beside the profile button, or from the composer's
+ * + menu): search, categories on the left, the apps on the right.
+ */
+export function ConnectorsDialog() {
+  const open = useApp((s) => s.connectorsOpen)
+  const setOpen = useApp((s) => s.setConnectorsOpen)
   const { states, custom } = useConnectors()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -232,73 +218,73 @@ export function ConnectorsSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defs.length, states, filter, q, custom])
 
-  const chips: Array<{ id: Filter; label: string }> = [
-    { id: 'all', label: 'All' },
-    ...(connected ? [{ id: 'connected' as const, label: `Connected ${connected}` }] : []),
-    ...CONNECTOR_CATEGORIES.map((c) => ({ id: c.id as Filter, label: c.label }))
+  const nav: Array<{ id: Filter; label: string; count?: number }> = [
+    { id: 'all', label: 'All', count: defs.length },
+    { id: 'connected', label: 'Connected', count: connected },
+    ...CONNECTOR_CATEGORIES.map((c) => ({ id: c.id as Filter, label: c.label, count: defs.filter((d) => d.category === c.id && !d.custom).length }))
   ]
   const empty = groups.every((g) => g.items.length === 0)
 
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-[19px] font-medium tracking-[-0.015em]">Connectors</h2>
-        <span className="text-[12.5px] text-muted-foreground tabular-nums">
-          {connected ? `${connected} connected · ` : ''}
-          {defs.length} available
-        </span>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Let agents work in the apps you use. You sign in on each service’s own page: Worky never sees your password, and agents never see your sign-in.
-      </p>
-
-      <div className="relative mt-5">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search connectors" className="h-9 pl-9" aria-label="Search connectors" />
-      </div>
-      <div
-        className="-mx-10 mt-3 flex gap-1.5 overflow-x-auto px-10 [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_40px,black_calc(100%-40px),transparent)] [&::-webkit-scrollbar]:hidden"
-        role="tablist"
-        aria-label="Categories"
-      >
-        {chips.map((c) => (
-          <button
-            key={c.id}
-            role="tab"
-            aria-selected={filter === c.id}
-            onClick={() => setFilter(c.id)}
-            className={cn(
-              'h-7 shrink-0 rounded-full px-3 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40',
-              filter === c.id ? 'bg-foreground text-background' : 'bg-accent/60 text-muted-foreground hover:bg-accent hover:text-foreground'
-            )}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-6 space-y-6">
-        {empty ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">{filter === 'connected' ? 'Nothing connected yet.' : `No connectors match “${query}”.`}</p>
-        ) : (
-          groups
-            .filter((g) => g.items.length)
-            .map((g, i) => (
-              <section key={g.title || i}>
-                {g.title && <h3 className="mb-1 text-[12px] font-medium text-muted-foreground">{g.title}</h3>}
-                <div className="divide-y">
-                  {g.items.map((d) => (
-                    <ConnectorRow key={d.id} def={d} state={states[d.id]} />
-                  ))}
-                </div>
-              </section>
-            ))
-        )}
-        {filter === 'all' && !q && <AddCustom />}
-        <p className="text-[12px] leading-relaxed text-muted-foreground">
-          Claude Code, Codex and OpenCode can use connectors; when a request names a connected app, Worky gives it to one of them. Agents are told to confirm before they change anything in a connected app.
-        </p>
-      </div>
-    </div>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="flex h-[min(680px,88vh)] max-w-[min(940px,94vw)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[min(940px,94vw)]">
+        <div className="flex items-start justify-between gap-6 border-b px-6 pt-5 pb-4">
+          <div className="min-w-0">
+            <DialogTitle className="text-[18px] font-medium tracking-[-0.01em]">Connectors</DialogTitle>
+            <DialogDescription className="mt-0.5 text-[13px]">
+              Let agents work in the apps you use. You sign in on each service’s own page; agents never see your sign-in.
+            </DialogDescription>
+          </div>
+          <div className="relative mr-8 w-64 shrink-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search connectors" className="h-9 pl-9" aria-label="Search connectors" />
+          </div>
+        </div>
+        <div className="flex min-h-0 flex-1">
+          <nav className="scroll-thin w-52 shrink-0 overflow-y-auto border-r bg-sidebar p-2.5" aria-label="Categories">
+            {nav.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setFilter(c.id)}
+                aria-current={filter === c.id ? 'page' : undefined}
+                className={cn(
+                  'mb-px flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                  filter === c.id ? 'bg-sidebar-accent text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+                )}
+              >
+                <span className="truncate">{c.label}</span>
+                {c.count ? <span className="text-[11.5px] text-muted-foreground tabular-nums">{c.count}</span> : null}
+              </button>
+            ))}
+          </nav>
+          <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-6 py-4">
+            <div className="space-y-6">
+              {empty ? (
+                <p className="py-16 text-center text-sm text-muted-foreground">
+                  {filter === 'connected' ? 'Nothing connected yet. Pick an app from the list to sign in.' : `No connectors match “${query}”.`}
+                </p>
+              ) : (
+                groups
+                  .filter((g) => g.items.length)
+                  .map((g, i) => (
+                    <section key={g.title || i}>
+                      {g.title && <h3 className="mb-1 text-[12px] font-medium text-muted-foreground">{g.title}</h3>}
+                      <div className="divide-y">
+                        {g.items.map((d) => (
+                          <ConnectorRow key={d.id} def={d} state={states[d.id]} />
+                        ))}
+                      </div>
+                    </section>
+                  ))
+              )}
+              {filter === 'all' && !q && <AddCustom />}
+              <p className="pb-2 text-[12px] leading-relaxed text-muted-foreground">
+                Claude Code, Codex and OpenCode can use connectors. When a request names a connected app, Worky gives it to one of them, and agents confirm before they change anything in it.
+              </p>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
