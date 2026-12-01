@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import type { AgentEvent } from '@shared/types'
+import {
+  canInstallQuietly,
+  htmlToText,
+  isNewerVersionText,
+  notesFromReleaseBody,
+  progressText,
+  releaseNotesFor,
+  updateKind,
+  type QuietInstallCheck
+} from '@shared/update'
+import { describeStep, plainToolName, shortFolder, summarizeSteps, tidyPath } from '@shared/steps'
+import { ADAPTERS } from '../src/main/providers/adapters'
+
+describe('small and normal updates', () => {
+  it('treats only a patch bump as small', () => {
+    expect(updateKind('0.6.0', '0.6.1')).toBe('small')
+    expect(updateKind('0.6.3', '0.6.10')).toBe('small')
+    expect(updateKind('0.6.1', '0.7.0')).toBe('normal')
+    expect(updateKind('0.9.4', '1.0.0')).toBe('normal')
+    expect(updateKind('0.6.0', '0.6.1-beta.1')).toBe('normal')
+    expect(updateKind('0.6.1', '0.6.1')).toBe('normal')
+  })
+
+  const away: QuietInstallCheck = { kind: 'small', silentOn: true, activeRuns: 0, waitingOnPerson: false, idleSeconds: 900, locked: false, minimized: false, failedBefore: false }
+
+  it('installs a small update only while the person is away and nothing is running', () => {
+    expect(canInstallQuietly(away)).toBe(true)
+    expect(canInstallQuietly({ ...away, idleSeconds: 30, locked: true })).toBe(true)
+    expect(canInstallQuietly({ ...away, idleSeconds: 150, minimized: true })).toBe(true)
+    expect(canInstallQuietly({ ...away, idleSeconds: 150 })).toBe(false) // at the computer, Worky visible
+    expect(canInstallQuietly({ ...away, activeRuns: 1 })).toBe(false)
+    expect(canInstallQuietly({ ...away, waitingOnPerson: true })).toBe(false)
+  })
+
+  it('never installs a normal update on its own, or one that failed before, or with silent updates off', () => {
+    expect(canInstallQuietly({ ...away, kind: 'normal' })).toBe(false)
+    expect(canInstallQuietly({ ...away, failedBefore: true })).toBe(false)
+    expect(canInstallQuietly({ ...away, silentOn: false })).toBe(false)
+  })
+
+  it('finds a version’s notes in the changelog, and every release has some', () => {
+    const changelog = '# Changelog\n\n## 0.6.1\n- Fix A\n\n## [0.6.0] - 2026-12-01\n### New\n- Thing\n\n## 0.5.0\n- Old'
+    expect(releaseNotesFor(changelog, '0.6.0')).toBe('### New\n- Thing')
+    expect(releaseNotesFor(changelog, 'v0.6.1')).toBe('- Fix A')
+    expect(releaseNotesFor(changelog, '0.6.10')).toBeNull()
+    const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+    expect(releaseNotesFor(readFileSync('CHANGELOG.md', 'utf8'), version), `CHANGELOG.md needs a section for ${version}`).toBeTruthy()
+  })
+
+  it('drops the download instructions from a release body', () => {
+    expect(notesFromReleaseBody('### New\n- Thing\n\n---\n\n## Download\n- exe')).toBe('### New\n- Thing')
+    expect(notesFromReleaseBody('## Download\n- exe')).toBeNull()
+    expect(htmlToText('<h3>New</h3><ul><li>Fast &amp; quiet</li></ul>')).toBe('### New\n\n- Fast & quiet')
+  })
+
+  it('shows download progress in one unit', () => {
+    expect(progressText(12_300_000, 98_400_000, 3_100_000)).toBe('12 of 98 MB · 3.1 MB/s')
+    expect(progressText(820_000, 98_400_000)).toBe('0.8 of 98 MB')
+    expect(isNewerVersionText('2.1.320', '2.1.300 (Claude Code)')).toBe(true)
+    expect(isNewerVersionText('0.200.0', 'codex-cli 0.200.0')).toBe(false)
+    expect(isNewerVersionText(undefined, '1.0.0')).toBe(false)
+  })
+})
+
+describe('the work log', () => {
+  it('names every agent’s tools in plain words, also in older chats', () => {
+    expect(plainToolName('read_file')).toBe('Read file')
+    expect(plainToolName('list_dir')).toBe('List files')
+    expect(plainToolName('grep_search')).toBe('Search code')
+    expect(plainToolName('multi_replace_file_content')).toBe('Edit file')
+    expect(plainToolName('some_new_tool')).toBe('Some new tool')
+    expect(plainToolName('Linear · Create issue')).toBe('Linear · Create issue')
+  })
+
+  it('shows a file by name, its folder quietly, home as ~', () => {
+    const path = 'C:\\Users\\fattani computer\\.gemini\\config\\plugins\\data-agent-kit-plugin\\skills\\data-agent-kit\\SKILL.md'
+    expect(tidyPath(path)).toBe('~/.gemini/config/plugins/data-agent-kit-plugin/skills/data-agent-kit/SKILL.md')
+    const v = describeStep({ name: 'Read file', title: path, status: 'done' })
+    expect(v).toMatchObject({ kind: 'read', verb: 'Read', target: 'SKILL.md', mono: true })
+    expect(v.where!.length).toBeLessThanOrEqual(36)
+    expect(v.where).toMatch(/^…\/.*data-agent-kit$/)
+    expect(describeStep({ name: 'Edit file', title: '/work/app/src/login.ts', status: 'running' }, '/work/app')).toMatchObject({ verb: 'Editing', target: 'login.ts', where: 'src' })
+    expect(shortFolder('a/b')).toBe('a/b')
+  })
+
+  it('describes commands, searches, pages and apps the way people read them', () => {
+    expect(describeStep({ name: 'Run command', title: 'pnpm   test', status: 'done' })).toMatchObject({ verb: 'Ran', target: 'pnpm test', mono: true })
+    expect(describeStep({ name: 'Search code', title: 'useAuth', status: 'done' })).toMatchObject({ verb: 'Searched for', target: '“useAuth”' })
+    expect(describeStep({ name: 'Open page', title: 'https://www.youtube.com/results?q=lofi', status: 'done' })).toMatchObject({ verb: 'Opened', target: 'youtube.com/results' })
+    expect(describeStep({ name: 'Linear · Create issue', title: 'Fix login', status: 'done', connector: 'linear' })).toMatchObject({ kind: 'app', verb: 'Create issue', target: 'Fix login', where: 'Linear' })
+    expect(describeStep({ name: 'List files', title: '.', status: 'done' }).target).toBe('the project')
+  })
+
+  it('sums a run up in one line, most telling first', () => {
+    const s = (name: string, title = '') => ({ name, title, status: 'done' })
+    expect(summarizeSteps([s('Read file', 'a.ts'), s('Read file', 'b.ts'), s('Run command', 'x'), s('Search code', 'q'), s('Find files', '*.ts')])).toBe('Ran a command, read 2 files and searched twice')
+    expect(summarizeSteps([s('Edit file', 'a.ts'), s('Edit file', 'a.ts'), s('Edit file', 'b.ts'), s('Write file', 'c.md'), s('Run command', 'x'), s('Run command', 'y'), s('Read file', 'a.ts')])).toBe(
+      'Edited 2 files, created a file and ran 2 commands'
+    )
+    expect(summarizeSteps([s('Linear · Create issue')], () => 'Linear')).toBe('Used Linear')
+    expect(summarizeSteps([s('Update plan')])).toBe('1 step')
+  })
+
+  it('reads Antigravity’s steps with their real parameter names', () => {
+    const events: AgentEvent[] = []
+    const p = ADAPTERS.agy.parser('r', (e) => events.push(e))
+    p.line(JSON.stringify({ event: 'step_update', step_update: { step_type: 'tool', step_index: 1, state: 'DONE', tool_info: { name: 'read_file', parameters: { AbsolutePath: 'C:\\x\\SKILL.md' } } } }))
+    p.line(JSON.stringify({ event: 'step_update', step_update: { step_type: 'tool', step_index: 2, state: 'DONE', tool_info: { name: 'list_dir', parameters: { DirectoryPath: 'C:\\x\\src' } } } }))
+    const tools = events.filter((e) => e.type === 'tool') as Array<Extract<AgentEvent, { type: 'tool' }>>
+    expect(tools.map((t) => [t.name, t.title])).toEqual([
+      ['Read file', 'C:\\x\\SKILL.md'],
+      ['List files', 'C:\\x\\src']
+    ])
+  })
+})

@@ -24,6 +24,8 @@ const api = {
     models: (force?: boolean): Promise<ProviderModels[]> => ipcRenderer.invoke('providers:models', force),
     doctor: (id?: string): Promise<DoctorReport[]> => ipcRenderer.invoke('providers:doctor', id),
     testSignIn: (id: string): Promise<DoctorCheck> => ipcRenderer.invoke('providers:testSignIn', id),
+    latest: (force?: boolean): Promise<Partial<Record<string, string>>> => ipcRenderer.invoke('providers:latest', force),
+    updateCli: (id: string): Promise<{ ok: boolean; version?: string; output: string; manual?: string }> => ipcRenderer.invoke('providers:update', id),
     onStatus: (cb: (list: ProviderStatus[]) => void) => listen<ProviderStatus[]>('providers:status', cb)
   },
   checkpoint: {
@@ -39,7 +41,10 @@ const api = {
     state: (): Promise<UpdateState> => ipcRenderer.invoke('updater:state'),
     check: (): Promise<UpdateState> => ipcRenderer.invoke('updater:check'),
     download: (): Promise<void> => ipcRenderer.invoke('updater:download'),
-    install: (): Promise<void> => ipcRenderer.invoke('updater:install'),
+    install: (force?: boolean): Promise<UpdateState> => ipcRenderer.invoke('updater:install', force),
+    cancelWait: (): Promise<void> => ipcRenderer.invoke('updater:cancelWait'),
+    seen: (): Promise<void> => ipcRenderer.invoke('updater:seen'),
+    notes: (version: string): Promise<string | undefined> => ipcRenderer.invoke('updater:notes', version),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
   },
   memory: {

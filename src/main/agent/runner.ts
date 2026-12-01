@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
 import { ADAPTERS, APPROVAL_TOOL, registerConnectors, type McpLaunch } from '../providers/adapters'
-import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
+import { hasPendingApproval, confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { detectProvider, ensureStatus } from '../providers/detect'
 import { getSettings } from '../settings'
 import { canPassArgsSafely, childEnv, killTree, spawnCli, type SpawnedProcess } from '../util/exec'
@@ -13,8 +13,8 @@ import { planRun } from './router'
 import { effortsFor, isVariantError, listModels, resolveRunModel } from '../providers/models'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
 import type { RunStatus } from './types'
-import { classifyFailure, formatReset, limitFor, markLimited, type FailureKind } from './limits'
-import { handoffPrompt, withContext, workyInstructions, type Handoff } from './prompts'
+import { classifyFailure, formatReset, isStaleSession, limitFor, markLimited, type FailureKind } from './limits'
+import { handoffPrompt, turnContext, withContext, workyInstructions, type Handoff } from './prompts'
 import type { ToolBridge } from '../bridge/server'
 import { activeConnectorDefs, connectorsForRun, type RunConnector } from '../connectors'
 import { connectorsMentioned, scopeConnectors } from '@shared/connectors'
@@ -90,6 +90,11 @@ function buildMcp(runId: string, bridge: ToolBridge, connectors: RunConnector[])
   for (const r of remotes) servers[r.id] = { type: 'http', url: r.url }
   writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2))
   return { ...launch, remotes, claudeConfigFile: file }
+}
+
+/** Agent runs in progress (an app update waits for them). */
+export function activeRunCount(): number {
+  return runs.size
 }
 
 /** The agent a run is using right now. */
@@ -268,8 +273,20 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         send({ type: 'notice', runId: req.runId, level: 'info', message: `${plan.modelLabel ?? 'This OpenCode model'} has no “${plan.effort}” effort setting, so it ran at its default effort.` })
         ;({ outcome, errors } = await execute(req, plan, run, send, bridge, { noVariant: true }))
       }
-      if ((outcome === 'limit' || outcome === 'error') && run.attemptText.trim()) {
-        run.handoff = { from: PROVIDERS[plan.provider].name, why: outcome === 'limit' ? 'usage limit' : 'error', text: clipMiddle(run.attemptText.trim(), 4000) }
+      if (outcome === 'stale' && !run.canceled) {
+        send({ type: 'log', runId: req.runId, line: `${PROVIDERS[plan.provider].name} couldn't find its earlier session; starting a fresh one with this chat as context.` })
+        ;({ outcome, errors } = await execute(req, plan, run, send, bridge, { noSession: true }))
+        if (outcome === 'stale') outcome = 'error'
+      }
+      if ((outcome === 'limit' || outcome === 'error' || outcome === 'stalled') && run.attemptText.trim()) {
+        run.handoff = { from: PROVIDERS[plan.provider].name, why: outcome === 'limit' ? 'usage limit' : outcome === 'stalled' ? 'stopped responding' : 'error', text: clipMiddle(run.attemptText.trim(), 4000) }
+      }
+      if (outcome === 'stalled' && !run.canceled) {
+        const next = settings.autoFallback ? planRun(req, settings, available, tried, effortsFor, needs) : null
+        if (next) {
+          send({ type: 'notice', runId: req.runId, level: 'warn', message: `${errors[0] ?? `${PROVIDERS[plan.provider].name} stopped responding.`} Continuing with ${PROVIDERS[next.provider].name}.` })
+          continue
+        }
       }
       if (outcome === 'limit' && !run.canceled) {
         const until = limitFor(plan.provider)?.until
@@ -316,7 +333,12 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   }
 }
 
-type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit' | 'variant'; errors: string[] }
+type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit' | 'variant' | 'stale' | 'stalled'; errors: string[] }
+
+/** How long an agent may go silent before Worky calls it stuck. A running tool (a long test
+ * suite, a build) gets longer; a run waiting on the person (an approval, a sign-in) never times out. */
+export const STALL_MS = 10 * 60_000
+export const STALL_WITH_TOOL_MS = 45 * 60_000
 
 const FIX: Record<FailureKind, (p: ProviderId) => string> = {
   auth: (p) => `Sign in once from a terminal: ${PROVIDERS[p].loginHint}`,
@@ -330,7 +352,7 @@ const FIX: Record<FailureKind, (p: ProviderId) => string> = {
  * Runs one agent attempt. Resolves 'ok', 'error' (the agent ran but failed) or 'retry'
  * (it never really started). Errors are returned, not sent, so a fallback can soften them.
  */
-function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bridge: ToolBridge, opts: { noVariant?: boolean } = {}): Promise<Outcome> {
+function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bridge: ToolBridge, opts: { noVariant?: boolean; noSession?: boolean } = {}): Promise<Outcome> {
   return new Promise(async (done) => {
     const attemptStart = Date.now()
     const errors: string[] = []
@@ -340,7 +362,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       if (settled) return
       settled = true
       // Every attempt that really ran goes in the usage ledger, whatever its outcome.
-      if (outcome !== 'retry' && outcome !== 'variant') {
+      if (outcome !== 'retry' && outcome !== 'variant' && outcome !== 'stale') {
         recordRun({
           at: attemptStart,
           provider: plan.provider,
@@ -368,7 +390,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const local = localModel ? { ...localModel, url: localUrl(settings, localModel.server) } : undefined
     // Local runs start fresh with the chat as context: cloud sessions can't move to a local model
     // (or back) safely, and the agent's own session stays untouched for its next cloud turn.
-    const sessionId = local ? undefined : req.sessions?.[plan.provider]
+    const sessionId = local || opts.noSession ? undefined : req.sessions?.[plan.provider]
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
     const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
     // Connected apps reach the agent through Worky's loopback proxy (MCP-capable agents only).
@@ -406,7 +428,9 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const fold = adapter.foldsContext({ argsSafe })
     // An agent joining the chat (or taking over a stopped run) gets the context it missed.
     const userPrompt = handoffPrompt(req.prompt, plan.provider, Boolean(sessionId), req.history, run.handoff)
-    const prompt = fold && !sessionId ? withContext(userPrompt, instructions) : userPrompt
+    // A resumed session already has the first turn's brief; tools attached only now bring their rules.
+    const turnNotes = fold && sessionId ? turnContext({ plan, connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })) }) : ''
+    const prompt = fold && !sessionId ? withContext(userPrompt, instructions) : turnNotes ? withContext(userPrompt, turnNotes) : userPrompt
     // Every MCP-capable agent gets the Worky tools; browser tools are added only when the task needs the web.
     const mcp = useMcp ? buildMcp(req.runId, bridge, connectors) : undefined
 
@@ -439,6 +463,10 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       if (local && e.type === 'session') return
       if (local && e.type === 'usage') e = { ...e, costUsd: undefined }
       if (local && e.type === 'limits') return
+      if (e.type === 'tool') {
+        if (e.status === 'running') openTools.add(e.toolId)
+        else openTools.delete(e.toolId)
+      }
       if (e.type === 'error') errors.push(e.message)
       else if (e.type === 'limits') setLimits(e.provider, e.windows)
       else {
@@ -452,6 +480,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
         send(e)
       }
     }
+    const openTools = new Set<string>()
     const parser = adapter.parser(req.runId, relay)
     let stderrTail: string[] = []
     let stdoutBuf = ''
@@ -466,8 +495,26 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const child = proc.child
     const spawnedAt = Date.now()
     let firstOutput = false
+    // Watchdog: an agent that produces nothing for a long time (a hung request, a stuck MCP
+    // server, a prompt nobody can see) is stopped so the chat doesn't spin forever.
+    let lastActivity = Date.now()
+    let stalled = false
+    const watchdog = setInterval(() => {
+      if (run.canceled || stalled) return
+      if (hasPendingApproval(req.runId)) {
+        lastActivity = Date.now()
+        return
+      }
+      const quiet = Date.now() - lastActivity
+      if (quiet < (openTools.size ? STALL_WITH_TOOL_MS : STALL_MS)) return
+      stalled = true
+      errors.push(`${PROVIDERS[plan.provider].name} stopped responding (nothing for ${Math.round(quiet / 60_000)} minutes), so Worky stopped it.`)
+      killTree(child)
+    }, 15_000)
+    watchdog.unref?.()
 
     child.on('error', (err) => {
+      clearInterval(watchdog)
       errors.push(`Couldn't launch ${PROVIDERS[plan.provider].name}: ${err.message}`)
       resolve('retry')
     })
@@ -477,6 +524,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
         firstOutput = true
         send({ type: 'log', runId: req.runId, line: `${PROVIDERS[plan.provider].name} first output after ${Date.now() - spawnedAt}ms` })
       }
+      lastActivity = Date.now()
       stdoutBuf += chunk
       let nl: number
       while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
@@ -487,6 +535,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
+      lastActivity = Date.now()
       for (const line of chunk.split(/\r?\n/)) {
         if (!line.trim()) continue
         stderrTail.push(line)
@@ -501,12 +550,19 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     child.stdin?.end()
 
     child.on('close', (code) => {
+      clearInterval(watchdog)
       if (stdoutBuf.trim()) parser.line(stdoutBuf)
       parser.end()
       if (run.canceled) return resolve('error')
+      if (stalled) return resolve('stalled')
       const errorSeen = errors.length > 0
       if (code === 0 && !errorSeen) return resolve('ok')
       const tail = stderrTail.slice(-6).join('\n').trim()
+      // The session to resume is gone: start a fresh one with the chat as context.
+      if (sessionId && !parser.hadOutput() && isStaleSession([...errors, tail].join('\n'))) {
+        errors.length = 0
+        return resolve('stale')
+      }
       if (plan.provider === 'opencode' && resolved.model?.includes('#') && !parser.hadOutput() && isVariantError([...errors, tail].join('\n'))) {
         errors.length = 0
         return resolve('variant')

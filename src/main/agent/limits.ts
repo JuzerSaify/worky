@@ -25,6 +25,15 @@ const PATTERNS: Array<[FailureKind, RegExp]> = [
   ['missing', /ENOENT|not found on PATH|command not found|is not recognized as an internal or external command/i]
 ]
 
+/**
+ * The agent couldn't find the session Worky asked it to resume: the chat moved to another folder
+ * (Claude Code and OpenCode keep sessions per project), the agent's history was cleared, or the
+ * session expired. The run should start a fresh session with the chat as context instead.
+ */
+export function isStaleSession(text: string): boolean {
+  return /no (conversation|session|saved session|rollout|thread)s?\b[^\n]{0,60}\bfound|(session|conversation|thread)\b[^\n]{0,40}\b(not found|does not exist|doesn't exist|no longer exists)|could not (find|load|resume) (the )?(session|conversation|thread)|unknown (session|conversation)|failed to (resume|load) (session|conversation|thread)|invalid session id/i.test(text)
+}
+
 export function classifyFailure(text: string): FailureKind {
   for (const [kind, rx] of PATTERNS) if (rx.test(text)) return kind
   return 'unknown'

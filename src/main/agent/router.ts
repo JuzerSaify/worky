@@ -11,6 +11,22 @@ interface Classification {
   category: TaskCategory
   score: number
   signals: string[]
+  /** No keyword decided the category (it's the mode's default or a short question). */
+  fallback: boolean
+}
+
+/**
+ * Short replies that continue the previous turn ("yes, do it", "continue", "now the second one").
+ * They carry no task words of their own, so classifying them afresh would drop a big refactor to
+ * low effort or take the browser away from a browser task halfway through.
+ */
+const FOLLOW_UP =
+  /^\s*(yes|yeah|yep|yup|ok(ay)?|sure|alright|go( ahead| on)?|do it|do that|do (both|all|this|these|those)|continue|proceed|keep going|carry on|next|again|retry|try again|one more|sounds good|looks good|lgtm|perfect|great|nice|cool|thanks?|thank you|please|now|also|and|then|same|ship it|that works|approved?|confirm(ed)?|fix (it|that|them|those|both)|finish( it)?|complete it|resume|undo|revert( it)?|the (first|second|third|last|other) one|option \w+|\d+)\b/i
+
+export function isFollowUp(prompt: string, cls: Pick<Classification, 'fallback' | 'category'>): boolean {
+  const p = prompt.trim()
+  if (p.length > 200 || cls.category === 'browser' || cls.category === 'architecture') return false
+  return cls.fallback || FOLLOW_UP.test(p)
 }
 
 const RX = {
@@ -46,6 +62,7 @@ export function classify(prompt: string, mode: WorkMode): Classification {
   const has = (k: keyof typeof RX) => RX[k].test(p)
 
   let category: TaskCategory
+  let fallback = false
   if (has('url') || has('browser') || (has('site') && has('act') && !has('debug'))) category = 'browser'
   else if (has('architecture')) category = 'architecture'
   else if (has('debug') && (has('code') || mode === 'code')) category = 'debug'
@@ -53,8 +70,8 @@ export function classify(prompt: string, mode: WorkMode): Classification {
   else if (has('files')) category = 'files'
   else if (has('research')) category = 'research'
   else if (has('writing')) category = 'writing'
-  else if (p.length < 90 && /\?\s*$/.test(p)) category = 'quick'
-  else category = mode === 'code' ? 'code' : 'writing'
+  else if (p.length < 90 && /\?\s*$/.test(p)) (category = 'quick'), (fallback = true)
+  else (category = mode === 'code' ? 'code' : 'writing'), (fallback = true)
 
   const base: Record<TaskCategory, number> = {
     quick: 0,
@@ -90,8 +107,11 @@ export function classify(prompt: string, mode: WorkMode): Classification {
     score -= 2
     signals.push('light touch')
   }
-  return { category, score: Math.max(0, Math.min(10, score)), signals }
+  return { category, score: Math.max(0, Math.min(10, score)), signals, fallback }
 }
+
+const EFFORT_ORDER: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
+const atLeast = (a: EffortLevel, b: EffortLevel): EffortLevel => (EFFORT_ORDER.indexOf(a) >= EFFORT_ORDER.indexOf(b) ? a : b)
 
 export function effortForScore(score: number): EffortLevel {
   if (score <= 1) return 'low'
@@ -171,6 +191,15 @@ export function planRun(
 
   const mode = req.workMode ?? settings.workMode
   const cls = classify(req.prompt, mode)
+  // A follow-up continues the previous turn's work: same kind of task, at least the same effort,
+  // and the browser stays attached when that turn had it.
+  const prev = req.lastPlan
+  const followUp = Boolean(prev) && isFollowUp(req.prompt, cls)
+  if (followUp && prev) {
+    const own = cls.category
+    cls.category = prev.category
+    cls.signals = [prev.category, 'follow-up', ...cls.signals.filter((s) => s !== own)]
+  }
   const requested = req.provider ?? settings.defaultProvider
   const effortMode = req.effort ?? settings.effort
 
@@ -197,13 +226,14 @@ export function planRun(
     if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
   }
 
-  const desired = effortMode === 'auto' ? effortForScore(cls.score) : effortMode
+  const desired = effortMode === 'auto' ? (followUp && prev ? atLeast(prev.effort === 'max' ? 'xhigh' : prev.effort, effortForScore(cls.score)) : effortForScore(cls.score)) : effortMode
   // Clamp to what the chosen model accepts; a model that sets its own effort keeps the request.
   const supported = effortsFor(provider, settings.providers[provider].model ?? '')
   const effort = supported.length ? clampEffort(desired, supported) : desired
   // Only attach the browser MCP server when the task plausibly needs the web: fewer tool
   // definitions in context means faster, cheaper, more focused runs.
   const needsBrowser =
+    (followUp && prev?.browserTools === true) ||
     cls.category === 'browser' ||
     cls.category === 'research' ||
     RX.site.test(req.prompt) ||

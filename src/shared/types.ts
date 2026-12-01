@@ -48,6 +48,10 @@ export interface Settings {
   blockedSites: string[]
   /** Download new versions in the background and install them on restart. */
   autoUpdate: boolean
+  /** Install small updates (patch releases) silently, while you're away or when Worky quits. */
+  silentUpdates: boolean
+  /** Stable releases, or prereleases too. */
+  updateChannel: 'stable' | 'beta'
   /** Per-project settings, by folder path. */
   projects: Record<string, ProjectSettings>
   /** Worky memory: facts agents carry between chats. */
@@ -174,6 +178,8 @@ export interface RunRequest {
   sessions?: Partial<Record<ProviderId, string>>
   /** Provider used for the previous turn in this thread (for continuity). */
   lastProvider?: ProviderId
+  /** How the previous turn in this chat ran, so a short follow-up keeps its task type and effort. */
+  lastPlan?: { category: TaskCategory; effort: EffortLevel; browserTools: boolean }
   /** Actions the user chose to always allow in this chat, as Claude Code permission rules. */
   allowRules?: string[]
   /**
@@ -305,6 +311,18 @@ export interface UpdateState {
   /** Why updates are off (development build, portable exe). */
   reason?: string
   checkedAt?: number
+  /** Small (a patch release, installed silently) or normal (new features, shown and asked). */
+  kind?: 'small' | 'normal'
+  /** What's new in the offered version (Markdown). */
+  notes?: string
+  /** Download progress in bytes. */
+  transferred?: number
+  total?: number
+  bytesPerSecond?: number
+  /** A restart was asked for and is waiting for running tasks to finish. */
+  waiting?: boolean
+  /** Worky restarted into a new version: from, to and what changed (quiet = a small update). */
+  justUpdated?: { from: string; to: string; quiet: boolean; notes?: string }
 }
 
 export interface BrowserState {
@@ -352,6 +370,8 @@ export const DEFAULT_SETTINGS: Settings = {
   browserConfirm: true,
   blockedSites: [],
   autoUpdate: true,
+  silentUpdates: true,
+  updateChannel: 'stable',
   providers: {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },

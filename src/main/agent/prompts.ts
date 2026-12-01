@@ -124,6 +124,20 @@ export function workyInstructions(opts: {
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n')
 }
 
+/**
+ * Context for a turn in a resumed session of an agent without a system-prompt flag (Codex,
+ * OpenCode, Antigravity). The session already holds the first turn's brief, but tools attached
+ * only now (the browser, connected apps) come with rules it hasn't seen.
+ */
+export function turnContext(opts: { plan: RunPlan; connectors?: Array<{ id: string; name: string; tools: number }> }): string {
+  const full = workyInstructions({ mode: 'code', cwd: '', plan: opts.plan, workyTools: true, connectors: opts.connectors })
+  const keep: string[] = []
+  for (const block of full.split('\n\n')) {
+    if (block.startsWith('Browser (') || block.startsWith('Connected apps')) keep.push(block)
+  }
+  return keep.join('\n\n')
+}
+
 /** For CLIs without a system-prompt flag, prepend the context to the first message. */
 export function withContext(prompt: string, instructions: string): string {
   return `<worky_context>\n${instructions}\n</worky_context>\n\n${prompt}`

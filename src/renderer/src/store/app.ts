@@ -33,6 +33,8 @@ interface AppState {
   browserPage: { url: string; title: string } | null
   /** The project whose instructions dialog is open. */
   projectDialog: string | null
+  /** The update dialog: an update on offer, or what's new after one. */
+  updateDialog: 'offer' | 'whatsnew' | null
   settingsOpen: boolean
   settingsSection: SettingsSection
   paletteOpen: boolean
@@ -58,6 +60,7 @@ interface AppState {
   setPanel(open: boolean, tab?: PanelTab): void
   closeTab(tab: PanelTab): void
   setProjectDialog(path: string | null): void
+  setUpdateDialog(d: 'offer' | 'whatsnew' | null): void
   setPanelWidth(w: number): void
   openSettings(section?: SettingsSection): void
   closeSettings(): void
@@ -111,6 +114,7 @@ export const useApp = create<AppState>((set, get) => ({
   ...readLayout(),
   browserPage: null,
   projectDialog: null,
+  updateDialog: null,
   settingsOpen: false,
   settingsSection: 'general',
   paletteOpen: false,
@@ -194,6 +198,10 @@ export const useApp = create<AppState>((set, get) => ({
     else set({ panelOpen: open })
     saveLayout(get())
   },
+  setUpdateDialog(d) {
+    set({ updateDialog: d })
+    if (!d && get().updateInfo.justUpdated) void window.worky.updater.seen()
+  },
   setProjectDialog(path) {
     set({ projectDialog: path })
   },
@@ -230,13 +238,17 @@ export const useApp = create<AppState>((set, get) => ({
   setUpdateInfo(u) {
     const prev = get().updateInfo
     set({ updateInfo: u })
-    if (u.status === 'ready' && prev.status !== 'ready') {
-      sonner(`Worky ${u.version} is ready`, {
-        description: 'Restart to finish updating. Running tasks are stopped.',
-        duration: 20_000,
-        action: { label: 'Restart', onClick: () => void window.worky.updater.install() }
+    // Small updates stay silent. A normal update says once that it's ready, and once after the
+    // restart what changed.
+    const quiet = u.kind === 'small' && get().settings?.silentUpdates !== false
+    if (u.status === 'ready' && prev.status !== 'ready' && !quiet) {
+      sonner(`Worky ${u.version} is ready to install`, {
+        description: 'Restart whenever it suits you. It also installs the next time you quit.',
+        duration: 15_000,
+        action: { label: 'See what’s new', onClick: () => get().setUpdateDialog('offer') }
       })
     }
+    if (u.justUpdated && !u.justUpdated.quiet && !prev.justUpdated && !get().updateDialog) set({ updateDialog: 'whatsnew' })
   },
   showFile(path) {
     set({ preview: { path, nonce: Date.now() } })

@@ -7,3 +7,4 @@ release/
 .env
 .env.*
 resources/artifact/
+release-body.md

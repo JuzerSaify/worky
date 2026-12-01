@@ -22,8 +22,34 @@ async function imageBytes(file: File): Promise<{ bytes: Uint8Array; ext: string 
  * model, effort and send on the right. Files and images can be added with +, dropped on it, or
  * pasted (a screenshot straight from the clipboard).
  */
+/** Unsent text, per chat, so a restart (an update included) or switching chats doesn't lose it. */
+const DRAFTS = 'worky.drafts.v1'
+function readDraft(key: string): string {
+  try {
+    return (JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, string>)[key] ?? ''
+  } catch {
+    return ''
+  }
+}
+function writeDraft(key: string, text: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, string>
+    if (text.trim()) all[key] = text
+    else delete all[key]
+    localStorage.setItem(DRAFTS, JSON.stringify(all))
+  } catch {
+    /* storage unavailable: drafts just don't persist */
+  }
+}
+
 export function Composer({ runningId, autoFocus }: { runningId?: string; autoFocus?: boolean }) {
-  const [text, setText] = useState('')
+  const draftKey = useThreads((s) => s.activeId) ?? 'new'
+  const [text, setText] = useState(() => readDraft(draftKey))
+  useEffect(() => setText(readDraft(draftKey)), [draftKey])
+  useEffect(() => {
+    const t = setTimeout(() => writeDraft(draftKey, text), 250)
+    return () => clearTimeout(t)
+  }, [draftKey, text])
   const [atts, setAtts] = useState<Attachment[]>([])
   const [adding, setAdding] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -78,6 +104,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const submit = () => {
     if (!canSend) return
     void sendPrompt(text, atts)
+    writeDraft(draftKey, '')
     setText('')
     setAtts([])
   }

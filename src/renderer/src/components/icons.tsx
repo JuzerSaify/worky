@@ -42,6 +42,7 @@ import {
   Download04Icon,
   File01Icon,
   File02Icon,
+  FileAddIcon,
   FileEditIcon,
   FileScriptIcon,
   Folder01Icon,
@@ -61,7 +62,6 @@ import {
   KeyboardIcon,
   Layers01Icon,
   LinkSquare02Icon,
-  Loading03Icon,
   Message01Icon,
   Moon02Icon,
   MoreHorizontalIcon,
@@ -188,6 +188,7 @@ export const FileDiff = icon(FileEditIcon as IconNode, 'FileDiff')
 export const FileImage = icon(Image01Icon as IconNode, 'FileImage')
 export const FilePen = icon(FileEditIcon as IconNode, 'FilePen')
 export const FilePenLine = icon(FileEditIcon as IconNode, 'FilePenLine')
+export const FilePlus = icon(FileAddIcon as IconNode, 'FilePlus')
 export const FileText = icon(File02Icon as IconNode, 'FileText')
 export const FlaskConical = icon(TestTube01Icon as IconNode, 'FlaskConical')
 export const Folder = icon(Folder01Icon as IconNode, 'Folder')
@@ -206,7 +207,15 @@ export const Laptop = icon(LaptopIcon as IconNode, 'Laptop')
 export const Keyboard = icon(KeyboardIcon as IconNode, 'Keyboard')
 export const Layers = icon(Layers01Icon as IconNode, 'Layers')
 export const ListTodo = icon(CheckListIcon as IconNode, 'ListTodo')
-export const LoaderCircle = icon(Loading03Icon as IconNode, 'LoaderCircle')
+/** A plain ring spinner: a faint track and one arc (spin it with animate-spin). */
+export const LoaderCircle = forwardRef<SVGSVGElement, IconProps>(function LoaderCircle({ size = 24, strokeWidth = 2.25, className, ...rest }, ref) {
+  return createElement(
+    'svg',
+    { ref, xmlns: 'http://www.w3.org/2000/svg', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth, strokeLinecap: 'round', 'aria-hidden': true, className: cn('icon', className), ...rest },
+    createElement('circle', { cx: 12, cy: 12, r: 9, opacity: 0.18 }),
+    createElement('path', { d: 'M21 12a9 9 0 0 0-9-9' })
+  )
+})
 export const Lock = icon(SquareLock02Icon as IconNode, 'Lock')
 export const Maximize2 = icon(ArrowExpand01Icon as IconNode, 'Maximize2')
 export const MessageSquare = icon(Message01Icon as IconNode, 'MessageSquare')

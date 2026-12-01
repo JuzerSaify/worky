@@ -59,6 +59,10 @@ jobs:
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       # Only main publishes a release (for the package.json version); other branches upload the
       # installer as a build artifact. Versions with a suffix (0.2.0-alpha.1) are pre-releases.
+      - name: Release notes from CHANGELOG.md
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: node scripts/release-notes.mjs
       - name: Publish GitHub release
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
@@ -73,12 +77,4 @@ jobs:
             release/*/latest.yml
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           make_latest: ${{ !contains(steps.version.outputs.version, '-') }}
-          body: |
-            ## Download
-
-            - **Worky-Setup-${{ steps.version.outputs.version }}.exe** — installer (recommended). Adds Start menu and desktop shortcuts.
-            - **Worky-${{ steps.version.outputs.version }}-Portable.exe** — runs without installing.
-
-            Worky drives the agent CLIs you already use. Install at least one of Claude Code, Codex, Antigravity (`agy`) or OpenCode and sign in once in a terminal — onboarding walks you through it.
-
-            > This build is not code-signed yet, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**.
+          body_path: release-body.md

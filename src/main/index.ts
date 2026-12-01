@@ -1,21 +1,22 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, type WebContents } from 'electron'
+import { latestVersion, MANUAL_UPDATE, updateCli } from './providers/cliUpdates'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
-import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type ProviderId, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
-import { cachedAll, detectAll, detectProvider, withLimit } from './providers/detect'
+import { cachedAll, detectAll, detectProvider, ensureStatus, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
 import { listModels } from './providers/models'
 import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
-import { checkForUpdates, downloadUpdate, initUpdater, installUpdate, updateState } from './updater'
+import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun } from './agent/runner'
+import { activeRunCount, approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun } from './agent/runner'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
-import { answerApproval } from './agent/approvals'
+import { answerApproval, anyPendingApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
 import { initUsage, refreshLimits, usageSnapshot } from './usage'
@@ -188,7 +189,13 @@ function createWindow() {
     }
   })
 
-  win.once('ready-to-show', () => win?.show())
+  // After a quiet update, reopen the way Worky was left: minimized, or shown without taking focus.
+  const mode = startupWindowMode()
+  win.once('ready-to-show', () => {
+    if (mode === 'minimized') win?.minimize()
+    else if (mode === 'background') win?.showInactive()
+    else win?.show()
+  })
 
   // App shortcuts are routed from main: Chromium reserves some (Ctrl/Cmd+N) before the page sees them.
   const SHORTCUTS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings' }
@@ -257,6 +264,7 @@ function registerIpc() {
   ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
     const next = updateSettings(patch)
     if (patch.theme) applyTheme(next.theme)
+    if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
     return next
   })
   ipcMain.handle('settings:reset', () => {
@@ -275,6 +283,21 @@ function registerIpc() {
     undoRun(String(runId), { paths: Array.isArray(opts?.paths) ? opts!.paths.map(String) : undefined, force: Boolean(opts?.force) })
   )
   ipcMain.handle('providers:models', (_e, force?: boolean) => listModels(Boolean(force)))
+  // Agent CLI versions: the newest published one, and the CLI's own updater.
+  ipcMain.handle('providers:latest', async (_e, force?: boolean) => {
+    const list = cachedAll()
+    const out: Partial<Record<ProviderId, string>> = {}
+    await Promise.all(list.filter((s) => s.installed).map(async (s) => (out[s.id] = await latestVersion(s.id, s.version, force === true))))
+    return out
+  })
+  ipcMain.handle('providers:update', async (_e, id: string) => {
+    if (!isProvider(id)) throw new Error('Unknown agent')
+    const status = await ensureStatus(id)
+    if (!status.path) return { ok: false, output: 'Not installed.', manual: MANUAL_UPDATE[id] }
+    const res = await updateCli(id, status.path, status.version)
+    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
+    return res
+  })
   ipcMain.handle('providers:doctor', async (_e, id?: string) => (isProvider(id) ? [await diagnose(id)] : diagnoseAll()))
   ipcMain.handle('providers:testSignIn', async (_e, id: string) => {
     if (!isProvider(id)) throw new Error('Unknown agent')
@@ -313,7 +336,10 @@ function registerIpc() {
   ipcMain.handle('updater:state', () => updateState())
   ipcMain.handle('updater:check', () => checkForUpdates())
   ipcMain.handle('updater:download', () => downloadUpdate())
-  ipcMain.handle('updater:install', () => installUpdate())
+  ipcMain.handle('updater:install', (_e, force?: boolean) => installUpdate({ force: force === true }))
+  ipcMain.handle('updater:cancelWait', () => cancelWaiting())
+  ipcMain.handle('updater:seen', () => seenUpdate())
+  ipcMain.handle('updater:notes', (_e, version: string) => releaseNotes(String(version ?? '')))
   // Connectors: sign-in happens in the person's browser; errors come back as { error } so the
   // renderer can show them inline instead of as an unhandled rejection.
   const settle = async <T>(p: Promise<T>) => {
@@ -468,7 +494,7 @@ if (!app.requestSingleInstanceLock()) {
     await bridge.start()
     createWindow()
     void detectAll().then(() => setTimeout(() => void refreshLimits(), 3000))
-    initUpdater((state) => win?.webContents.send('updater:state', state))
+    initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

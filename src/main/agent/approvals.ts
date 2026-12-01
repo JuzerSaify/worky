@@ -187,6 +187,11 @@ export function endApprovals(runId: string) {
   runRules.delete(runId)
 }
 
+/** Anything, in any run, waiting on the person. */
+export function anyPendingApproval(): boolean {
+  return pending.size > 0
+}
+
 export function hasPendingApproval(runId: string): boolean {
   return [...pending.values()].some((p) => p.runId === runId)
 }

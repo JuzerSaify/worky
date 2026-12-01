@@ -1,0 +1,37 @@
+# Changelog
+
+Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
+
+## 0.6.0
+
+### Updates that stay out of your way
+- **Fix releases install silently.** Small updates (like 0.6.1) download in the background and install while you're away or when you quit. Worky reopens in the background where you left it, never while an agent is working or waiting for you.
+- **Bigger updates ask first.** They show what's new and how big the download is. You choose when to restart, or pick "Restart when done" to wait for running tasks. Afterwards Worky shows what changed, once.
+- Only the changed parts of an update download. Checks back off and retry when you're offline, and run again after your computer wakes.
+- A Beta channel in Settings → About, for new features first.
+- **Agent updates.** Settings → Agents shows when Claude Code, Codex or OpenCode has a newer version, and updates it with the CLI's own updater in one click.
+
+### A clearer work log
+- Every step reads in plain words, whichever agent did it: "Read SKILL.md", "Ran pnpm test", "Searched for 'setSessionCookie'". File names come first, with their folder shown quietly beside them.
+- While an agent works you see what it's doing right now, with the latest steps under it. When it's done, one line sums it up ("Edited 3 files, created a file and ran 2 commands").
+- Real icons for every step, a plain ring spinner, and no stray dots or colour.
+
+### Stronger agents
+- **Follow-ups keep their momentum.** "Yes, do it" after a big plan used to run at low effort, and a follow-up in a browser task lost the browser. Follow-ups now keep the previous turn's task, effort and tools.
+- **Chats recover when an agent's session is gone.** This happens after a chat moves to another project, or the agent's history is cleared. Worky now starts a fresh session with the chat as context, instead of handing the chat to another agent every turn.
+- **Codex runs no longer fail on a brief disconnect.** When Codex reconnected mid-run, the run used to be marked failed even though it finished.
+- **Stuck agents are stopped.** An agent that produces nothing for 10 minutes (45 while a command runs) is stopped, and another agent continues from its progress. Runs waiting on you never time out.
+- Resumed Codex, OpenCode and Antigravity sessions get the browser and connected-app rules for tools attached in that turn.
+- Unsent messages are kept per chat, through restarts and chat switches.
+
+## 0.5.0
+
+### Memory
+- Agents start every chat knowing your preferences and the project's conventions. They save lasting facts as they work, and anything you say starting with "remember…" or "from now on…" is saved. Settings → Memory lists, edits and forgets them.
+
+### Context and skills
+- Each run starts with today's date, your OS, the project's stack, scripts and git state, and notes files written for other agents.
+- Your agent skills (folders with a SKILL.md) work in every agent. Settings → Skills lists them.
+
+### Local models
+- Run Claude Code, Codex and OpenCode on models from Ollama or LM Studio, listed under "On this computer" in each agent's menu. Quick questions on Auto can optionally go to a local model.

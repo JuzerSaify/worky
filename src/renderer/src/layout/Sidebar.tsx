@@ -365,7 +365,7 @@ const ThreadItem = memo(function ThreadItem({ thread, active, compact }: { threa
       {waiting ? (
         <span className="size-2 shrink-0 rounded-full bg-warning" title="Waiting for your approval" />
       ) : (
-        running && <Spinner className="size-3.5 text-brand" />
+        running && <Spinner className="size-3.5 text-muted-foreground" />
       )}
       <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -423,21 +423,30 @@ const ThreadItem = memo(function ThreadItem({ thread, active, compact }: { threa
   )
 })
 
-/** Appears once a new version has downloaded, like the restart prompts in other desktop AI apps. */
+/**
+ * A normal update waiting for the person: ready to restart, waiting for tasks, or (with automatic
+ * downloads off) available. Small updates install silently and never show here.
+ */
 function UpdateRow() {
   const u = useApp((s) => s.updateInfo)
-  if (u.status !== 'ready') return null
+  const silent = useApp((s) => s.settings?.silentUpdates !== false)
+  const autoDownload = useApp((s) => s.settings?.autoUpdate !== false)
+  const setDialog = useApp((s) => s.setUpdateDialog)
+  if (u.kind === 'small' && silent && !u.waiting) return null
+  const show = u.waiting || u.status === 'ready' || (u.status === 'available' && !autoDownload)
+  if (!show) return null
+  const label = u.waiting ? 'Restarting after tasks finish' : u.status === 'ready' ? `Worky ${u.version} is ready` : `Worky ${u.version} is available`
   return (
     <button
-      onClick={() => void window.worky.updater.install()}
-      title={`Restart to update to Worky ${u.version}`}
+      onClick={() => setDialog('offer')}
+      title={u.status === 'ready' ? `See what’s new and restart to update to Worky ${u.version}` : `See what’s new in Worky ${u.version}`}
       className="mb-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-sidebar-accent"
     >
       <span className="flex size-6 items-center justify-center rounded-md bg-brand/12 text-brand [&_svg]:size-3.5">
         <ArrowDownToLine />
       </span>
-      <span className="min-w-0 flex-1 truncate">Update ready</span>
-      <span className="font-medium text-brand">Restart</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {!u.waiting && <span className="font-medium text-brand">{u.status === 'ready' ? 'Restart' : 'View'}</span>}
     </button>
   )
 }

@@ -1,4 +1,5 @@
 import type { AgentEvent, Autonomy, ProviderId, RunPlan } from '@shared/types'
+import { TOOL_NAMES, humanTool } from '@shared/steps'
 import { CONNECTORS } from '@shared/connectors'
 import { parseClaudeRateLimit } from '@shared/usage'
 
@@ -100,11 +101,16 @@ function toolTitle(name: string, input: any): string {
     case 'Bash':
     case 'run_command':
     case 'bash':
-      return short(i.command ?? i.CommandLine ?? i.cmd)
+    case 'shell':
+      return short(Array.isArray(i.command) ? i.command.join(' ') : (i.command ?? i.CommandLine ?? i.cmd))
     case 'Read':
     case 'read':
+    case 'read_file':
     case 'view_file':
-      return short(i.file_path ?? i.filePath ?? i.path ?? i.AbsolutePath)
+    case 'view_file_outline':
+    case 'view_code_item':
+    case 'NotebookEdit':
+      return short(i.file_path ?? i.filePath ?? i.path ?? i.AbsolutePath ?? i.File ?? i.notebook_path)
     case 'Edit':
     case 'MultiEdit':
     case 'Write':
@@ -112,12 +118,27 @@ function toolTitle(name: string, input: any): string {
     case 'write':
     case 'write_to_file':
     case 'replace_file_content':
-      return short(i.file_path ?? i.filePath ?? i.path ?? i.TargetFile)
+    case 'multi_replace_file_content':
+    case 'multiedit':
+      return short(i.file_path ?? i.filePath ?? i.path ?? i.TargetFile ?? i.AbsolutePath)
     case 'Grep':
     case 'grep':
+    case 'grep_search':
+    case 'codebase_search':
+    case 'search_in_file':
     case 'Glob':
     case 'glob':
-      return short(i.pattern ?? i.Pattern ?? i.query)
+    case 'find_by_name':
+      return short(i.pattern ?? i.Pattern ?? i.Query ?? i.query ?? i.SearchPattern)
+    case 'LS':
+    case 'list':
+    case 'list_dir':
+      return short(i.path ?? i.DirectoryPath ?? i.directory ?? '.')
+    case 'read_url_content':
+    case 'open_browser_url':
+      return short(i.Url ?? i.url)
+    case 'search_web':
+      return short(i.query ?? i.Query)
     case 'WebFetch':
     case 'webfetch':
     case 'browser_navigate':
@@ -201,15 +222,6 @@ export function connectorOf(name: string): string | undefined {
   return best
 }
 
-/** "create_issue" / "createIssue" → "Create issue". */
-function humanTool(tool: string): string {
-  const words = tool
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .toLowerCase()
-  return words ? words[0].toUpperCase() + words.slice(1) : tool
-}
 
 function prettyToolName(name: string): string {
   const bare = name.replace(/^mcp__worky__/, '')
@@ -221,37 +233,9 @@ function prettyToolName(name: string): string {
   // OpenCode names MCP tools "<server>_<tool>".
   const app = connectorOf(name)
   if (app) return `${connectorNames.get(app)} · ${humanTool(name.slice(app.length + 1))}`
-  const map: Record<string, string> = {
-    Bash: 'Run command',
-    bash: 'Run command',
-    run_command: 'Run command',
-    Read: 'Read file',
-    read: 'Read file',
-    view_file: 'Read file',
-    Edit: 'Edit file',
-    edit: 'Edit file',
-    MultiEdit: 'Edit file',
-    replace_file_content: 'Edit file',
-    Write: 'Write file',
-    write: 'Write file',
-    write_to_file: 'Write file',
-    Grep: 'Search code',
-    grep: 'Search code',
-    Glob: 'Find files',
-    glob: 'Find files',
-    list: 'List files',
-    LS: 'List files',
-    WebFetch: 'Fetch page',
-    webfetch: 'Fetch page',
-    WebSearch: 'Web search',
-    websearch: 'Web search',
-    TodoWrite: 'Update plan',
-    todowrite: 'Update plan',
-    Task: 'Sub-agent',
-    task: 'Sub-agent'
-  }
-  return map[name] ?? name
+  return TOOL_NAMES[name] ?? humanTool(name)
 }
+
 
 /** Joins consecutive text segments with a paragraph break when a tool ran in between. */
 class TextJoiner {
@@ -549,9 +533,13 @@ const codex: Adapter = {
     const join = new TextJoiner(runId, emit)
     let output = false
     const started = new Set<string>()
+    const pendingErrors: string[] = []
     return {
       hadOutput: () => output,
-      end() {},
+      end() {
+        for (const message of pendingErrors.filter((m) => !/^reconnecting/i.test(m.trim()))) emit({ type: 'error', runId, message })
+        pendingErrors.length = 0
+      },
       line(raw) {
         const ev = safeJson(raw)
         if (!ev) return
@@ -651,15 +639,26 @@ const codex: Adapter = {
             break
           }
           case 'turn.completed': {
+            // The turn recovered from whatever the stream reported along the way.
+            if (pendingErrors.length) emit({ type: 'notice', runId, level: 'info', message: 'Codex lost its connection for a moment and reconnected.' })
+            pendingErrors.length = 0
             const u = ev.usage ?? {}
             emit({ type: 'usage', runId, inputTokens: u.input_tokens, outputTokens: (u.output_tokens ?? 0) + (u.reasoning_output_tokens ?? 0), cachedTokens: u.cached_input_tokens })
             break
           }
-          case 'turn.failed':
-            emit({ type: 'error', runId, message: ev.error?.message ?? 'Codex turn failed' })
+          case 'turn.failed': {
+            const message = ev.error?.message ?? pendingErrors.at(-1) ?? 'Codex turn failed'
+            pendingErrors.length = 0
+            emit({ type: 'error', runId, message })
             break
+          }
           case 'error':
-            emit({ type: 'error', runId, message: ev.message ?? 'Codex error' })
+            // `codex exec --json` also sends "Reconnecting... 1/5" here for a stream it is about
+            // to retry, then completes the turn. Hold errors until the turn says how it ended.
+            if (typeof ev.message === 'string' && /^reconnecting/i.test(ev.message.trim())) {
+              emit({ type: 'log', runId, line: `codex: ${ev.message}` })
+              pendingErrors.push(ev.message)
+            } else pendingErrors.push(ev.message ?? 'Codex error')
             break
         }
       }

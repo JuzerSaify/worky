@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { create } from 'zustand'
+import { isNewerVersionText } from '@shared/update'
 import { Check, Circle, CircleCheck, CircleX, Copy, ExternalLink, TriangleAlert } from '@/components/icons'
 import { PROVIDERS } from '@shared/providers'
 import type { CheckStatus, ProviderId } from '@shared/types'
@@ -100,6 +102,104 @@ export function DoctorChecks({ id }: { id: ProviderId }) {
   )
 }
 
+/** The newest published version of each agent CLI, fetched once per session (Settings → Agents). */
+const useLatest = create<{ versions: Partial<Record<string, string>>; loaded: boolean; load(force?: boolean): Promise<void> }>((set, get) => ({
+  versions: {},
+  loaded: false,
+  async load(force) {
+    if (get().loaded && !force) return
+    set({ loaded: true })
+    try {
+      set({ versions: await window.worky.providers.latest(force) })
+    } catch {
+      /* offline: no update hints */
+    }
+  }
+}))
+
+/** "Update to 2.1.320" when the CLI is behind, with the CLI's own updater doing the work. */
+function CliUpdate({ id }: { id: ProviderId }) {
+  const status = useApp((s) => s.providers[id])
+  const latest = useLatest((s) => s.versions[id])
+  const load = useLatest((s) => s.load)
+  const scan = useApp((s) => s.scan)
+  const toast = useApp((s) => s.toast)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<{ output: string; manual?: string } | null>(null)
+  const seenKey = `worky.cliUpToDate.${id}`
+  const [settled, setSettled] = useState(() => {
+    try {
+      return localStorage.getItem(seenKey) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  useEffect(() => void load(), [load])
+  if (!status?.installed) return null
+  // A CLI on a slower channel (Claude Code's "stable") can stay behind the newest version on
+  // purpose; once its own updater says there's nothing newer, don't keep offering it.
+  const behind = isNewerVersionText(latest, status.version) && settled !== `${status.version}>${latest}`
+  if (!behind && !failed) return null
+  const run = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      const res = await window.worky.providers.updateCli(id)
+      if (res.ok && res.version === status.version) {
+        const mark = `${status.version}>${latest}`
+        try {
+          localStorage.setItem(seenKey, mark)
+        } catch {
+          /* fine: the hint just comes back next time */
+        }
+        setSettled(mark)
+        toast({ title: `${PROVIDERS[id].name} is up to date for its update channel` })
+      } else if (res.ok) {
+        toast({ title: `${PROVIDERS[id].name} updated${res.version ? ` to ${res.version}` : ''}`, tone: 'success' })
+        await scan()
+      } else setFailed({ output: res.output, manual: res.manual })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="rounded-lg border bg-muted/30 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1 text-muted-foreground">
+          {failed ? (
+            <span className="text-foreground">The update didn’t finish.</span>
+          ) : (
+            <>
+              <span className="text-foreground">Version {latest} is available.</span> You have {status.version}. Newer versions fix bugs and add what Worky uses.
+            </>
+          )}
+        </span>
+        <Button size="sm" variant="outline" className="h-7 shrink-0" disabled={busy} onClick={() => void run()}>
+          {busy ? (
+            <>
+              <Spinner className="size-3.5" /> Updating…
+            </>
+          ) : failed ? (
+            'Try again'
+          ) : (
+            'Update'
+          )}
+        </Button>
+      </div>
+      {failed && (
+        <div className="mt-2 space-y-1.5 text-muted-foreground">
+          {failed.output && <pre className="max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap">{failed.output}</pre>}
+          {failed.manual && (
+            <div>
+              Or run <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">{failed.manual}</code> in a terminal.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ProviderCard({ id }: { id: ProviderId }) {
   const info = PROVIDERS[id]
   const status = useApp((s) => s.providers[id])
@@ -132,6 +232,7 @@ export function ProviderCard({ id }: { id: ProviderId }) {
       </div>
       <div className="mt-3 space-y-2.5 pl-[52px]">
         {!installed && status !== undefined && <InstallCommand id={id} />}
+        <CliUpdate id={id} />
         {hasReport ? <DoctorChecks id={id} /> : <p className="text-xs leading-relaxed text-muted-foreground">{info.loginHint}</p>}
         <div className="flex min-w-0 items-center gap-3 text-xs">
           <button

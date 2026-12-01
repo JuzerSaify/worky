@@ -10,23 +10,27 @@ import {
   ChevronsUpDown,
   CircleX,
   FilePen,
+  FilePlus,
   FileText,
   FolderSearch,
   Globe,
+  Hammer,
   Hourglass,
   Keyboard,
   ListTodo,
   MousePointer2,
   MousePointerClick,
+  RotateCw,
   ScanSearch,
   Search,
+  Shapes,
   SquareTerminal,
   TextCursorInput,
   TextSearch,
-  RotateCw,
-  Undo2,
+  Undo2
 } from '@/components/icons'
 import { connectorById } from '@shared/connectors'
+import { describeStep, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
 import { useConnectors } from '@/store/connectors'
 import { ConnectorLogo } from '../connectors/ConnectorsSettings'
 import type { Part, ToolCall } from '@/store/threads'
@@ -34,7 +38,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Spinner } from '@/components/form'
 import { cn, formatDuration } from '@/lib/utils'
 
-const ICONS: Record<string, ReactNode> = {
+/** Browser actions have their own icons; everything else is drawn by the kind of step. */
+const BROWSER_ICONS: Record<string, ReactNode> = {
   'Search the web': <Search />,
   'Open page': <Globe />,
   'Inspect page': <ScanSearch />,
@@ -52,44 +57,44 @@ const ICONS: Record<string, ReactNode> = {
   'Go back': <Undo2 />,
   'Go forward': <Undo2 className="-scale-x-100" />,
   'Reload page': <RotateCw />,
-  'Handed you the browser': <Globe />,
-  'Show file': <FileText />,
-  Notify: <Bell />,
-  'Run command': <SquareTerminal />,
-  'Read file': <FileText />,
-  'Edit file': <FilePen />,
-  'Edit files': <FilePen />,
-  'Write file': <FilePen />,
-  'Search code': <Search />,
-  'Find files': <FolderSearch />,
-  'List files': <FolderSearch />,
-  'Fetch page': <Globe />,
-  'Web search': <Search />,
-  'Update plan': <ListTodo />,
-  'Sub-agent': <Bot />,
-  'Saved to memory': <Brain />
+  'Handed you the browser': <Globe />
 }
 
-/** A known tool's icon; other tools get a quiet dot rather than a generic wrench. */
+const KIND_ICONS: Record<StepKind, ReactNode> = {
+  read: <FileText />,
+  edit: <FilePen />,
+  write: <FilePlus />,
+  command: <SquareTerminal />,
+  search: <Search />,
+  list: <FolderSearch />,
+  web: <Globe />,
+  browser: <Globe />,
+  plan: <ListTodo />,
+  agent: <Bot />,
+  memory: <Brain />,
+  notify: <Bell />,
+  artifact: <Shapes />,
+  app: <Hammer />,
+  other: <Hammer />
+}
+
+/** A step's icon: every step gets a real one, never a placeholder dot. */
 export function toolIcon(name: string): ReactNode {
-  return ICONS[name] ?? <span className="block size-1 rounded-full bg-current opacity-70" />
+  const plain = plainToolName(name)
+  return BROWSER_ICONS[plain] ?? KIND_ICONS[describeStep({ name: plain, status: 'done' }).kind]
 }
 
 /** A connected app's own logo, at the size of a step icon. */
-function AppMark({ id, running }: { id: string; running: boolean }) {
+function AppMark({ id }: { id: string }) {
   const custom = useConnectors((s) => s.custom)
   const def = connectorById(id, custom) ?? { id, name: id, category: 'automation' as const, description: '', url: '', auth: 'oauth' as const, docs: '' }
-  return (
-    <span className={cn('relative', running && 'animate-pulse')}>
-      <ConnectorLogo def={def} size={16} />
-    </span>
-  )
+  return <ConnectorLogo def={def} size={16} />
 }
 
 type Step = { kind: 'tool'; tool: ToolCall } | { kind: 'thinking'; text: string }
 
 /** A middle dot with room around it (Instrument Sans sets a narrow dot and tight spaces). */
-export const SEP = '\u2002·\u2002'
+export const SEP = ' · '
 
 /** Paths inside the workspace read better relative to it ("src/login.ts"). */
 export function relativeTo(text: string, root?: string | null): string {
@@ -98,56 +103,62 @@ export function relativeTo(text: string, root?: string | null): string {
   return text.split(base + '/').join('').split(base + '\\').join('')
 }
 
-function StepRow({ step, root }: { step: Step; root?: string | null }) {
+/** "verb target where", with the target set apart and the folder quiet. */
+function StepText({ view, className }: { view: StepView; className?: string }) {
+  return (
+    <span className={cn('flex min-w-0 items-baseline gap-1.5', className)}>
+      <span className="shrink-0 text-foreground/80">{view.verb}</span>
+      {view.target && <span className={cn('min-w-0 truncate text-foreground/90', view.mono && 'font-mono text-[12px] text-foreground/75')}>{view.target}</span>}
+      {view.where && <span className="hidden min-w-0 shrink-[2] truncate text-[12px] text-muted-foreground/80 sm:inline">{view.where}</span>}
+    </span>
+  )
+}
+
+function stepTime(t: ToolCall): string | null {
+  if (!t.endedAt) return null
+  const ms = t.endedAt - t.startedAt
+  return ms >= 1500 ? formatDuration(ms) : null
+}
+
+function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
   const [open, setOpen] = useState(false)
-  if (step.kind === 'thinking') {
-    return (
-      <div>
-        <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 py-1 text-left text-[13px] text-muted-foreground hover:text-foreground">
-          <Brain className="size-3.5 shrink-0" />
-          <span className="truncate">{step.text.trim().split('\n')[0]?.slice(0, 120) || 'Thinking'}</span>
-        </button>
-        {open && <div className="selectable mb-2 ml-6 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{step.text.trim()}</div>}
-      </div>
-    )
-  }
-  const t = step.tool
-  const detail = Boolean(t.input || t.output)
+  const view = describeStep(tool, root)
+  const detail = Boolean(tool.input || tool.output)
+  const running = tool.status === 'running'
+  const failed = tool.status === 'error'
+  const time = stepTime(tool)
   return (
     <div className="rise-in">
       <button
         onClick={() => detail && setOpen(!open)}
-        className={cn('flex w-full items-center gap-2.5 py-1 text-left text-[13px]', detail && 'hover:text-foreground')}
+        aria-expanded={detail ? open : undefined}
+        title={tool.title ? relativeTo(tool.title, root) : undefined}
+        className={cn('group/step flex h-7 w-full items-center gap-2.5 rounded-md text-left text-[13px]', detail ? 'cursor-pointer' : 'cursor-default')}
       >
-        {t.connector && t.status !== 'error' ? (
-          <AppMark id={t.connector} running={t.status === 'running'} />
-        ) : (
-          <span className={cn('flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5', t.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-            {t.status === 'running' ? <Spinner className="size-3.5 text-brand" /> : t.status === 'error' ? <CircleX /> : toolIcon(t.name)}
-          </span>
-        )}
-        <span className="shrink-0 font-medium text-foreground/90">{t.name}</span>
-        {t.title && (
-          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={t.title}>
-            {relativeTo(t.title, root)}
-          </span>
-        )}
+        <span className={cn('flex size-4 shrink-0 items-center justify-center [&_svg]:size-[15px]', failed ? 'text-destructive' : 'text-muted-foreground')}>
+          {running ? <Spinner className="size-3.5 text-muted-foreground" /> : failed ? <CircleX /> : tool.connector ? <AppMark id={tool.connector} /> : toolIcon(tool.name)}
+        </span>
+        <StepText view={view} className={cn('min-w-0', detail && 'group-hover/step:[&>span:first-child]:text-foreground')} />
+        {failed && <span className="shrink-0 text-[12px] text-destructive/85">Failed</span>}
+        <span className="flex-1" />
+        {time && <span className="shrink-0 text-[11.5px] text-muted-foreground/70 tabular-nums">{time}</span>}
+        {detail && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />}
       </button>
       {open && detail && (
-        <div className="mt-1 mb-2 ml-6 space-y-1.5">
-          {t.input && (
-            <pre className="selectable scroll-thin max-h-40 overflow-auto rounded-lg bg-muted/60 px-3 py-2 font-mono text-[11.5px] leading-relaxed text-muted-foreground">
-              {t.input}
+        <div className="mt-0.5 mb-2 ml-[26px] space-y-1.5">
+          {tool.input && (
+            <pre className="selectable scroll-thin max-h-40 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+              {tool.input}
             </pre>
           )}
-          {t.output && (
+          {tool.output && (
             <pre
               className={cn(
-                'selectable scroll-thin max-h-64 overflow-auto rounded-lg bg-muted/60 px-3 py-2 font-mono text-[11.5px] leading-relaxed',
-                t.status === 'error' ? 'text-destructive' : 'text-muted-foreground'
+                'selectable scroll-thin max-h-64 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap',
+                failed ? 'text-destructive' : 'text-muted-foreground'
               )}
             >
-              {t.output}
+              {tool.output}
             </pre>
           )}
         </div>
@@ -156,53 +167,78 @@ function StepRow({ step, root }: { step: Step; root?: string | null }) {
   )
 }
 
-/** The agent's work (tool calls + thinking), collapsed into one quiet line once it's done. */
+function ThoughtRow({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const first = text.trim().split('\n')[0]?.replace(/^[#*\s]+|\*+$/g, '').slice(0, 140) || 'Thinking'
+  return (
+    <div>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="group/step flex h-7 w-full items-center gap-2.5 text-left text-[13px]">
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-[15px]">
+          <Brain />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground group-hover/step:text-foreground">{first}</span>
+        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />
+      </button>
+      {open && <div className="selectable mt-0.5 mb-2 ml-[26px] text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{text.trim()}</div>}
+    </div>
+  )
+}
+
+/** Long runs show the latest steps; the rest are one click away. */
+const VISIBLE_WHILE_RUNNING = 6
+
+/**
+ * The agent's work (tool calls and thinking). While it works: what it's doing right now and for
+ * how long, with the latest steps under it. When it's done: one line that says what it did,
+ * collapsed until you want the detail.
+ */
 export function WorkGroup({ parts, running, root }: { parts: Part[]; running: boolean; root?: string | null }) {
   const steps = parts.filter((p) => p.kind === 'tool' || p.kind === 'thinking') as Step[]
-  const hasTools = steps.some((s) => s.kind === 'tool')
-  const [open, setOpen] = useState(running && hasTools)
-  useEffect(() => setOpen(running && hasTools), [running, hasTools])
-
   const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool')
-  const errors = tools.filter((s) => s.tool.status === 'error').length
-  const first = tools[0]?.tool.startedAt
-  const last = tools.reduce((m, s) => Math.max(m, s.tool.endedAt ?? s.tool.startedAt), 0)
-  const stepCount = `${tools.length} step${tools.length === 1 ? '' : 's'}`
-  // The connected apps this work touched, shown as their logos on the summary line.
+  const hasTools = tools.length > 0
+  const [open, setOpen] = useState(running && hasTools)
+  const [all, setAll] = useState(false)
+  useEffect(() => setOpen(running && hasTools), [running, hasTools])
+  const custom = useConnectors((s) => s.custom)
+
   const apps = [...new Set(tools.map((s) => s.tool.connector).filter((c): c is string => Boolean(c)))]
 
-  // Thinking with no tool calls is "Thinking…" / "Thought", never "0 steps". While working, the
-  // rows below show the current step, so the header only counts them.
-  const label =
-    tools.length === 0
-      ? running
-        ? 'Thinking…'
-        : 'Thought'
-      : running
-        ? `Working${SEP}${stepCount}`
-        : `Worked${first && last > first ? ' for ' + formatDuration(last - first) : ''}${SEP}${stepCount}`
+  // Header: the live step while working, a summary of the run once it's done.
+  const current = [...tools].reverse().find((s) => s.tool.status === 'running')?.tool
+  const lastThought = steps.at(-1)?.kind === 'thinking'
+  let label: ReactNode
+  if (running) {
+    const doing = current ? describeStep(current, root) : null
+    label = <span className="shimmer-text truncate">{doing ? [doing.verb, doing.target].filter(Boolean).join(' ') : lastThought || !hasTools ? 'Thinking' : 'Working'}</span>
+  } else {
+    label = <span className="truncate">{hasTools ? summarizeSteps(tools.map((s) => s.tool), (id) => connectorById(id, custom)?.name ?? id) : 'Thought'}</span>
+  }
+  const hidden = running && !all ? Math.max(0, steps.length - VISIBLE_WHILE_RUNNING) : 0
+  const visible = hidden ? steps.slice(-VISIBLE_WHILE_RUNNING) : steps
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rise-in my-3">
-      <CollapsibleTrigger className="group flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-        <span className={cn('truncate', running && 'shimmer-text')}>{label}</span>
+      <CollapsibleTrigger className="group flex max-w-full items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+        <span className="flex min-w-0">{label}</span>
         {apps.length > 0 && (
-          <span className="ml-0.5 flex items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
+          <span className="flex shrink-0 items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
             {apps.slice(0, 4).map((id) => (
               <span key={id} className="rounded-[5px] ring-2 ring-background">
-                <AppMark id={id} running={false} />
+                <AppMark id={id} />
               </span>
             ))}
           </span>
         )}
-        {errors > 0 && !running && <span className="text-destructive">{SEP.trimEnd()} {errors} failed</span>}
-        <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
+        {(hasTools || steps.length > 0) && <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="mt-2 ml-1.5 border-l pl-4">
-          {steps.map((s, i) => (
-            <StepRow key={s.kind === 'tool' ? s.tool.id : 'th' + i} step={s} root={root} />
-          ))}
+        <div className="mt-1.5 ml-[7px] border-l border-border/70 pl-[17px]">
+          {hidden > 0 && (
+            <button onClick={() => setAll(true)} className="flex h-7 items-center text-[12.5px] text-muted-foreground hover:text-foreground">
+              {hidden} earlier step{hidden === 1 ? '' : 's'}
+            </button>
+          )}
+          {visible.map((s, i) => (s.kind === 'tool' ? <ToolRow key={s.tool.id} tool={s.tool} root={root} /> : <ThoughtRow key={'th' + i} text={s.text} />))}
         </div>
       </CollapsibleContent>
     </Collapsible>

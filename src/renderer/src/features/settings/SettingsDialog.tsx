@@ -8,6 +8,7 @@ import { LocalSettings } from '../local/LocalSettings'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
+import { progressText } from '@shared/update'
 import { useThreads } from '@/store/threads'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -337,22 +338,25 @@ function BrowserSettings() {
   )
 }
 
-function updateText(u: UpdateState, current?: string): string {
+function updateText(u: UpdateState, current?: string, silent = true): string {
   switch (u.status) {
     case 'unsupported':
       return u.reason ?? 'Updates aren’t available for this build.'
     case 'checking':
       return 'Checking for updates…'
     case 'available':
-      return `Version ${u.version} is available.`
+      return u.kind === 'small' ? `Fix release ${u.version} is available.` : `Version ${u.version} is available.`
     case 'downloading':
-      return `Downloading ${u.version ?? 'the update'}… ${u.percent ?? 0}%`
+      return `Downloading ${u.version ?? 'the update'}… ${progressText(u.transferred, u.total, u.bytesPerSecond) || `${u.percent ?? 0}%`}`
     case 'ready':
-      return `Version ${u.version} is ready. Restart to finish updating.`
+      if (u.waiting) return `Version ${u.version} installs as soon as your agents finish.`
+      return u.kind === 'small' && silent
+        ? `Fix release ${u.version} is downloaded. It installs quietly while you’re away, or when you quit.`
+        : `Version ${u.version} is ready. Restart to finish updating, or it installs when you quit.`
     case 'latest':
       return `You’re on the latest version${current ? ` (${current})` : ''}.`
     case 'error':
-      return `Couldn’t check for updates: ${u.error ?? 'unknown error'}`
+      return `Couldn’t check for updates: ${u.error ?? 'unknown error'}. Worky tries again shortly.`
     default:
       return 'Worky checks for updates in the background.'
   }
@@ -363,33 +367,62 @@ function Updates({ version }: { version?: string }) {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   const setInfo = useApp((s) => s.setUpdateInfo)
+  const setDialog = useApp((s) => s.setUpdateDialog)
   const busy = u.status === 'checking' || u.status === 'downloading'
+  const supported = u.status !== 'unsupported'
   return (
     <>
-      <Field label="Updates" description={updateText(u, version)}>
-        {u.status === 'ready' ? (
-          <Button size="sm" onClick={() => void window.worky.updater.install()}>
-            Restart to update
-          </Button>
-        ) : u.status === 'available' && settings.autoUpdate === false ? (
-          <Button size="sm" variant="outline" onClick={() => void window.worky.updater.download()}>
-            Download
-          </Button>
-        ) : u.status !== 'unsupported' ? (
-          <Button size="sm" variant="outline" disabled={busy} onClick={async () => setInfo(await window.worky.updater.check())}>
-            {busy ? 'Checking…' : 'Check now'}
-          </Button>
-        ) : (
-          <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky/releases')}>
-            Releases <ExternalLink />
-          </Button>
-        )}
+      <Field label="Updates" description={updateText(u, version, settings.silentUpdates !== false)}>
+        <div className="flex gap-2">
+          {(u.status === 'available' || u.status === 'ready' || u.status === 'downloading') && (
+            <Button size="sm" variant="ghost" onClick={() => setDialog('offer')}>
+              What’s new
+            </Button>
+          )}
+          {u.status === 'ready' ? (
+            <Button size="sm" onClick={() => void window.worky.updater.install()} disabled={u.waiting}>
+              {u.waiting ? 'Waiting…' : 'Restart to update'}
+            </Button>
+          ) : u.status === 'available' && settings.autoUpdate === false ? (
+            <Button size="sm" variant="outline" onClick={() => void window.worky.updater.download()}>
+              Download
+            </Button>
+          ) : supported ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={async () => setInfo(await window.worky.updater.check())}>
+              {u.status === 'checking' ? 'Checking…' : u.status === 'downloading' ? `${u.percent ?? 0}%` : 'Check now'}
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky/releases')}>
+              Releases <ExternalLink />
+            </Button>
+          )}
+        </div>
       </Field>
-      {u.status !== 'unsupported' && (
-        <Field label="Download updates automatically" description="New versions download in the background and install the next time Worky restarts.">
-          <Switch checked={settings.autoUpdate !== false} onCheckedChange={(v) => void update({ autoUpdate: v })} />
-        </Field>
+      {supported && (
+        <>
+          <Field label="Download updates automatically" description="New versions download in the background, only the parts that changed.">
+            <Switch checked={settings.autoUpdate !== false} onCheckedChange={(v) => void update({ autoUpdate: v })} aria-label="Download updates automatically" />
+          </Field>
+          <Field label="Install fixes silently" description="Small fix releases (like 0.6.1) install while you’re away or when you quit, never while an agent is working. Bigger updates always ask first.">
+            <Switch checked={settings.silentUpdates !== false} onCheckedChange={(v) => void update({ silentUpdates: v })} aria-label="Install fixes silently" />
+          </Field>
+          <Field label="Update channel" description={settings.updateChannel === 'beta' ? 'Beta gets new features first. It may be less stable.' : 'Stable releases only.'}>
+            <Segmented
+              value={settings.updateChannel ?? 'stable'}
+              onChange={(v) => void update({ updateChannel: v })}
+              options={[
+                { value: 'stable', label: 'Stable' },
+                { value: 'beta', label: 'Beta' }
+              ]}
+            />
+          </Field>
+        </>
       )}
+      <Field label="Release notes" description={version ? `What changed in ${version}.` : 'What changed in this version.'}>
+        <Button size="sm" variant="ghost" onClick={() => setDialog('whatsnew')}>
+          View
+        </Button>
+      </Field>
     </>
   )
 }

@@ -53,6 +53,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = []) {
   const thread = useThreads.getState().threads[threadId]
   const { runId } = useThreads.getState().addTurn(threadId, shown, attachments)
   const prompt = shown + attachmentContext(attachments, thread.workspace ?? settings.workspace)
+  const prev = [...thread.messages].reverse().find((m) => m.role === 'assistant' && m.plan)?.plan
   try {
     await window.worky.agent.run({
       runId,
@@ -65,6 +66,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = []) {
       cwd: thread.workspace,
       sessions: thread.sessions,
       lastProvider: settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
+      lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools } : undefined,
       allowRules: thread.allowRules,
       history: historyFor(thread.messages),
       images: attachments.filter((a) => a.image).map((a) => a.path)
