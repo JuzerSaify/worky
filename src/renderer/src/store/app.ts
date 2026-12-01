@@ -1,9 +1,10 @@
 import { create } from 'zustand'
+import { useThreads } from './threads'
 import { toast as sonner } from 'sonner'
 import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'artifacts' | 'files' | 'browser'
-export type SettingsSection = 'general' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'about'
+export type SettingsSection = 'general' | 'preferences' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'about'
 
 interface Toast {
   id: string
@@ -133,6 +134,12 @@ export const useApp = create<AppState>((set, get) => ({
   async load() {
     const settings = await window.worky.settings.get()
     set({ settings })
+    // "Start with a new chat": once the saved chats have loaded, open on a fresh one.
+    if (settings.prefs?.newChatOnLaunch) {
+      const fresh = () => useThreads.getState().setActive(null)
+      if (useThreads.persist.hasHydrated()) fresh()
+      else useThreads.persist.onFinishHydration(fresh)
+    }
     void window.worky.updater.state().then((u) => get().setUpdateInfo(u))
     void get().scan().then(() => get().loadModels())
   },

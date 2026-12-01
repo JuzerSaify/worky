@@ -5,7 +5,7 @@ import { ProviderIcon } from '@/components/brand'
 import { useApp, installedProviders } from '@/store/app'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
-import { folderName } from '@/lib/utils'
+import { cn, folderName } from '@/lib/utils'
 import { sendPrompt } from '@/lib/run'
 import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
@@ -91,6 +91,7 @@ export function ChatView() {
   const scroller = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
   const running = activeRunFor(thread)
+  const wide = useApp((s) => s.settings?.prefs?.chatWidth === 'wide')
 
   const last = thread?.messages[thread.messages.length - 1]
   const lastLen = last?.parts.length ?? 0
@@ -144,7 +145,7 @@ export function ChatView() {
         }}
         className="scroll-thin flex-1 overflow-y-auto"
       >
-        <div ref={content} className="mx-auto w-full max-w-[760px] space-y-8 px-8 pt-6 pb-10">
+        <div ref={content} className={cn('mx-auto w-full space-y-8 px-8 pt-6 pb-10', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
           {thread.messages.map((m, i) =>
             m.role === 'user' ? (
               <UserMessage key={m.id} message={m} threadId={thread.id} canEdit={!running} />
@@ -172,7 +173,7 @@ export function ChatView() {
 
       <div className="relative shrink-0 px-8 pb-6">
         <div className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-background to-transparent" />
-        <div className="mx-auto w-full max-w-[760px]">
+        <div className={cn('mx-auto w-full', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
           <Composer runningId={running?.runId} />
         </div>
       </div>

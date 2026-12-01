@@ -2,7 +2,7 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
-## Unreleased
+## 0.6.1
 
 ### The composer, as one surface
 - What needs you now sits right above the message box, on the same surface instead of in the chat. That covers approvals (Allow, Deny, Always allow), browser hand-offs (Continue), and a queued follow-up.
@@ -11,6 +11,17 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - An approval mode beside +: Ask me first, Approve for me, or Read only.
 - A flatter, lighter look: one surface, plain-text model and effort, and a smaller send button.
 - The work log keeps only the latest version of a plan, shown as a checklist rather than raw JSON.
+- The @ and / lists open where there's room (below the box on the home screen) and are never cut off.
+
+### Preferences
+- A new Preferences page in Settings:
+  - **Chat:** send with Enter or Ctrl+Enter, normal or wide chat, show or hide time, tokens and cost under replies, keep the work log open after a reply.
+  - **Display:** interface size from 90% to 125%.
+  - **Notifications:** when an agent finishes in the background, always, or never.
+  - **Startup and system:** open Worky when you sign in, start with a new chat, check spelling.
+
+### Connectors
+- Connectors now show as a grid of app tiles. Click one for its details: what it does, how it signs in, its status, the tools agents get, and Connect, Check, Sign in again or Disconnect.
 
 ## 0.6.0
 

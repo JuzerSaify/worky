@@ -33,6 +33,7 @@ import { appById } from '@shared/apps'
 import { describeStep, parsePlan, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
 import { PlanMark } from './ComposerTray'
 import { useConnectors } from '@/store/connectors'
+import { useApp } from '@/store/app'
 import { ConnectorLogo } from '../connectors/ConnectorLogo'
 import type { Part, ToolCall } from '@/store/threads'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -214,9 +215,10 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
   const steps = parts.filter((p, i) => (p.kind === 'tool' || p.kind === 'thinking') && (!isPlan(p) || i === lastPlan)) as Step[]
   const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool')
   const hasTools = tools.length > 0
-  const [open, setOpen] = useState(running && hasTools)
+  const keepOpen = useApp((s) => s.settings?.prefs?.expandWork === true)
+  const [open, setOpen] = useState(hasTools && (running || keepOpen))
   const [all, setAll] = useState(false)
-  useEffect(() => setOpen(running && hasTools), [running, hasTools])
+  useEffect(() => setOpen(hasTools && (running || keepOpen)), [running, hasTools, keepOpen])
   const custom = useConnectors((s) => s.custom)
 
   const apps = [...new Set(tools.map((s) => s.tool.connector).filter((c): c is string => Boolean(c)))]

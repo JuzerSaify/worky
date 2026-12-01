@@ -147,8 +147,20 @@ async function saveImage(bytes: Uint8Array, ext: string): Promise<Attachment> {
   return { ...describeAttachment(path), name: `Pasted image.${safe}` }
 }
 
+/** Preferences that live in the main process: interface size, spell check, open at sign-in. */
+function applyPrefs(prefs: Settings['prefs'], changed?: Partial<Settings['prefs']>) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.setZoomFactor(Math.min(1.5, Math.max(0.75, prefs.zoom || 1)))
+    win.webContents.session.setSpellCheckerEnabled(prefs.spellcheck !== false)
+  }
+  // Only an installed build registers itself; a development build would register Electron.
+  if (app.isPackaged && (!changed || 'launchAtLogin' in changed)) app.setLoginItemSettings({ openAtLogin: prefs.launchAtLogin === true })
+}
+
 function notifyFinished(req: RunRequest, status: string, agent: string) {
-  if (!win || win.isDestroyed() || win.isFocused() || !Notification.isSupported()) return
+  const when = getSettings().prefs?.notify ?? 'background'
+  if (when === 'off' || !win || win.isDestroyed() || !Notification.isSupported()) return
+  if (when === 'background' && win.isFocused()) return
   const task = req.prompt.replace(/\s+/g, ' ').trim()
   const n = new Notification({
     title: status === 'error' ? `${agent} stopped with an error` : `${agent} finished`,
@@ -192,6 +204,7 @@ function createWindow() {
 
   // After a quiet update, reopen the way Worky was left: minimized, or shown without taking focus.
   const mode = startupWindowMode()
+  win.webContents.on('did-finish-load', () => applyPrefs(getSettings().prefs, {}))
   win.once('ready-to-show', () => {
     if (mode === 'minimized') win?.minimize()
     else if (mode === 'background') win?.showInactive()
@@ -265,6 +278,7 @@ function registerIpc() {
   ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
     const next = updateSettings(patch)
     if (patch.theme) applyTheme(next.theme)
+    if (patch.prefs) applyPrefs(next.prefs, patch.prefs)
     if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
     return next
   })

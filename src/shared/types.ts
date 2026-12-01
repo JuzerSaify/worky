@@ -60,7 +60,27 @@ export interface Settings {
   skills: { share: boolean; disabled: string[] }
   /** Local model servers (Ollama, LM Studio). */
   local: LocalSettings
+  /** How Worky looks and behaves day to day (Settings → Preferences). */
+  prefs: Preferences
   providers: Record<ProviderId, ProviderConfig>
+}
+
+export interface Preferences {
+  /** Enter sends (Shift+Enter for a new line), or Ctrl/Cmd+Enter sends (Enter for a new line). */
+  sendKey: 'enter' | 'mod-enter'
+  /** Interface size, as a zoom factor. */
+  zoom: number
+  chatWidth: 'normal' | 'wide'
+  /** Time, tokens and cost under each reply. */
+  showUsage: boolean
+  /** Keep the work log open after a reply finishes. */
+  expandWork: boolean
+  /** Desktop notification when an agent finishes a long task. */
+  notify: 'background' | 'always' | 'off'
+  launchAtLogin: boolean
+  /** Open on a new chat instead of the last one. */
+  newChatOnLaunch: boolean
+  spellcheck: boolean
 }
 
 export interface LocalSettings {
@@ -362,6 +382,7 @@ export const DEFAULT_SETTINGS: Settings = {
   projects: {},
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
+  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true },
   local: { enabled: true, ollamaUrl: 'http://127.0.0.1:11434', lmstudioUrl: 'http://127.0.0.1:1234', quickModel: '' },
   browserTools: true,
   autoFallback: true,

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { Settings2, BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
@@ -22,6 +22,7 @@ import { cn, shortPath } from '@/lib/utils'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: 'general', label: 'General', icon: <User /> },
+  { id: 'preferences', label: 'Preferences', icon: <Settings2 /> },
   { id: 'agents', label: 'Agents', icon: <Cpu /> },
   { id: 'usage', label: 'Usage', icon: <Gauge /> },
   { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
@@ -114,6 +115,94 @@ function General() {
               <Folder /> Choose…
             </Button>
           </div>
+        </Field>
+      </Group>
+    </Section>
+  )
+}
+
+const isMacUi = navigator.platform.toLowerCase().includes('mac')
+
+/** How Worky looks and behaves day to day. Every option takes effect at once. */
+function Preferences() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const p = settings.prefs
+  const set = (patch: Partial<typeof p>) => void update({ prefs: { ...p, ...patch } })
+  const mod = isMacUi ? '⌘' : 'Ctrl'
+  return (
+    <Section title="Preferences" description="How Worky looks and behaves day to day.">
+      <h3 className="pt-1 text-[12.5px] font-medium text-muted-foreground">Chat</h3>
+      <Group>
+        <Field label="Send messages with" description={p.sendKey === 'enter' ? 'Shift+Enter adds a new line.' : 'Enter adds a new line.'}>
+          <Segmented
+            value={p.sendKey}
+            onChange={(v) => set({ sendKey: v })}
+            options={[
+              { value: 'enter', label: 'Enter' },
+              { value: 'mod-enter', label: `${mod}+Enter` }
+            ]}
+          />
+        </Field>
+        <Field label="Chat width" description="Wide gives code and tables more room.">
+          <Segmented
+            value={p.chatWidth}
+            onChange={(v) => set({ chatWidth: v })}
+            options={[
+              { value: 'normal', label: 'Normal' },
+              { value: 'wide', label: 'Wide' }
+            ]}
+          />
+        </Field>
+        <Field label="Show time, tokens and cost" description="Under each reply.">
+          <Switch checked={p.showUsage} onCheckedChange={(v) => set({ showUsage: v })} aria-label="Show time, tokens and cost" />
+        </Field>
+        <Field label="Keep the work log open" description="Show every step after a reply finishes, not just the summary line.">
+          <Switch checked={p.expandWork} onCheckedChange={(v) => set({ expandWork: v })} aria-label="Keep the work log open" />
+        </Field>
+      </Group>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Display</h3>
+      <Group>
+        <Field label="Interface size" description="Text and controls everywhere in Worky.">
+          <Segmented
+            value={String(p.zoom) as '0.9' | '1' | '1.1' | '1.25'}
+            onChange={(v) => set({ zoom: Number(v) })}
+            options={[
+              { value: '0.9', label: '90%' },
+              { value: '1', label: '100%' },
+              { value: '1.1', label: '110%' },
+              { value: '1.25', label: '125%' }
+            ]}
+          />
+        </Field>
+      </Group>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Notifications</h3>
+      <Group>
+        <Field label="When an agent finishes a long task" description="A desktop notification for tasks that ran longer than 20 seconds.">
+          <Segmented
+            value={p.notify}
+            onChange={(v) => set({ notify: v })}
+            options={[
+              { value: 'background', label: 'In background' },
+              { value: 'always', label: 'Always' },
+              { value: 'off', label: 'Never' }
+            ]}
+          />
+        </Field>
+      </Group>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Startup and system</h3>
+      <Group>
+        <Field label="Open Worky when you sign in" description="Starts with your computer, ready in the background.">
+          <Switch checked={p.launchAtLogin} onCheckedChange={(v) => set({ launchAtLogin: v })} aria-label="Open Worky when you sign in" />
+        </Field>
+        <Field label="Start with a new chat" description="Open on a fresh chat instead of the last one.">
+          <Switch checked={p.newChatOnLaunch} onCheckedChange={(v) => set({ newChatOnLaunch: v })} aria-label="Start with a new chat" />
+        </Field>
+        <Field label="Check spelling" description="Underline misspelled words as you type.">
+          <Switch checked={p.spellcheck} onCheckedChange={(v) => set({ spellcheck: v })} aria-label="Check spelling" />
         </Field>
       </Group>
     </Section>
@@ -511,6 +600,7 @@ export function SettingsDialog() {
         </nav>
         <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-10 py-9">
           {section === 'general' && <General />}
+          {section === 'preferences' && <Preferences />}
           {section === 'agents' && <Agents />}
           {section === 'usage' && <UsageSettings />}
           {section === 'models' && <Models />}

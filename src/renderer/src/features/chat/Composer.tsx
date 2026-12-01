@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, BookMarked, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
 import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
@@ -18,14 +18,36 @@ type PickItem =
   | { kind: 'command'; name: string; description: string; text: string; skill?: boolean }
 
 /** The list that opens on "@" (project files) or "/" (ready-made requests and your skills). */
-function Picker({ items, sel, onPick, onHover, hint }: { items: PickItem[]; sel: number; onPick: (i: PickItem) => void; onHover: (i: number) => void; hint?: string }) {
+function Picker({ items, sel, onPick, onHover, hint, anchor }: { items: PickItem[]; sel: number; onPick: (i: PickItem) => void; onHover: (i: number) => void; hint?: string; anchor: React.RefObject<HTMLDivElement | null> }) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // A block body on purpose: scrollIntoView can return a promise, and an effect must return nothing.
     list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [sel])
+  // Fixed to the window, so the chat's scroll area can't clip it: above the box when there's room
+  // (the usual place), below it on the home screen where the box sits high, never taller than fits.
+  const [place, setPlace] = useState<React.CSSProperties>({ visibility: 'hidden' })
+  useLayoutEffect(() => {
+    const measure = () => {
+      const r = anchor.current?.getBoundingClientRect()
+      if (!r) return
+      const gap = 8
+      const above = r.top - 56 - gap
+      const below = window.innerHeight - r.bottom - gap - 12
+      const up = above >= 220 || above >= below
+      const maxHeight = Math.max(120, Math.min(320, up ? above : below))
+      setPlace(
+        up
+          ? { position: 'fixed', left: r.left, width: r.width, bottom: window.innerHeight - r.top + gap, maxHeight }
+          : { position: 'fixed', left: r.left, width: r.width, top: r.bottom + gap, maxHeight }
+      )
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [anchor, items.length])
   return (
-    <div ref={list} role="listbox" className="scroll-thin absolute right-0 bottom-full left-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
+    <div ref={list} role="listbox" style={place} className="scroll-thin z-50 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
       {items.length === 0 && hint && <div className="px-2.5 py-2 text-[13px] text-muted-foreground">{hint}</div>}
       {items.map((it, i) => (
         <button
@@ -99,6 +121,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const [adding, setAdding] = useState(0)
   const [dragging, setDragging] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const card = useRef<HTMLDivElement>(null)
   const root = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.workspace : null)) ?? useApp.getState().settings?.workspace ?? null
   const openSettings = useApp((s) => s.openSettings)
   const toast = useApp((s) => s.toast)
@@ -243,6 +266,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         }}
       />
     <div
+      ref={card}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
@@ -299,6 +323,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
           sel={sel}
           onPick={pick}
           onHover={setSel}
+          anchor={card}
           hint={trigger.kind === 'file' ? (root ? (trigger.query ? `No files match “${trigger.query}”` : 'Looking for files…') : 'Open a project to mention its files') : undefined}
         />
       )}
@@ -340,9 +365,14 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
               return
             }
           }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            submit()
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            // Enter sends by default; with "Ctrl+Enter sends", plain Enter is a new line.
+            const modSends = useApp.getState().settings?.prefs?.sendKey === 'mod-enter'
+            const send = modSends ? e.metaKey || e.ctrlKey : !e.shiftKey
+            if (send) {
+              e.preventDefault()
+              submit()
+            }
           }
         }}
         placeholder={runningId ? 'Add a follow-up' : 'Ask anything'}

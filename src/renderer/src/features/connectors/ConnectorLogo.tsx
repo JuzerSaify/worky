@@ -28,7 +28,15 @@ export function ConnectorLogo({ def, size = 36, bare }: { def: ConnectorDef; siz
   const src = useMemo(() => (svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : null), [svg])
   const known = logos !== null
   // Bare: just the mark, for small inline use (the "Connect apps" button).
-  if (bare) return src ? <img src={src} alt="" draggable={false} className="object-contain" style={{ width: size, height: size }} /> : <span className="inline-block" style={{ width: size, height: size }} />
+  if (bare) {
+    if (src) return <img src={src} alt="" draggable={false} className="object-contain" style={{ width: size, height: size }} />
+    // A custom app with no mark: its initial, so the button still shows something for it.
+    return (
+      <span className="inline-flex items-center justify-center rounded-[4px] bg-foreground/10 font-semibold text-foreground/80" style={{ width: size, height: size, fontSize: Math.round(size * 0.6) }}>
+        {known ? def.name.charAt(0).toUpperCase() : ''}
+      </span>
+    )
+  }
   return (
     <div
       className="grid shrink-0 place-items-center bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[0_0_0_1px_rgb(255_255_255/0.08)]"

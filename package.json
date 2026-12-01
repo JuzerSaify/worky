@@ -1,7 +1,7 @@
 {
   "name": "worky",
   "productName": "Worky",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Worky — a desktop super-agent for coding and cowork, powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you already have.",
   "main": "./out/main/index.js",
   "author": "JuzerSaify",

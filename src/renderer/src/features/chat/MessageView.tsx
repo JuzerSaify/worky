@@ -208,6 +208,7 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
 }
 
 export const AssistantMessage = memo(function AssistantMessage({ message, threadId, isLast }: { message: Message; threadId: string; isLast: boolean }) {
+  const showUsage = useApp((s) => s.settings?.prefs?.showUsage !== false)
   const running = message.status === 'running'
   const plan = message.plan
   const blocks = toBlocks(message.parts)
@@ -318,7 +319,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             {copied ? <Check /> : <Copy />}
           </IconAction>
           {isLast && <RegenerateMenu threadId={threadId} current={message.plan?.provider} />}
-          <span className="ml-2 text-xs text-muted-foreground tabular-nums" title={usageDetail(message.usage)}>
+          <span className={cn('ml-2 text-xs text-muted-foreground tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
             {message.durationMs != null && formatDuration(message.durationMs)}
             {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
             {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}
