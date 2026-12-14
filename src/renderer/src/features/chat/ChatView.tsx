@@ -176,12 +176,13 @@ function BotIntro({ threadId }: { threadId: string }) {
   const botId = useThreads((s) => s.threads[threadId]?.botId)
   const bot = useBots((s) => (botId ? s.bots[botId] : undefined))
   const setBotDialog = useApp((s) => s.setBotDialog)
+  const mood = useAgentMood(threadId)
   if (!bot) return <EmptyState />
   return (
     <div className="scroll-thin flex h-full overflow-y-auto">
       <div className="m-auto w-full max-w-[740px] px-8 pt-8 pb-[12vh]">
         <div className="flex flex-col items-center text-center">
-          <BotTile bot={bot} size={72} />
+          <BotTile bot={bot} size={96} live tile={false} mood={mood} />
           <h1 className="mt-4 text-[28px] leading-tight font-semibold tracking-[-0.03em]">{bot.name}</h1>
           <p className="mt-1.5 max-w-[520px] text-[14.5px] leading-relaxed text-muted-foreground">{bot.about || 'Your bot. Talk to it here, or let it run on its schedule.'}</p>
           <div className="mt-3 flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -210,13 +211,15 @@ function BotIntro({ threadId }: { threadId: string }) {
 /** In a chat, the mascot sits beside the composer (where there's room) and reacts to its agent. */
 function ChatCompanion({ threadId }: { threadId: string }) {
   const on = useApp((s) => s.settings?.proactive?.mascot !== false)
+  const botId = useThreads((s) => s.threads[threadId]?.botId)
+  const bot = useBots((s) => (botId ? s.bots[botId] : undefined))
   const mood = useAgentMood(threadId)
   if (!on) return null
   return (
     <div className="pointer-events-none absolute right-full bottom-1 mr-4 hidden min-[1180px]:block">
       <div className="pointer-events-auto relative">
         {mood === 'waiting' && <MascotBubble text="I need your OK" className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 px-2.5 py-1 text-[12px] whitespace-nowrap" />}
-        <Mascot size={52} mood={mood} />
+        {bot ? <Mascot size={56} mood={mood} look={bot.look} hue={bot.hue} /> : <Mascot size={56} mood={mood} />}
       </div>
     </div>
   )

@@ -6,13 +6,13 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 
 ### A new Worky
 - **A cleaner app, from the ground up.** A slim sidebar that folds into an icon rail, a calm home screen, and one rounded message box. Neutral greys, near-black dark mode, and less chrome everywhere.
-- **Meet Worky, the mascot.** It greets you, follows your pointer, blinks, and shows what your agents are doing: thinking, working, waiting for your OK, done or stuck. Poke it for tips. Turn it off in Settings → Preferences.
+- **Meet Worky, the mascot.** A small ink character drawn in code, with no emoji. Its eyes follow your pointer, it blinks, breathes and now and then hops, stretches or looks around. A coloured dot and its face show what your agents are doing: thinking, working, waiting for your OK, done or stuck. Hover and it waves; poke it for tips, and poke it a few times quickly to make it spin. It stays still if your system asks for reduced motion. Turn it off in Settings → Preferences.
 - **Modes instead of pickers.** Auto, Fast, Expert or Heavy, plus which agent to use, all in one menu in the message box.
 - **Quick starts** under the box: Research, Browse, Build, Review code and Write.
 - **Private chat.** Turn on Private at the top of the home screen: the chat isn't saved, nothing is read from or written to memory, and it's gone when you leave it.
 
 ### Bots: agents that stay
-- A chat is for one task; a **bot** keeps going. Each bot has a name and face, standing instructions, its agent and project, and one ongoing chat.
+- A chat is for one task; a **bot** keeps going. Each bot is its own mascot, in one of four shapes and six colours, with standing instructions, its agent and project, and one ongoing chat.
 - **Bots run on a schedule** while Worky is open: hourly, daily, on weekdays or weekly, at the time you pick. A run missed while Worky was closed catches up when you open it.
 - Start from a template (Morning brief, Code reviewer, Research scout, Inbox triage, Dependency watch) or make your own. Run any bot now from its card or its chat.
 - Your bots sit at the top of the sidebar and in search.

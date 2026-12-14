@@ -9,11 +9,15 @@ import type { ProviderId } from '@shared/types'
  */
 export type BotSchedule = 'off' | 'hourly' | 'daily' | 'weekdays' | 'weekly'
 
+/** A bot's body shape: every bot is the Worky mascot in its own shape and colour. */
+export type BotLook = 'pebble' | 'block' | 'capsule' | 'dome'
+export const BOT_LOOKS: BotLook[] = ['pebble', 'block', 'capsule', 'dome']
+
 export interface Bot {
   id: string
   name: string
-  emoji: string
-  /** Hue of the bot's tile, 0–360. */
+  look: BotLook
+  /** The bot's colour, as a hue 0–360. */
   hue: number
   /** One line about what it does. */
   about: string
@@ -36,12 +40,11 @@ export interface Bot {
 
 export type BotDraft = Omit<Bot, 'id' | 'createdAt' | 'threadId' | 'lastRun'>
 
-export const BOT_EMOJI = ['☀️', '🔍', '🔭', '📥', '✍️', '🚀', '🧠', '📊', '🛠️', '📚', '🎯', '🌙']
 export const BOT_HUES = [250, 155, 290, 25, 70, 200]
 
 export const EMPTY_BOT: BotDraft = {
   name: '',
-  emoji: '🧠',
+  look: 'pebble',
   hue: 250,
   about: '',
   instructions: '',
@@ -58,7 +61,7 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
   {
     key: 'brief',
     name: 'Morning brief',
-    emoji: '☀️',
+    look: 'dome',
     hue: 70,
     about: 'Starts your day with where you left off and what to do next.',
     instructions: 'You are my morning briefer. Be short and concrete: at most 8 bullet points. Use what you remember about me and my projects.',
@@ -72,7 +75,7 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
   {
     key: 'review',
     name: 'Code reviewer',
-    emoji: '🔍',
+    look: 'block',
     hue: 155,
     about: 'Reviews uncommitted changes in your project for bugs.',
     instructions: 'You review code changes. Read the diff (git diff and git status), look for real bugs, risky edits and missing tests. Never change files: report findings, most important first, with file and line.',
@@ -86,7 +89,7 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
   {
     key: 'scout',
     name: 'Research scout',
-    emoji: '🔭',
+    look: 'capsule',
     hue: 290,
     about: 'Watches the web for news on topics you care about.',
     instructions: 'You are a research scout. Search the web, prefer primary sources, and always link them. Skip anything older than a week unless asked.',
@@ -100,7 +103,7 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
   {
     key: 'inbox',
     name: 'Inbox triage',
-    emoji: '📥',
+    look: 'pebble',
     hue: 200,
     about: 'Sorts your connected inbox and drafts the replies that matter.',
     instructions: 'You triage my inbox through connected apps. Group messages into Needs reply, FYI and Ignore. Draft replies but never send anything without asking me.',
@@ -114,7 +117,7 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
   {
     key: 'release',
     name: 'Dependency watch',
-    emoji: '🚀',
+    look: 'capsule',
     hue: 25,
     about: 'Checks your project for outdated or vulnerable packages.',
     instructions: 'You keep a project healthy. Check for outdated dependencies and known vulnerabilities with the project’s own tools. Suggest upgrades; never upgrade without asking.',
@@ -245,7 +248,21 @@ export const useBots = create<BotState>()(
         if (b) set({ bots: { ...get().bots, [id]: { ...b, lastRun: when } } })
       }
     }),
-    { name: 'worky.bots.v1' }
+    {
+      name: 'worky.bots.v1',
+      version: 1,
+      // 0.7.0 previews gave bots an emoji; now each bot is a mascot with a body shape.
+      migrate: (state, version) => {
+        const st = state as { bots?: Record<string, Bot & { emoji?: string }> }
+        if (version < 1 && st?.bots) {
+          Object.values(st.bots).forEach((b, i) => {
+            if (!BOT_LOOKS.includes(b.look)) b.look = BOT_LOOKS[i % BOT_LOOKS.length]
+            delete b.emoji
+          })
+        }
+        return st as BotState
+      }
+    }
   )
 )
 

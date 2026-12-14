@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
-import { BOT_EMOJI, BOT_HUES, BOT_TEMPLATES, EMPTY_BOT, nextRun, scheduleLabel, useBots, whenLabel, type BotDraft, type BotSchedule } from '@/store/bots'
+import { BOT_HUES, BOT_LOOKS, BOT_TEMPLATES, EMPTY_BOT, nextRun, scheduleLabel, useBots, whenLabel, type BotDraft, type BotSchedule } from '@/store/bots'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -85,35 +85,43 @@ export function BotDialog() {
           <DialogTitle className="text-[18px] font-semibold tracking-[-0.01em]">{editing ? `Edit ${editing.name}` : 'New bot'}</DialogTitle>
           <DialogDescription className="mt-1 text-[13px]">A bot keeps one ongoing chat and its own instructions, and can run by itself on a schedule while Worky is open.</DialogDescription>
 
-          <div className="mt-5 flex items-start gap-3.5">
-            <BotTile bot={draft} size={56} />
+          <div className="mt-5 flex items-start gap-4">
+            <BotTile bot={draft} size={72} live mood={draft.name.trim() ? 'hello' : 'idle'} />
             <div className="min-w-0 flex-1 space-y-2">
               <Input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="Name, like “Morning brief”" maxLength={60} aria-label="Bot name" className="h-10 text-[15px] font-medium" autoFocus />
               <Input value={draft.about} onChange={(e) => set('about', e.target.value)} placeholder="What it does, in a line" maxLength={140} aria-label="What it does" />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Look">
-            {BOT_EMOJI.map((e) => (
-              <button
-                key={e}
-                role="radio"
-                aria-checked={draft.emoji === e}
-                onClick={() => set('emoji', e)}
-                className={cn('flex size-8 items-center justify-center rounded-lg text-[17px] transition-colors hover:bg-accent', draft.emoji === e && 'bg-accent ring-1 ring-border')}
-              >
-                {e}
-              </button>
-            ))}
-            <span className="mx-1.5 h-5 w-px bg-border" />
-            {BOT_HUES.map((h) => (
-              <button
-                key={h}
-                aria-label={`Color ${h}`}
-                onClick={() => set('hue', h)}
-                className={cn('bot-tile size-6 rounded-full transition-transform hover:scale-110', draft.hue === h && 'ring-2 ring-foreground/60 ring-offset-2 ring-offset-background')}
-                style={{ '--bot-h': h } as React.CSSProperties}
-              />
-            ))}
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1" role="radiogroup" aria-label="Shape">
+              {BOT_LOOKS.map((l) => (
+                <button
+                  key={l}
+                  role="radio"
+                  aria-checked={draft.look === l}
+                  aria-label={`${l[0].toUpperCase()}${l.slice(1)} shape`}
+                  title={`${l[0].toUpperCase()}${l.slice(1)}`}
+                  onClick={() => set('look', l)}
+                  className={cn('flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-accent', draft.look === l && 'bg-accent ring-1 ring-border')}
+                >
+                  <BotTile bot={{ look: l, hue: draft.hue }} size={30} tile={false} />
+                </button>
+              ))}
+            </div>
+            <span className="mx-1.5 h-6 w-px bg-border" />
+            <div className="flex items-center gap-2" role="radiogroup" aria-label="Colour">
+              {BOT_HUES.map((h) => (
+                <button
+                  key={h}
+                  role="radio"
+                  aria-checked={draft.hue === h}
+                  aria-label={`Colour ${BOT_HUES.indexOf(h) + 1}`}
+                  onClick={() => set('hue', h)}
+                  className={cn('mascot-hued size-6 rounded-full transition-transform hover:scale-110', draft.hue === h && 'ring-2 ring-foreground/60 ring-offset-2 ring-offset-background')}
+                  style={{ '--bot-h': h, background: 'var(--m-body)' } as React.CSSProperties}
+                />
+              ))}
+            </div>
           </div>
 
           <Label htmlFor="bot-instructions" hint="It keeps these in mind in every run: its role, tone, what to always or never do.">

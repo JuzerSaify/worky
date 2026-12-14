@@ -500,192 +500,102 @@ svg.icon {
 }
 
 /* ── Worky the mascot ──
- * It floats and breathes at rest, bobs faster while it works, squishes on hover and hops when
- * poked. Its eyes are moved by a spring in JS; everything else is CSS on the SVG groups.
+ * A flat ink shape; all of its motion is a spring rig in Mascot.tsx. CSS only sets its colours
+ * and runs the few looping extras (status pulse, thinking dots, sleep, sparkles).
  */
 .mascot {
-  overflow: visible;
   color: var(--foreground);
+  --m-body: var(--foreground);
+  --m-eye: var(--background);
 }
-.mascot .mascot-body,
-.mascot .mascot-head,
-.mascot .mascot-antenna,
-.mascot .mascot-lids,
-.mascot .mascot-shadow {
+.mascot-hued {
+  --m-body: oklch(0.64 0.16 var(--bot-h, 250));
+  --m-eye: oklch(0.995 0 0);
+}
+.dark .mascot-hued {
+  --m-body: oklch(0.74 0.13 var(--bot-h, 250));
+  --m-eye: oklch(0.2 0.02 var(--bot-h, 250));
+}
+.mascot .m-ring {
   transform-box: fill-box;
+  transform-origin: center;
+  animation: m-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
-.mascot .mascot-body {
-  transform-origin: 50% 100%;
-  animation: mascot-float 3.4s ease-in-out infinite;
+.mascot .m-dots circle {
+  animation: m-dot 1.3s ease-in-out infinite;
 }
-.mascot .mascot-shadow {
-  transform-origin: 50% 50%;
-  animation: mascot-shadow 3.4s ease-in-out infinite;
-}
-.mascot .mascot-head {
-  transform-origin: 50% 90%;
-  transition: transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.mascot .mascot-antenna {
-  transform-origin: 50% 100%;
-  animation: mascot-sway 3.4s ease-in-out infinite;
-}
-.mascot .mascot-lids {
-  transform-origin: 50% 50%;
-  transition: transform 90ms ease-out;
-}
-.mascot .mascot-lids.is-blink {
-  transform: scaleY(0.1);
-}
-.mascot .mascot-cheeks {
-  transition: opacity 300ms;
-}
-.mascot .mascot-light-glow {
-  transform-box: fill-box;
-  transform-origin: 50% 50%;
-  animation: mascot-glow 2.6s ease-in-out infinite;
-}
-.mascot[data-mood='thinking'] .mascot-body,
-.mascot[data-mood='working'] .mascot-body {
-  animation-duration: 1.5s;
-}
-.mascot[data-mood='thinking'] .mascot-shadow,
-.mascot[data-mood='working'] .mascot-shadow,
-.mascot[data-mood='thinking'] .mascot-antenna,
-.mascot[data-mood='working'] .mascot-antenna {
-  animation-duration: 1.5s;
-}
-.mascot[data-mood='thinking'] .mascot-light-glow,
-.mascot[data-mood='working'] .mascot-light-glow,
-.mascot[data-mood='waiting'] .mascot-light-glow {
-  animation-duration: 0.9s;
-}
-.mascot[data-mood='sleepy'] .mascot-body,
-.mascot[data-mood='sleepy'] .mascot-shadow {
-  animation-duration: 5.5s;
-}
-.mascot[data-mood='sad'] .mascot-head {
-  transform: rotate(-4deg) translateY(1.5px);
-}
-.mascot.is-hover .mascot-head {
-  transform: scale(1.045, 0.965);
-}
-.mascot.is-poke .mascot-body {
-  animation: mascot-hop 700ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.mascot.is-poke .mascot-shadow {
-  animation: mascot-hop-shadow 700ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.mascot .mascot-dots circle {
-  animation: mascot-dot 1.2s ease-in-out infinite;
-  opacity: 0.25;
-}
-.mascot .mascot-dots circle:nth-child(2) {
+.mascot .m-dots circle:nth-child(2) {
   animation-delay: 0.18s;
 }
-.mascot .mascot-dots circle:nth-child(3) {
+.mascot .m-dots circle:nth-child(3) {
   animation-delay: 0.36s;
 }
-.mascot .mascot-zz {
-  animation: mascot-zz 2.6s ease-in-out infinite;
+.mascot .m-zz text {
+  animation: m-zz 2.8s ease-in-out infinite;
 }
-.mascot .mascot-ask {
-  animation: mascot-ask 1.6s ease-in-out infinite;
+.mascot .m-zz text:nth-child(2) {
+  animation-delay: 0.9s;
+}
+.mascot .m-sparks path {
   transform-box: fill-box;
-  transform-origin: 50% 100%;
+  transform-origin: center;
+  animation: m-spark 1.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
 }
-
-@keyframes mascot-float {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  50% {
-    transform: translateY(-4px) scale(0.99, 1.015);
-  }
+.mascot .m-sparks path:nth-child(2) {
+  animation-delay: 0.25s;
 }
-@keyframes mascot-shadow {
-  0%,
-  100% {
+.mascot .m-sparks path:nth-child(3) {
+  animation-delay: 0.5s;
+}
+@keyframes m-ring {
+  from {
+    opacity: 0.9;
     transform: scale(1);
-    opacity: 0.14;
   }
-  50% {
-    transform: scale(0.84);
-    opacity: 0.08;
-  }
-}
-@keyframes mascot-sway {
-  0%,
-  100% {
-    transform: rotate(-3deg);
-  }
-  50% {
-    transform: rotate(3deg);
-  }
-}
-@keyframes mascot-glow {
-  0%,
-  100% {
-    transform: scale(0.8);
-    opacity: 0.18;
-  }
-  50% {
-    transform: scale(1.25);
-    opacity: 0.42;
-  }
-}
-@keyframes mascot-hop {
-  0% {
-    transform: translateY(0) scale(1.06, 0.9);
-  }
-  35% {
-    transform: translateY(-16px) scale(0.95, 1.06);
-  }
-  70% {
-    transform: translateY(0) scale(1.05, 0.94);
-  }
-  100% {
-    transform: translateY(0) scale(1);
-  }
-}
-@keyframes mascot-hop-shadow {
-  35% {
-    transform: scale(0.6);
-    opacity: 0.05;
-  }
-}
-@keyframes mascot-dot {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-  50% {
-    opacity: 0.75;
-  }
-}
-@keyframes mascot-zz {
-  0% {
-    transform: translate(0, 4px);
+  to {
     opacity: 0;
+    transform: scale(2.4);
   }
-  40% {
+}
+@keyframes m-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+@keyframes m-zz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 2px);
+  }
+  30% {
     opacity: 0.7;
   }
   100% {
-    transform: translate(8px, -10px);
     opacity: 0;
+    transform: translate(4px, -8px);
   }
 }
-@keyframes mascot-ask {
-  0%,
+@keyframes m-spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(0deg);
+  }
+  40% {
+    opacity: 0.9;
+    transform: scale(1) rotate(30deg);
+  }
   100% {
-    transform: rotate(-8deg);
-  }
-  50% {
-    transform: rotate(8deg) translateY(-2px);
+    opacity: 0;
+    transform: scale(0.6) rotate(60deg);
   }
 }
+
 @keyframes bubble-in {
   from {
     opacity: 0;
@@ -700,16 +610,6 @@ svg.icon {
   animation: bubble-in 320ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
   transform-origin: 0% 100%;
 }
-
-/* On a dark canvas the mascot gets a rim light, so its dark body still reads as a shape */
-.dark .mascot .mascot-rim {
-  stroke-opacity: 0.2;
-}
-.dark .mascot .mascot-head {
-  filter: drop-shadow(0 0 10px oklch(1 0 0 / 0.06));
-}
-
-/* Home: a soft light behind the mascot, ink-only (no brand colour) */
 
 
 /* Proactive cards: quiet until hovered, then they lift a little */
@@ -737,12 +637,12 @@ svg.icon {
 
 /* Grok-style shell (0.7) ------------------------------------------------------------------- */
 
-/* A bot's tile: its hue, soft in light mode and deep in dark. */
+/* A bot's tile, behind its mascot: its hue, soft in light mode and deep in dark. */
 .bot-tile {
-  background: oklch(0.93 0.05 var(--bot-h, 250));
+  background: oklch(0.95 0.035 var(--bot-h, 250));
 }
 .dark .bot-tile {
-  background: oklch(0.33 0.07 var(--bot-h, 250));
+  background: oklch(0.3 0.05 var(--bot-h, 250));
 }
 
 /* The composer floats a little above the page. */

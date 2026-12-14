@@ -20,7 +20,7 @@ export function useBotScheduler() {
         const thread = bot.threadId ? useThreads.getState().threads[bot.threadId] : undefined
         if (thread && activeRunFor(thread)) continue
         runBot(bot)
-        useApp.getState().toast({ title: `${bot.emoji} ${bot.name} is running`, description: 'Its scheduled task: you’ll find the result in its chat.' })
+        useApp.getState().toast({ title: `${bot.name} is running`, description: 'Its scheduled task: you’ll find the result in its chat.' })
       }
     }
     const first = setTimeout(tick, 4_000)

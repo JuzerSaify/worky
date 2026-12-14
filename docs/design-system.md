@@ -14,9 +14,9 @@ Tokens live in `src/renderer/src/styles.css`. Components are shadcn/ui primitive
 - Never colour the mark, outline the tile, or put it on a busy image.
 - The wordmark is "Worky" in Instrument Sans Semibold, tracking −0.02em, set at about three quarters of the mark's height.
 
-**Mascot.** Worky's mascot is a small round robot drawn in SVG (`features/mascot/Mascot.tsx`). It is the face of the app on the home screen, in the sidebar and beside the composer, and its mood mirrors the agents: idle, hello, thinking, working, waiting (amber antenna), happy, sad, sleepy. Motion is springy but small, and stops under reduced motion. Never put it inside cards or on top of content.
+**Mascot.** Worky's mascot is a small ink character drawn in SVG (`features/mascot/Mascot.tsx`): a soft body in the foreground colour, two eyes and a mouth in the background colour, so it inverts cleanly between light and dark. It is the face of the app on the home screen, in the sidebar and beside the composer, and its mood mirrors the agents: idle, hello, thinking, working, waiting, happy, sad, sleepy. The only colour is a status dot (green ready, blue working, amber waiting, red stuck, grey asleep). Motion runs in one animation frame loop on springs: eyes follow the pointer, blinks, breathing, squash and stretch on hops, small hands for waving and typing. It pauses off screen, and under reduced motion it draws one still frame. Below 40 px it becomes an avatar: cropped to the body, no shadow, no hands, and a dot only when there's news. Never put it on top of content, and never swap it for an emoji or a stock illustration.
 
-**Bots.** A bot's face is an emoji on a soft tile in its own hue (`.bot-tile`, 30% corner radius). These are the only coloured tiles in the chrome.
+**Bots.** A bot's face is the mascot in its own shape (pebble, block, capsule, dome) and hue, on a soft tile of that hue (`.bot-tile`, 30% corner radius). In lists it is still; in its own chat and in the editor it moves and reacts. These are the only coloured tiles in the chrome.
 
 **Voice.** Plain and specific. Say what happened and what the person can do next. Buttons name the action ("Undo changes", "Allow", "Review"); errors say what went wrong and how to fix it. No exclamation marks, no filler, no emoji.
 
