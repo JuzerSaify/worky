@@ -122,9 +122,9 @@ export function AutonomyChip() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className={cn(pill, 'gap-1.5 px-2.5 [&_svg]:size-[15px]', current === 'full' && 'text-foreground')} aria-label={`Approval mode: ${AUTONOMY_CHIP[current]}`}>
+        <Button variant="ghost" className={cn(pill, 'h-7 gap-1.5 px-2.5 text-[12.5px] font-normal [&_svg]:size-3.5', current === 'full' && 'text-foreground')} aria-label={`Approval mode: ${AUTONOMY_CHIP[current]}`}>
           {AUTONOMY_META[current].icon}
-          <span className="hidden sm:inline">{AUTONOMY_CHIP[current]}</span>
+          <span>{AUTONOMY_CHIP[current]}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-80 rounded-xl p-1.5">

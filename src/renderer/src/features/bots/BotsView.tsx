@@ -1,4 +1,4 @@
-import { Clock, Ellipsis, Pause, Pencil, Play, Plus, Trash2 } from '@/components/icons'
+import { Clock, Ellipsis, Pause, Pencil, Pin, PinOff, Play, Plus, Trash2 } from '@/components/icons'
 import { PROVIDERS } from '@shared/providers'
 import { useApp } from '@/store/app'
 import { BOT_TEMPLATES, botList, nextRun, scheduleLabel, useBots, whenLabel, type Bot } from '@/store/bots'
@@ -102,6 +102,9 @@ function BotCard({ bot }: { bot: Bot }) {
           <DropdownMenuContent align="end" className="w-48 rounded-xl">
             <DropdownMenuItem onSelect={() => setDialog({ id: bot.id })}>
               <Pencil /> Edit
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => edit(bot.id, { pinned: !bot.pinned })}>
+              {bot.pinned ? <PinOff /> : <Pin />} {bot.pinned ? 'Unpin from the top' : 'Pin to the top'}
             </DropdownMenuItem>
             {bot.schedule !== 'off' && (
               <DropdownMenuItem onSelect={() => edit(bot.id, { paused: !bot.paused })}>

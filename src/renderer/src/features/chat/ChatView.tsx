@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AppWindow, ArrowDown, ArrowRight, Bell, Clock, Compass, GitCompare, Globe, History, Pencil, Play, RefreshCw, Search, TriangleAlert } from '@/components/icons'
 import type { ProactiveItem } from '@shared/types'
-import { Mascot, MascotBubble, type MascotMood } from '@/features/mascot/Mascot'
+import { Mascot, type MascotMood } from '@/features/mascot/Mascot'
 import { BotTile } from '@/features/bots/BotTile'
 import { scheduleLabel, useBots } from '@/store/bots'
 import { Logo } from '@/components/brand'
@@ -208,22 +208,21 @@ function BotIntro({ threadId }: { threadId: string }) {
   )
 }
 
-/** In a chat, the mascot sits beside the composer (where there's room) and reacts to its agent. */
-function ChatCompanion({ threadId }: { threadId: string }) {
-  const on = useApp((s) => s.settings?.proactive?.mascot !== false)
-  const botId = useThreads((s) => s.threads[threadId]?.botId)
-  const bot = useBots((s) => (botId ? s.bots[botId] : undefined))
-  const mood = useAgentMood(threadId)
-  if (!on) return null
-  return (
-    <div className="pointer-events-none absolute right-full bottom-1 mr-4 hidden min-[1180px]:block">
-      <div className="pointer-events-auto relative">
-        {mood === 'waiting' && <MascotBubble text="I need your OK" className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 px-2.5 py-1 text-[12px] whitespace-nowrap" />}
-        {bot ? <Mascot size={56} mood={mood} look={bot.look} hue={bot.hue} /> : <Mascot size={56} mood={mood} />}
-      </div>
-    </div>
-  )
+/** "Today 7:48 AM", "Friday 7:48 AM", "Dec 3, 7:48 AM": a quiet label where a conversation picks up again. */
+function stamp(at: number): string {
+  const d = new Date(at)
+  const now = new Date()
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((day(now) - day(d)) / 86_400_000)
+  if (days === 0) return `Today ${time}`
+  if (days === 1) return `Yesterday ${time}`
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: 'long' })} ${time}`
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`
 }
+
+/** A new stamp after an hour of quiet. */
+const GAP = 60 * 60 * 1000
 
 export function ChatView() {
   const activeId = useThreads((s) => s.activeId)
@@ -232,6 +231,7 @@ export function ChatView() {
   const [pinned, setPinned] = useState(true)
   const running = activeRunFor(thread)
   const wide = useApp((s) => s.settings?.prefs?.chatWidth === 'wide')
+  const bot = useBots((s) => (thread?.botId ? s.bots[thread.botId] : undefined))
 
   const last = thread?.messages[thread.messages.length - 1]
   const lastLen = last?.parts.length ?? 0
@@ -286,14 +286,20 @@ export function ChatView() {
         }}
         className="scroll-thin flex-1 overflow-y-auto"
       >
-        <div ref={content} className={cn('mx-auto w-full space-y-8 px-8 pt-6 pb-10', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
-          {thread.messages.map((m, i) =>
-            m.role === 'user' ? (
-              <UserMessage key={m.id} message={m} threadId={thread.id} canEdit={!running} />
-            ) : (
-              <AssistantMessage key={m.id} message={m} threadId={thread.id} isLast={i === thread.messages.length - 1} />
+        <div ref={content} className={cn('mx-auto w-full space-y-3 px-6 pt-5 pb-8', wide ? 'max-w-[1040px]' : 'max-w-[860px]')}>
+          {thread.messages.map((m, i) => {
+            const prev = thread.messages[i - 1]
+            return (
+              <Fragment key={m.id}>
+                {(!prev || m.createdAt - prev.createdAt > GAP) && <div className="pt-2 text-center text-[12.5px] text-muted-foreground">{stamp(m.createdAt)}</div>}
+                {m.role === 'user' ? (
+                  <UserMessage message={m} threadId={thread.id} canEdit={!running} />
+                ) : (
+                  <AssistantMessage message={m} threadId={thread.id} isLast={i === thread.messages.length - 1} />
+                )}
+              </Fragment>
             )
-          )}
+          })}
         </div>
       </div>
 
@@ -305,18 +311,16 @@ export function ChatView() {
             setPinned(true)
             scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
           }}
-          className="absolute bottom-32 left-1/2 size-8 -translate-x-1/2 rounded-full bg-background shadow-md"
+          className="absolute bottom-28 left-1/2 size-8 -translate-x-1/2 rounded-full bg-background shadow-md"
           aria-label="Scroll to bottom"
         >
           <ArrowDown />
         </Button>
       )}
 
-      <div className="relative shrink-0 px-8 pb-6">
-        <div className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-background to-transparent" />
-        <div className={cn('relative mx-auto w-full', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
-          <ChatCompanion threadId={thread.id} />
-          <Composer runningId={running?.runId} />
+      <div className="relative shrink-0 border-t border-border/60 px-6 pt-3 pb-3">
+        <div className={cn('relative mx-auto w-full', wide ? 'max-w-[1040px]' : 'max-w-[860px]')}>
+          <Composer runningId={running?.runId} placeholder={bot ? `Message ${bot.name}` : 'Ask a follow-up'} />
         </div>
       </div>
     </div>

@@ -49,7 +49,7 @@ interface Shape {
   dot: [number, number]
   shine: string
 }
-/** Moods worth a dot even on a small avatar. */
+/** Moods worth a status dot: something is happening, or something needs you. */
 const NEWS = new Set<MascotMood>(['working', 'thinking', 'waiting', 'sad'])
 
 const SHAPES: Record<MascotLook, Shape> = {
@@ -202,7 +202,7 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
   moodRef.current = shown
   const shape = SHAPES[look]
   const detail = size >= 40
-  /** Below 40px it's an avatar: cropped to the body, no shadow, and a dot only when it has news. */
+  /** Below 40px it's an avatar: cropped to the body, no shadow, no hands. */
   const compact = !detail
 
   // A small hop whenever the mood changes, so the change reads.
@@ -527,7 +527,7 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
           <path ref={mouth} fill="var(--m-eye)" stroke="var(--m-eye)" strokeWidth="2.4" strokeLinejoin="round" opacity="0" />
         </g>
         {/* Status: the only colour, and it always means something. */}
-        {(!compact || NEWS.has(shown)) && (
+        {NEWS.has(shown) && (
           <g className="m-status">
             {NEWS.has(shown) && shown !== 'sad' && detail && <circle className="m-ring" cx={dx} cy={dy} r="4.6" fill="none" stroke={STATUS[shown]} strokeWidth="2" />}
             <circle cx={dx} cy={dy} r={compact ? 6 : 4.6} fill={STATUS[shown]} stroke="var(--m-eye)" strokeWidth="2.2" style={{ transition: 'fill 400ms' }} />

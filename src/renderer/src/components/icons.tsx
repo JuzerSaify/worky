@@ -101,6 +101,9 @@ import {
   WorkflowSquare01Icon,
   Wrench01Icon,
   GhostIcon,
+  Idea01Icon,
+  PinIcon,
+  PinOffIcon,
   FlashIcon,
   Rocket01Icon,
   SparklesIcon,
@@ -285,3 +288,6 @@ export const Play = icon(PlayIcon as IconNode, 'Play')
 export const Pause = icon(PauseIcon as IconNode, 'Pause')
 export const Library = icon(LibraryIcon as IconNode, 'Library')
 export const Robot = icon(Robot01Icon as IconNode, 'Robot')
+export const Lightbulb = icon(Idea01Icon as IconNode, 'Lightbulb')
+export const Pin = icon(PinIcon as IconNode, 'Pin')
+export const PinOff = icon(PinOffIcon as IconNode, 'PinOff')

@@ -35,10 +35,14 @@ export interface Bot {
   threadId?: string
   lastRun?: number
   paused?: boolean
+  /** Pinned bots sit in the big row at the top of the sidebar. */
+  pinned?: boolean
+  /** When its chat was last looked at: newer replies show an unread dot. */
+  seenAt?: number
   createdAt: number
 }
 
-export type BotDraft = Omit<Bot, 'id' | 'createdAt' | 'threadId' | 'lastRun'>
+export type BotDraft = Omit<Bot, 'id' | 'createdAt' | 'threadId' | 'lastRun' | 'seenAt'>
 
 export const BOT_HUES = [250, 155, 290, 25, 70, 200]
 
@@ -221,9 +225,13 @@ interface BotState {
   edit(id: string, patch: Partial<Bot>): void
   remove(id: string): void
   markRan(id: string, at?: number): void
+  markSeen(id: string, at?: number): void
 }
 
 const uid = () => `bot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+
+/** One row of the sidebar's big tiles: Worky itself, then pinned bots. */
+export const PIN_ROW = 3
 
 export const useBots = create<BotState>()(
   persist(
@@ -231,7 +239,9 @@ export const useBots = create<BotState>()(
       bots: {},
       add(draft) {
         const id = uid()
-        set({ bots: { ...get().bots, [id]: { ...draft, id, createdAt: Date.now() } } })
+        // The first few bots are pinned to the top row; after that it's the person's choice.
+        const pinned = draft.pinned ?? Object.values(get().bots).filter((b) => b.pinned).length < PIN_ROW - 1
+        set({ bots: { ...get().bots, [id]: { ...draft, pinned, id, createdAt: Date.now(), seenAt: Date.now() } } })
         return id
       },
       edit(id, patch) {
@@ -246,11 +256,15 @@ export const useBots = create<BotState>()(
       markRan(id, when = Date.now()) {
         const b = get().bots[id]
         if (b) set({ bots: { ...get().bots, [id]: { ...b, lastRun: when } } })
+      },
+      markSeen(id, when = Date.now()) {
+        const b = get().bots[id]
+        if (b && (b.seenAt ?? 0) < when) set({ bots: { ...get().bots, [id]: { ...b, seenAt: when } } })
       }
     }),
     {
       name: 'worky.bots.v1',
-      version: 1,
+      version: 2,
       // 0.7.0 previews gave bots an emoji; now each bot is a mascot with a body shape.
       migrate: (state, version) => {
         const st = state as { bots?: Record<string, Bot & { emoji?: string }> }
@@ -259,6 +273,15 @@ export const useBots = create<BotState>()(
             if (!BOT_LOOKS.includes(b.look)) b.look = BOT_LOOKS[i % BOT_LOOKS.length]
             delete b.emoji
           })
+        }
+        // 0.7.0: the top row of pinned bots; existing bots fill it in order.
+        if (version < 2 && st?.bots) {
+          Object.values(st.bots)
+            .sort((a, b) => a.createdAt - b.createdAt)
+            .forEach((b, i) => {
+              b.pinned = i < PIN_ROW - 1
+              b.seenAt = Date.now()
+            })
         }
         return st as BotState
       }

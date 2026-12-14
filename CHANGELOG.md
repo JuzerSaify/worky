@@ -5,7 +5,11 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 ## 0.7.0
 
 ### A new Worky
-- **A cleaner app, from the ground up.** A slim sidebar that folds into an icon rail, a calm home screen, and one rounded message box. Neutral greys, near-black dark mode, and less chrome everywhere.
+- **A cleaner app, from the ground up.** Worky now reads like a messenger for your agents. Neutral greys, near-black dark mode, and less chrome everywhere.
+- **A sidebar of conversations.** Worky and your pinned bots sit at the top as big tiles. Below them is one list of your bots and chats, newest first, each with a preview of its last message, a blue dot when a bot has news, and a spinner while it works. Search and New are round buttons at the top. The sidebar folds into an icon rail.
+- **Chats read like a conversation.** The chat's name sits in a chip at the top, your messages are dark bubbles on the right, and agents answer in soft grey bubbles on the left, with a time stamp when a conversation picks up again. While an agent thinks you see it typing. Its steps fold into one small card you can open.
+- **Approvals in the chat.** When an agent needs you, a "Needs your OK" card appears right in the conversation with Allow, Always allow and Deny.
+- **One pill-shaped message box**, with + on the left and a round send button. The project and how much the agent may do without asking sit quietly underneath.
 - **Meet Worky, the mascot.** A small ink character drawn in code, with no emoji. Its eyes follow your pointer, it blinks, breathes and now and then hops, stretches or looks around. A coloured dot and its face show what your agents are doing: thinking, working, waiting for your OK, done or stuck. Hover and it waves; poke it for tips, and poke it a few times quickly to make it spin. It stays still if your system asks for reduced motion. Turn it off in Settings → Preferences.
 - **Modes instead of pickers.** Auto, Fast, Expert or Heavy, plus which agent to use, all in one menu in the message box.
 - **Quick starts** under the box: Research, Browse, Build, Review code and Write.
@@ -15,7 +19,7 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - A chat is for one task; a **bot** keeps going. Each bot is its own mascot, in one of four shapes and six colours, with standing instructions, its agent and project, and one ongoing chat.
 - **Bots run on a schedule** while Worky is open: hourly, daily, on weekdays or weekly, at the time you pick. A run missed while Worky was closed catches up when you open it.
 - Start from a template (Morning brief, Code reviewer, Research scout, Inbox triage, Dependency watch) or make your own. Run any bot now from its card or its chat.
-- Your bots sit at the top of the sidebar and in search.
+- Pin up to two bots to the top of the sidebar (from a bot's menu or its card); the rest sit in the list with your chats. Bots show up in search too.
 
 ### DeepSeek, built in
 - **DeepSeek runs inside Worky with an API key** (Settings → Agents). It reads, searches and edits files, runs commands, uses the Worky browser and every connected app through MCP, and asks before risky steps, like the other agents.
@@ -26,7 +30,8 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - **For you** on the home screen: chats waiting for your OK, runs that stopped, uncommitted changes to review, and, with a DeepSeek key, a short daily brief from your memory and recent chats.
 
 ### Removed
-- Starred chats and the project tree in the sidebar: chats are grouped by day, and projects open from Projects.
+- Starred chats, the day-by-day chat history and the project tree in the sidebar: one list of conversations replaces them. Start a chat in a project from New, or open Projects.
+- The status strip and approvals above the message box: approvals now appear in the chat itself.
 - The separate model and effort pickers, replaced by the mode menu. Per-agent models stay in Settings → Agents.
 - The suggestion cards on the home screen, replaced by quick starts and For you.
 

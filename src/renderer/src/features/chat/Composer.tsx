@@ -4,7 +4,7 @@ import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
-import { AutonomyChip, ModePicker } from '@/components/pickers'
+import { AutonomyChip, ModePicker, WorkspaceMenu } from '@/components/pickers'
 import { ComposerTray } from './ComposerTray'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -271,7 +271,8 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
   const remove = (path: string) => setAtts(atts.filter((a) => a.path !== path))
 
   return (
-    <div className="rounded-[28px] bg-muted/60 dark:bg-white/[0.04]">
+    <div>
+    <div className="rounded-[28px] has-[>.tray-rows]:bg-muted/60 dark:has-[>.tray-rows]:bg-white/[0.04]">
       <ComposerTray
         running={Boolean(runningId)}
         onEditQueued={(q) => {
@@ -298,7 +299,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'composer-card relative rounded-[26px] border border-border bg-card transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
+        'composer-card relative rounded-[24px] border border-border bg-card transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -342,6 +343,34 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
           hint={trigger.kind === 'file' ? (root ? (trigger.query ? `No files match “${trigger.query}”` : 'Looking for files…') : 'Open a project to mention its files') : undefined}
         />
       )}
+      <div className="flex items-end gap-1 p-1.5">
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-full bg-muted text-foreground/70 hover:bg-accent hover:text-foreground" aria-label="Add files and connectors">
+                  <Plus className="size-[18px]" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Add files and connectors</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
+            <DropdownMenuItem onSelect={async () => void addFiles(await window.worky.dialog.pickFiles(root))}>
+              <Paperclip /> Add photos & files
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('connectors')}>
+              <Plug /> Connectors
+              <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('skills')}>
+              <BookMarked /> Skills
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
+              <Robot /> Make a bot for this
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       <textarea
         id="worky-composer"
         ref={ref}
@@ -391,38 +420,8 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
           }
         }}
         placeholder={runningId ? 'Add a follow-up' : placeholder}
-        className="scroll-thin block max-h-[280px] min-h-[52px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15.5px] leading-relaxed outline-none placeholder:text-muted-foreground/75"
+        className="scroll-thin block max-h-[240px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-[22px] outline-none placeholder:text-muted-foreground/75"
       />
-      <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" className="size-9 rounded-full border-border text-muted-foreground hover:text-foreground dark:border-white/[0.1]" aria-label="Add files and connectors">
-                  <Plus className="size-[18px]" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>Add files and connectors</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
-            <DropdownMenuItem onSelect={async () => void addFiles(await window.worky.dialog.pickFiles(root))}>
-              <Paperclip /> Add photos & files
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openSettings('connectors')}>
-              <Plug /> Connectors
-              <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openSettings('skills')}>
-              <BookMarked /> Skills
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
-              <Robot /> Make a bot for this
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <AutonomyChip />
-        <div className="flex-1" />
         <ModePicker />
         {runningId && hasInput && (
           <Tooltip>
@@ -437,7 +436,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         {runningId ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button size="icon" className="ml-1 size-9 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
+              <Button size="icon" className="size-9 shrink-0 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
                 <Square className="size-3.5 fill-current" />
               </Button>
             </TooltipTrigger>
@@ -449,12 +448,17 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
             onClick={submit}
             disabled={!canSend}
             aria-label="Send"
-            className={cn('ml-1 size-9 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
+            className={cn('size-9 shrink-0 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
           >
             <ArrowUp className="size-[18px]" strokeWidth={2.4} />
           </Button>
         )}
       </div>
+    </div>
+    </div>
+    <div className="mt-1.5 flex items-center gap-0.5 px-2 text-muted-foreground">
+      <WorkspaceMenu compact />
+      <AutonomyChip />
     </div>
     </div>
   )

@@ -1,11 +1,13 @@
-import { Ghost, PanelRight, PanelRightClose, Pencil, Play } from '@/components/icons'
+import { Ghost, PanelLeftClose, PanelRight, PanelRightClose, Play } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads, activeRunFor } from '@/store/threads'
-import { scheduleLabel, useBots } from '@/store/bots'
+import { useBots } from '@/store/bots'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BotTile } from '@/features/bots/BotTile'
+import { Mascot } from '@/features/mascot/Mascot'
+import { useAgentMood } from '@/features/mascot/mood'
 import { cn, isMac, hotkey } from '@/lib/utils'
 import { runBot } from '@/lib/run'
 
@@ -21,10 +23,16 @@ function IconTip({ label, kbd, children }: { label: string; kbd?: string; childr
   )
 }
 
-/** Top bar of the main column. Doubles as the window drag region. */
+const chip = 'no-drag inline-flex h-10 max-w-[min(440px,100%)] min-w-0 items-center gap-2 rounded-full border bg-card pr-4 pl-1.5 text-[14px] font-semibold shadow-xs'
+
+/**
+ * Top bar of the main column, and the window's drag region: who you're talking to in a chip in the
+ * middle, and the one or two actions that matter on the right.
+ */
 export function ChatHeader() {
-  const sidebarOpen = useApp((s) => s.sidebarOpen)
   const panelOpen = useApp((s) => s.panelOpen)
+  const sidebarOpen = useApp((s) => s.sidebarOpen)
+  const setSidebar = useApp((s) => s.setSidebar)
   const setPanel = useApp((s) => s.setPanel)
   const view = useApp((s) => s.view)
   const privateMode = useApp((s) => s.privateMode)
@@ -33,68 +41,79 @@ export function ChatHeader() {
   const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
   const running = useThreads((s) => Boolean(s.activeId && activeRunFor(s.threads[s.activeId])))
   const bot = useBots((s) => (thread?.botId ? s.bots[thread.botId] : undefined))
+  const mood = useAgentMood(thread?.id ?? '__none__')
   const hasMessages = (thread?.messages.length ?? 0) > 0
   const home = view === 'chat' && !thread
 
   return (
-    <header className={cn('drag flex h-12 shrink-0 items-center gap-1.5 px-3', !sidebarOpen && isMac && 'pl-4', !panelOpen && !isMac && 'pr-[148px]')}>
-      {view === 'chat' && bot ? (
-        <div className="flex min-w-0 items-center gap-2.5 pl-1">
-          <BotTile bot={bot} size={26} />
-          <span className="truncate text-[14px] font-semibold">{bot.name}</span>
-          <span className="hidden truncate text-[12.5px] text-muted-foreground sm:inline">{scheduleLabel(bot)}</span>
-        </div>
-      ) : (
-        <div className="min-w-0 truncate px-2 text-[14px] font-medium">{view === 'chat' && hasMessages ? thread?.title : ''}</div>
-      )}
-      {thread?.private && (
-        <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground">
-          <Ghost className="size-3.5" /> Private
-        </span>
-      )}
-      <div className="flex-1" />
-
-      {view === 'chat' && bot && (
-        <>
-          <IconTip label={`Edit ${bot.name}`}>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setBotDialog({ id: bot.id })} aria-label={`Edit ${bot.name}`}>
-              <Pencil />
+    <header className={cn('drag grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-3', !panelOpen && !isMac && 'pr-[148px]')}>
+      <div className="flex min-w-0 items-center gap-2">
+        {sidebarOpen && (
+          <IconTip label="Hide sidebar" kbd={hotkey('B')}>
+            <Button variant="ghost" size="icon-sm" className="no-drag text-muted-foreground" onClick={() => setSidebar(false)} aria-label="Hide sidebar">
+              <PanelLeftClose />
             </Button>
           </IconTip>
-          <Button variant="outline" size="sm" className="h-8 rounded-full px-3" disabled={running || !bot.task.trim()} onClick={() => runBot(bot, { show: true })}>
+        )}
+        {thread?.private && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] text-muted-foreground">
+            <Ghost className="size-3.5" /> Private
+          </span>
+        )}
+      </div>
+
+      <div className="flex min-w-0 justify-center">
+        {view === 'chat' && bot ? (
+          <IconTip label={`Edit ${bot.name}`}>
+            <button className={cn(chip, 'transition-colors hover:bg-accent')} onClick={() => setBotDialog({ id: bot.id })}>
+              <BotTile bot={bot} size={28} tile={false} mood={mood} />
+              <span className="truncate">{bot.name}</span>
+            </button>
+          </IconTip>
+        ) : view === 'chat' && hasMessages && thread ? (
+          <span className={chip} title={thread.title}>
+            <Mascot size={28} still mood={mood} />
+            <span className="truncate">{thread.title}</span>
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-w-0 items-center justify-end gap-1.5">
+        {view === 'chat' && bot && (
+          <Button variant="outline" size="sm" className="no-drag h-9 rounded-full px-4" disabled={running || !bot.task.trim()} onClick={() => runBot(bot, { show: true })}>
             <Play /> Run now
           </Button>
-        </>
-      )}
+        )}
 
-      {home && (
-        <IconTip label={privateMode ? 'Private chat is on: not saved, not remembered' : 'Private chat: not saved, not remembered'}>
-          <button
-            onClick={() => setPrivate(!privateMode)}
-            aria-pressed={privateMode}
-            className={cn(
-              'no-drag flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors',
-              privateMode ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-            )}
-          >
-            <Ghost className="size-4" /> Private
-          </button>
-        </IconTip>
-      )}
+        {home && (
+          <IconTip label={privateMode ? 'Private chat is on: not saved, not remembered' : 'Private chat: not saved, not remembered'}>
+            <button
+              onClick={() => setPrivate(!privateMode)}
+              aria-pressed={privateMode}
+              className={cn(
+                'no-drag flex h-9 items-center gap-1.5 rounded-full border px-4 text-[13.5px] font-medium transition-colors',
+                privateMode ? 'border-foreground bg-foreground text-background' : 'bg-card text-foreground/80 hover:bg-accent hover:text-foreground'
+              )}
+            >
+              <Ghost className="size-4" /> Private
+            </button>
+          </IconTip>
+        )}
 
-      {view === 'chat' && hasMessages && (
-        <IconTip label={panelOpen ? 'Hide workspace' : 'Show workspace'} kbd={hotkey('J')}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn('text-muted-foreground', panelOpen && 'bg-accent text-foreground')}
-            onClick={() => setPanel(!panelOpen)}
-            aria-label="Toggle workspace panel"
-          >
-            {panelOpen ? <PanelRightClose /> : <PanelRight />}
-          </Button>
-        </IconTip>
-      )}
+        {view === 'chat' && hasMessages && (
+          <IconTip label={panelOpen ? 'Hide workspace' : 'Show workspace'} kbd={hotkey('J')}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn('no-drag text-muted-foreground', panelOpen && 'bg-accent text-foreground')}
+              onClick={() => setPanel(!panelOpen)}
+              aria-label="Toggle workspace panel"
+            >
+              {panelOpen ? <PanelRightClose /> : <PanelRight />}
+            </Button>
+          </IconTip>
+        )}
+      </div>
     </header>
   )
 }

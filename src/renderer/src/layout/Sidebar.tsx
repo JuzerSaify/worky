@@ -1,17 +1,21 @@
-import { memo, useMemo, useState } from 'react'
+import { forwardRef, memo, useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
   Ellipsis,
   ExternalLink,
   Folder,
   FolderPlus,
+  Ghost,
   Keyboard,
   MessageSquare,
   Monitor,
   Moon,
-  PanelLeftClose,
   PanelLeftOpen,
+  Pause,
   Pencil,
+  Pin,
+  PinOff,
+  Play,
   Plug,
   Plus,
   Robot,
@@ -26,8 +30,8 @@ import {
 import { PROVIDERS } from '@shared/providers'
 import { PROVIDER_IDS, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { activeRunFor, useThreads, waitingOnUser } from '@/store/threads'
-import { botList, useBots, type Bot } from '@/store/bots'
+import { activeRunFor, useThreads, waitingOnUser, type Thread } from '@/store/threads'
+import { botList, scheduleLabel, useBots, type Bot } from '@/store/bots'
 import { Logo, UserAvatar } from '@/components/brand'
 import { Mascot } from '@/features/mascot/Mascot'
 import { useAgentMood } from '@/features/mascot/mood'
@@ -49,102 +53,118 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/form'
-import { cn, dayBucket, isMac, hotkey } from '@/lib/utils'
+import { cn, isMac, hotkey } from '@/lib/utils'
 import { openBot, startNewTask } from '@/lib/run'
-
-type Row = { id: string; title: string; running: boolean; waiting: boolean; workspace: string | null; day: string }
 
 const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 
-/** The mascot mirrors every chat's agents at a glance; the plain mark if it's off. */
-function SidebarMark({ size = 28 }: { size?: number }) {
+/** One line about where a conversation stands, for the list. Stable while a reply streams. */
+function previewOf(t: Thread | undefined): string {
+  const m = t?.messages.at(-1)
+  if (!m) return ''
+  if (m.role === 'assistant' && m.status === 'running') return 'Working…'
+  if (m.role === 'assistant' && m.error && !m.text) return 'Something went wrong'
+  if (m.role === 'assistant' && m.status === 'canceled' && !m.text) return 'Stopped'
+  const text = m.text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`~|[\]]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return (m.role === 'user' ? 'You: ' : '') + text.slice(0, 120)
+}
+
+type Row =
+  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null }
+  | { kind: 'bot'; bot: Bot; at: number }
+
+/**
+ * The mascot mirrors every chat's agents at a glance; the plain mark if it's off.
+ */
+function SidebarMark({ size = 28, still }: { size?: number; still?: boolean }) {
   const on = useApp((s) => s.settings?.proactive?.mascot !== false)
   const mood = useAgentMood()
   if (!on) return <Logo size={size - 6} />
-  return <Mascot size={size} mood={mood} className="no-drag" />
+  return <Mascot size={size} mood={mood} still={still} className="no-drag" />
 }
 
 /**
- * The sidebar: a full column with bots and history, or a slim icon rail when folded.
- * Chats are disposable and grouped by day; bots are the persistent part, so they sit on top.
+ * The sidebar, like a messenger's: pinned bots as big tiles on top, then every bot and chat in one
+ * list, newest first, each with a line of where it stands. Folded, it becomes an icon rail.
  */
 export function Sidebar() {
   const open = useApp((s) => s.sidebarOpen)
   return open ? <FullSidebar /> : <Rail />
 }
 
-function useHistory(): [string, Row[]][] {
-  // One string per list state: streaming tokens change a thread but not this, so the list stays put.
+/** Unpinned bots and chats, newest activity first. One string per list state keeps it calm while replies stream. */
+function useRows(): Row[] {
+  const bots = useBots((s) => s.bots)
   const key = useThreads((s) =>
     Object.values(s.threads)
       .filter((t) => t.messages.length > 0 && !t.botId && !t.private)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map((t) => [t.id, t.title, dayBucket(t.updatedAt), activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? ''].join('\u0001'))
+      .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t)].join('\u0001'))
       .join('\u0002')
   )
+  const botAt = useThreads((s) =>
+    Object.values(bots)
+      .map((b) => (b.threadId ? (s.threads[b.threadId]?.messages.at(-1)?.createdAt ?? b.createdAt) : (b.lastRun ?? b.createdAt)))
+      .join(',')
+  )
   return useMemo(() => {
-    const days = new Map<string, Row[]>()
+    const at = botAt.split(',').map(Number)
+    const rows: Row[] = Object.values(bots)
+      .map((b, i) => ({ b, at: at[i] ?? b.createdAt }))
+      .filter(({ b }) => !b.pinned)
+      .map(({ b, at }) => ({ kind: 'bot' as const, bot: b, at }))
     for (const line of key ? key.split('\u0002') : []) {
-      const [id, title, day, running, waiting, workspace] = line.split('\u0001')
-      days.set(day, [...(days.get(day) ?? []), { id, title, day, running: running === '1', waiting: waiting === '1', workspace: workspace || null }])
+      const [id, title, at, running, waiting, workspace, preview] = line.split('\u0001')
+      rows.push({ kind: 'chat', id, title, preview, at: Number(at), running: running === '1', waiting: waiting === '1', workspace: workspace || null })
     }
-    return [...days.entries()]
-  }, [key])
+    return rows.sort((a, b) => b.at - a.at)
+  }, [key, botAt, bots])
 }
 
 function FullSidebar() {
-  const history = useHistory()
+  const rows = useRows()
   const activeId = useThreads((s) => s.activeId)
   const view = useApp((s) => s.view)
-  const setView = useApp((s) => s.setView)
-  const setSidebar = useApp((s) => s.setSidebar)
-  const setPalette = useApp((s) => s.setPalette)
-  const bots = botList(useBots((s) => s.bots))
+  const pinned = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
   const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
+  const home = view === 'chat' && !activeId
+  const setPalette = useApp((s) => s.setPalette)
 
   return (
-    <aside className="sidebar-in flex w-[264px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
-      <div className={cn('drag flex h-12 shrink-0 items-center gap-2 pr-2', isMac ? 'pl-[82px]' : 'pl-3.5')}>
-        <SidebarMark />
-        <span className="text-[16px] font-semibold tracking-[-0.02em]">Worky</span>
+    <aside className="sidebar-in flex w-[300px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <div className={cn('drag flex h-14 shrink-0 items-center gap-2 pr-3', isMac ? 'pl-[84px]' : 'pl-4')}>
+        {!isMac && <span className="pl-1 text-[17px] font-semibold tracking-[-0.02em]">Worky</span>}
         <div className="flex-1" />
-        <IconButton label="Collapse sidebar" kbd={hotkey('B')} onClick={() => setSidebar(false)}>
-          <PanelLeftClose />
-        </IconButton>
+        <RoundButton label="Search" kbd={hotkey('K')} onClick={() => setPalette(true)}>
+          <Search />
+        </RoundButton>
+        <NewMenu>
+          <RoundButton label="New">
+            <Plus />
+          </RoundButton>
+        </NewMenu>
       </div>
 
-      <nav className="space-y-px px-2 pt-1.5 pb-1">
-        <NavRow icon={<SquarePen />} label="New chat" hint={hotkey('N')} onClick={startNewTask} />
-        <NavRow icon={<Search />} label="Search" hint={hotkey('K')} onClick={() => setPalette(true)} />
-        <NavRow icon={<Robot />} label="Bots" active={view === 'bots'} onClick={() => setView('bots')} />
-        <ProjectsMenu>
-          <NavRow icon={<Folder />} label="Projects" />
-        </ProjectsMenu>
-      </nav>
+      <div className="grid shrink-0 grid-cols-3 gap-1 px-3 pt-1 pb-2">
+        <PinTile label="Worky" active={home} onClick={startNewTask}>
+          <WorkyFace />
+        </PinTile>
+        {pinned.map((b) => (
+          <PinnedBot key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
+        ))}
+      </div>
 
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {bots.length > 0 && (
-          <Section label="Your bots">
-            {bots.map((b) => (
-              <BotRow key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
-            ))}
-          </Section>
+      <div className="scroll-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
+        {rows.length === 0 && <p className="px-2.5 py-2 text-[13px] leading-relaxed text-muted-foreground">Your chats and bots show up here.</p>}
+        {rows.map((r) =>
+          r.kind === 'bot' ? <BotRow key={r.bot.id} bot={r.bot} active={view === 'chat' && activeBot === r.bot.id} /> : <ChatRow key={r.id} row={r} active={view === 'chat' && r.id === activeId} />
         )}
-
-        <Section label="History">
-          {history.length === 0 && <p className="px-3 py-1.5 text-[13px] leading-relaxed text-muted-foreground">Your chats will show up here.</p>}
-          {history.map(([label, list]) => (
-            <div key={label} className="mt-3 first:mt-0">
-              <div className="px-3 pt-0.5 pb-1 text-[11.5px] font-medium text-muted-foreground/75">{label}</div>
-              {list.map((t) => (
-                <ThreadItem key={t.id} thread={t} active={view === 'chat' && t.id === activeId} />
-              ))}
-            </div>
-          ))}
-        </Section>
       </div>
 
-      <div className="p-2">
+      <div className="p-3 pt-1">
         <UpdateRow />
         <ProfileMenu full />
       </div>
@@ -152,41 +172,56 @@ function FullSidebar() {
   )
 }
 
-/** The folded sidebar: just the essentials, as icons. */
+/** The folded sidebar: search, new, and the pinned bots as small faces. */
 function Rail() {
   const setSidebar = useApp((s) => s.setSidebar)
   const setPalette = useApp((s) => s.setPalette)
   const view = useApp((s) => s.view)
-  const setView = useApp((s) => s.setView)
+  const activeId = useThreads((s) => s.activeId)
+  const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
+  const pinned = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
   return (
-    <aside className="flex w-[60px] shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar pb-2.5 text-sidebar-foreground">
+    <aside className="flex w-[64px] shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar pb-3 text-sidebar-foreground">
       <div className={cn('drag flex w-full shrink-0 items-center justify-center', isMac ? 'h-[76px] items-end pb-1' : 'h-14')}>
-        <button className="no-drag rounded-full" onClick={() => setSidebar(true)} aria-label="Expand sidebar">
-          <SidebarMark size={30} />
-        </button>
-      </div>
-      <div className="mt-1 flex flex-col items-center gap-1">
-        <IconButton label="Expand sidebar" kbd={hotkey('B')} side="right" onClick={() => setSidebar(true)} big>
+        <IconButton label="Show sidebar" kbd={hotkey('B')} side="right" onClick={() => setSidebar(true)}>
           <PanelLeftOpen />
         </IconButton>
-        <IconButton label="New chat" kbd={hotkey('N')} side="right" onClick={startNewTask} big>
-          <SquarePen />
-        </IconButton>
-        <IconButton label="Search" kbd={hotkey('K')} side="right" onClick={() => setPalette(true)} big>
+      </div>
+      <div className="mt-1 flex flex-col items-center gap-2">
+        <RoundButton label="Search" kbd={hotkey('K')} side="right" onClick={() => setPalette(true)}>
           <Search />
-        </IconButton>
-        <IconButton label="Bots" side="right" onClick={() => setView('bots')} active={view === 'bots'} big>
-          <Robot />
-        </IconButton>
-        <ProjectsMenu side="right">
-          <IconButton label="Projects" side="right" big>
-            <Folder />
-          </IconButton>
-        </ProjectsMenu>
+        </RoundButton>
+        <NewMenu side="right">
+          <RoundButton label="New" side="right">
+            <Plus />
+          </RoundButton>
+        </NewMenu>
+        <div className="my-1 h-px w-8 bg-sidebar-border" />
+        <RailFace label="Worky" active={view === 'chat' && !activeId} onClick={startNewTask}>
+          <SidebarMark size={34} still />
+        </RailFace>
+        {pinned.map((b) => (
+          <RailFace key={b.id} label={b.name} active={view === 'chat' && activeBot === b.id} onClick={() => openBot(b)}>
+            <BotTile bot={b} size={34} tile={false} />
+          </RailFace>
+        ))}
       </div>
       <div className="flex-1" />
       <ProfileMenu />
     </aside>
+  )
+}
+
+function RailFace({ label, active, onClick, children }: { label: string; active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button onClick={onClick} aria-label={label} className={cn('flex size-11 items-center justify-center rounded-2xl transition-colors hover:bg-sidebar-accent', active && 'bg-sidebar-accent')}>
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -195,11 +230,9 @@ function IconButton({
   kbd,
   side = 'bottom',
   onClick,
-  active,
-  big,
   children,
   ...rest
-}: { label: string; kbd?: string; side?: 'bottom' | 'right'; onClick?: () => void; active?: boolean; big?: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { label: string; kbd?: string; side?: 'bottom' | 'right'; onClick?: () => void; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -207,11 +240,7 @@ function IconButton({
           {...rest}
           onClick={onClick}
           aria-label={label}
-          className={cn(
-            'no-drag flex items-center justify-center rounded-xl text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-foreground',
-            big ? 'size-10 [&_svg]:size-[19px]' : 'size-8 [&_svg]:size-[18px]',
-            active && 'bg-sidebar-accent text-foreground'
-          )}
+          className="no-drag flex size-9 items-center justify-center rounded-xl text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-foreground [&_svg]:size-[19px]"
         >
           {children}
         </button>
@@ -224,91 +253,258 @@ function IconButton({
   )
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="mt-4">
-      <div className="px-3 pb-1 text-[12.5px] font-medium text-muted-foreground">{label}</div>
-      {children}
-    </div>
-  )
-}
+/** The round outline buttons at the top: Search and New. */
+const RoundButton = forwardRef<HTMLButtonElement, { label: string; kbd?: string; side?: 'bottom' | 'right'; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>>(
+  function RoundButton({ label, kbd, side = 'bottom', children, ...rest }, ref) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            ref={ref}
+            {...rest}
+            aria-label={label}
+            className="no-drag flex size-10 items-center justify-center rounded-full border border-sidebar-border bg-background text-foreground/80 shadow-xs transition-colors hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent [&_svg]:size-[19px]"
+          >
+            {children}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side={side}>
+          {label}
+          {kbd && <Kbd className="ml-1">{kbd}</Kbd>}
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+)
 
-function NavRow({ icon, label, hint, onClick, active, ...rest }: { icon: React.ReactNode; label: string; hint?: string; onClick?: () => void; active?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button
-      {...rest}
-      onClick={onClick}
-      className={cn(
-        'group flex h-9 w-full items-center gap-3 rounded-xl px-3 text-[14px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent [&_svg]:size-[18px] [&_svg]:text-sidebar-foreground/75',
-        active && 'bg-sidebar-accent text-foreground'
-      )}
-    >
-      {icon}
-      <span className="flex-1 text-left">{label}</span>
-      {hint && <span className="text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">{hint}</span>}
-    </button>
-  )
-}
-
-/** Projects are folders: start a chat in one, open a new one, or edit its instructions. */
-function ProjectsMenu({ children, side = 'bottom' }: { children: React.ReactElement; side?: 'bottom' | 'right' }) {
+/** New: a chat (anywhere or in a project), a private chat, or a bot. */
+function NewMenu({ children, side = 'bottom' }: { children: React.ReactElement; side?: 'bottom' | 'right' }) {
   const recent = useApp((s) => s.settings?.recentWorkspaces ?? [])
-  const current = useApp((s) => s.settings?.workspace ?? null)
   const update = useApp((s) => s.update)
-  const setProjectDialog = useApp((s) => s.setProjectDialog)
-  const use = async (dir: string | null) => {
+  const setView = useApp((s) => s.setView)
+  const inProject = async (dir: string | null) => {
     await update({ workspace: dir })
     startNewTask()
   }
   const pick = async () => {
     const dir = await window.worky.dialog.pickFolder()
-    if (dir) await use(dir)
+    if (dir) await inProject(dir)
   }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent side={side} align="start" className="w-64 rounded-xl">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start a chat in a project</DropdownMenuLabel>
-        {recent.slice(0, 8).map((p) => (
-          <DropdownMenuItem key={p} onSelect={() => void use(p)} title={p}>
-            <Folder /> <span className="min-w-0 flex-1 truncate">{folderName(p)}</span>
-            {p === current && <span className="size-1.5 rounded-full bg-foreground/50" aria-label="Current" />}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuItem onSelect={() => void pick()}>
-          <FolderPlus /> Open a folder…
+      <DropdownMenuContent side={side} align={side === 'right' ? 'start' : 'end'} className="w-60 rounded-xl">
+        <DropdownMenuItem onSelect={startNewTask}>
+          <SquarePen /> New chat
+          <DropdownMenuShortcut>{hotkey('N')}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        {current && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setProjectDialog(current)}>
-              <Pencil /> Instructions for {folderName(current)}…
+        <DropdownMenuItem
+          onSelect={() => {
+            startNewTask()
+            useApp.getState().setPrivateMode(true)
+          }}
+        >
+          <Ghost /> New private chat
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="gap-2">
+            <Folder className="size-4 text-muted-foreground" /> New chat in a project
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-60 rounded-xl">
+            {recent.slice(0, 8).map((p) => (
+              <DropdownMenuItem key={p} onSelect={() => void inProject(p)} title={p}>
+                <Folder /> <span className="truncate">{folderName(p)}</span>
+              </DropdownMenuItem>
+            ))}
+            {recent.length > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={() => void pick()}>
+              <FolderPlus /> Open a folder…
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void use(null)}>
-              <MessageSquare /> Chat outside any project
-            </DropdownMenuItem>
-          </>
-        )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
+          <Plus /> New bot
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setView('bots')}>
+          <Robot /> All bots and templates
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
+/** A big face in the pinned row, with its name under it. */
+function PinTile({ label, active, unread, onClick, children }: { label: string; active: boolean; unread?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={unread ? `${label}, new reply` : label}
+      aria-current={active ? 'page' : undefined}
+      className={cn('relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 pt-2.5 pb-2 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
+    >
+      <span className="flex size-[60px] items-center justify-center">{children}</span>
+      <span className="w-full truncate text-center text-[12.5px] text-foreground/85">{label}</span>
+      {unread && <span className="absolute top-2.5 right-3 size-2 rounded-full bg-ping" />}
+    </button>
+  )
+}
+
+/** Worky itself: the general chat, and where a new one starts. */
+function WorkyFace() {
+  const on = useApp((s) => s.settings?.proactive?.mascot !== false)
+  const mood = useAgentMood()
+  if (!on) return <Logo size={40} />
+  return <Mascot size={58} mood={mood} />
+}
+
+/** A pinned bot: click to open its chat, right-click for its options. */
+function PinnedBot({ bot, active }: { bot: Bot; active: boolean }) {
+  const mood = useAgentMood(bot.threadId ?? '__none__')
+  const unread = useUnread(bot, active)
+  const edit = useBots((s) => s.edit)
+  const [menu, setMenu] = useState(false)
+  return (
+    <div className="relative" onContextMenu={(e) => (e.preventDefault(), setMenu(true))}>
+      <PinTile label={bot.name} active={active || menu} unread={unread} onClick={() => openBot(bot)}>
+        <BotTile bot={bot} size={58} tile={false} live mood={mood} />
+      </PinTile>
+      <DropdownMenu open={menu} onOpenChange={setMenu}>
+        <DropdownMenuTrigger asChild>
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0" aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-52 rounded-xl">
+          <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({ id: bot.id })}>
+            <Pencil /> Edit bot
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => edit(bot.id, { pinned: false })}>
+            <PinOff /> Unpin
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
+
+/** A bot has news when its chat changed after you last looked. */
+function useUnread(bot: Bot, active: boolean): boolean {
+  return useThreads((s) => {
+    const t = bot.threadId ? s.threads[bot.threadId] : undefined
+    const last = t?.messages.at(-1)
+    return Boolean(!active && last && last.role === 'assistant' && last.status !== 'running' && (last.createdAt ?? 0) > (bot.seenAt ?? 0))
+  })
+}
+
 function BotRow({ bot, active }: { bot: Bot; active: boolean }) {
   const running = useThreads((s) => Boolean(bot.threadId && activeRunFor(s.threads[bot.threadId])))
   const waiting = useThreads((s) => Boolean(bot.threadId && waitingOnUser(s.threads[bot.threadId])))
+  const preview = useThreads((s) => previewOf(bot.threadId ? s.threads[bot.threadId] : undefined))
+  const unread = useUnread(bot, active)
+  const edit = useBots((s) => s.edit)
+  const remove = useBots((s) => s.remove)
+  const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <button
-      onClick={() => openBot(bot)}
-      className={cn(
-        'flex h-9 w-full items-center gap-2.5 rounded-xl px-2 text-[14px] transition-colors',
-        active ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/90 hover:bg-sidebar-accent/70 hover:text-foreground'
-      )}
+    <ListRow
+      active={active || menuOpen}
+      onOpen={() => openBot(bot)}
+      face={<BotTile bot={bot} size={38} tile={false} mood={waiting ? 'waiting' : running ? 'working' : 'idle'} />}
+      title={bot.name}
+      preview={bot.paused ? 'Paused' : preview || bot.about || scheduleLabel(bot)}
+      unread={unread}
+      waiting={waiting}
+      menu={
+        <RowMenu onOpenChange={setMenuOpen}>
+          <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({ id: bot.id })}>
+            <Pencil /> Edit bot
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => edit(bot.id, { pinned: true })}>
+            <Pin /> Pin to the top
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => edit(bot.id, { paused: !bot.paused })}>
+            {bot.paused ? <Play /> : <Pause />} {bot.paused ? 'Resume schedule' : 'Pause schedule'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => remove(bot.id)}>
+            <Trash2 /> Delete bot
+          </DropdownMenuItem>
+        </RowMenu>
+      }
+    />
+  )
+}
+
+/** One conversation in the list: face, name in bold, and a line of where it stands. */
+function ListRow({
+  active,
+  onOpen,
+  onRename,
+  face,
+  title,
+  preview,
+  unread,
+  waiting,
+  running,
+  menu,
+  hint
+}: {
+  active: boolean
+  onOpen: () => void
+  onRename?: () => void
+  face: React.ReactNode
+  title: string
+  preview: string
+  unread?: boolean
+  waiting?: boolean
+  running?: boolean
+  menu: React.ReactNode
+  hint?: string
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onDoubleClick={onRename}
+      onKeyDown={(e) => e.key === 'Enter' && onOpen()}
+      title={hint ?? title}
+      aria-current={active ? 'page' : undefined}
+      className={cn('group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
     >
-      <BotTile bot={bot} size={24} />
-      <span className="min-w-0 flex-1 truncate text-left">{bot.name}</span>
-      {waiting ? <span className="size-2 rounded-full bg-warning" title="Waiting for your approval" /> : running ? <Spinner className="size-3.5 text-muted-foreground" /> : bot.paused ? <span className="text-[11px] text-muted-foreground">Paused</span> : null}
-    </button>
+      <span className="flex size-10 shrink-0 items-center justify-center">{face}</span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className={cn('block truncate text-[14.5px] font-semibold', !unread && 'text-foreground/90')}>{title}</span>
+        <span className={cn('mt-0.5 block truncate text-[13px]', unread ? 'text-foreground/80' : 'text-muted-foreground')}>{preview}</span>
+      </span>
+      <span className="flex shrink-0 items-center group-hover:hidden has-[*]:ml-1">
+        {waiting ? <span className="size-2 rounded-full bg-warning" title="Waiting for your OK" /> : running ? <Spinner className="size-3.5 text-muted-foreground" /> : unread ? <span className="size-2 rounded-full bg-ping" title="New reply" /> : null}
+      </span>
+      {menu}
+    </div>
+  )
+}
+
+function RowMenu({ onOpenChange, children }: { onOpenChange: (open: boolean) => void; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <DropdownMenu
+      onOpenChange={(v) => {
+        setOpen(v)
+        onOpenChange(v)
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        <button
+          onClick={(e) => e.stopPropagation()}
+          className={cn('-mr-1 flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-background hover:text-foreground', open ? 'flex' : 'hidden group-hover:flex')}
+          aria-label="Options"
+        >
+          <Ellipsis className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-52 rounded-xl" onClick={(e) => e.stopPropagation()}>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -331,7 +527,7 @@ function chatMarkdown(threadId: string): { name: string; text: string } | null {
   return { name: `${t.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim() || 'chat'}.md`, text: lines.join('\n') }
 }
 
-const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; active: boolean }) {
+const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kind: 'chat' }>; active: boolean }) {
   const setActive = useThreads((s) => s.setActive)
   const rename = useThreads((s) => s.rename)
   const remove = useThreads((s) => s.remove)
@@ -340,11 +536,10 @@ const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; a
   const setView = useApp((s) => s.setView)
   const toast = useApp((s) => s.toast)
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(thread.title)
+  const [draft, setDraft] = useState(row.title)
   const [menuOpen, setMenuOpen] = useState(false)
-  const { running, waiting } = thread
   const open = () => {
-    setActive(thread.id)
+    setActive(row.id)
     setView('chat')
   }
 
@@ -356,47 +551,34 @@ const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; a
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
         onBlur={() => {
-          rename(thread.id, draft)
+          rename(row.id, draft)
           setEditing(false)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
           if (e.key === 'Escape') {
-            setDraft(thread.title)
+            setDraft(row.title)
             setEditing(false)
           }
         }}
-        className="h-9 w-full rounded-xl border border-ring bg-background px-3 text-sm outline-none"
+        className="my-1 h-11 w-full rounded-2xl border border-ring bg-background px-3 text-[14px] outline-none"
       />
     )
   }
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={open}
-      onDoubleClick={() => setEditing(true)}
-      onKeyDown={(e) => e.key === 'Enter' && open()}
-      title={thread.workspace ? `${thread.title} · ${folderName(thread.workspace)}` : thread.title}
-      className={cn(
-        'group relative flex h-9 items-center gap-2 rounded-xl px-3 text-[14px] transition-colors',
-        active || menuOpen ? 'bg-sidebar-accent text-foreground' : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/70 hover:text-foreground'
-      )}
-    >
-      <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-      {waiting ? <span className="size-2 shrink-0 rounded-full bg-warning" title="Waiting for your approval" /> : running && <Spinner className="size-3.5 text-muted-foreground" />}
-      <DropdownMenu onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <button
-            onClick={(e) => e.stopPropagation()}
-            className={cn('-mr-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground', menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')}
-            aria-label="Chat options"
-          >
-            <Ellipsis className="size-4" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-52 rounded-xl" onClick={(e) => e.stopPropagation()}>
+    <ListRow
+      active={active || menuOpen}
+      onOpen={open}
+      onRename={() => setEditing(true)}
+      face={<Mascot size={38} still mood={row.waiting ? 'waiting' : row.running ? 'working' : 'idle'} />}
+      title={row.title}
+      preview={row.preview}
+      waiting={row.waiting}
+      running={row.running}
+      hint={row.workspace ? `${row.title} · ${folderName(row.workspace)}` : row.title}
+      menu={
+        <RowMenu onOpenChange={setMenuOpen}>
           <DropdownMenuItem onSelect={() => setEditing(true)}>
             <Pencil /> Rename
           </DropdownMenuItem>
@@ -406,19 +588,19 @@ const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; a
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-56 rounded-xl">
               {recent.map((p) => (
-                <DropdownMenuItem key={p} disabled={p === thread.workspace} onSelect={() => (move(thread.id, p), toast({ title: `Moved to ${folderName(p)}` }))}>
+                <DropdownMenuItem key={p} disabled={p === row.workspace} onSelect={() => (move(row.id, p), toast({ title: `Moved to ${folderName(p)}` }))}>
                   <Folder /> <span className="truncate">{folderName(p)}</span>
                 </DropdownMenuItem>
               ))}
               {recent.length > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuItem disabled={!thread.workspace} onSelect={() => (move(thread.id, null), toast({ title: 'Moved out of its project' }))}>
+              <DropdownMenuItem disabled={!row.workspace} onSelect={() => (move(row.id, null), toast({ title: 'Moved out of its project' }))}>
                 <MessageSquare /> No project
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuItem
             onSelect={async () => {
-              const md = chatMarkdown(thread.id)
+              const md = chatMarkdown(row.id)
               if (!md) return
               const saved = await window.worky.artifact.save(md.name, md.text)
               if (saved) toast({ title: 'Chat exported', description: saved, tone: 'success' })
@@ -427,12 +609,12 @@ const ThreadItem = memo(function ThreadItem({ thread, active }: { thread: Row; a
             <ArrowDownToLine /> Export as Markdown
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => remove(thread.id)}>
+          <DropdownMenuItem variant="destructive" onSelect={() => remove(row.id)}>
             <Trash2 /> Delete
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </RowMenu>
+      }
+    />
   )
 })
 
@@ -480,14 +662,10 @@ function ProfileMenu({ full }: { full?: boolean }) {
         {full ? (
           <button
             aria-label={`${name}, ${agents}`}
-            className="flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-sidebar-accent"
+            className="flex w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-sidebar-accent"
           >
             <UserAvatar name={name} className="size-8" />
-            <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-[13.5px] font-medium">{name}</span>
-              <span className="block truncate text-[12px] text-muted-foreground">{agents}</span>
-            </span>
-            <Settings className="mr-1 size-4 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-[14px]">{name}</span>
           </button>
         ) : (
           <button aria-label={`${name}, ${agents}`} className="rounded-full p-0.5 outline-none hover:ring-2 hover:ring-sidebar-border focus-visible:ring-2 focus-visible:ring-ring/50">

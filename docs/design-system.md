@@ -14,9 +14,9 @@ Tokens live in `src/renderer/src/styles.css`. Components are shadcn/ui primitive
 - Never colour the mark, outline the tile, or put it on a busy image.
 - The wordmark is "Worky" in Instrument Sans Semibold, tracking −0.02em, set at about three quarters of the mark's height.
 
-**Mascot.** Worky's mascot is a small ink character drawn in SVG (`features/mascot/Mascot.tsx`): a soft body in the foreground colour, two eyes and a mouth in the background colour, so it inverts cleanly between light and dark. It is the face of the app on the home screen, in the sidebar and beside the composer, and its mood mirrors the agents: idle, hello, thinking, working, waiting, happy, sad, sleepy. The only colour is a status dot (green ready, blue working, amber waiting, red stuck, grey asleep). Motion runs in one animation frame loop on springs: eyes follow the pointer, blinks, breathing, squash and stretch on hops, small hands for waving and typing. It pauses off screen, and under reduced motion it draws one still frame. Below 40 px it becomes an avatar: cropped to the body, no shadow, no hands, and a dot only when there's news. Never put it on top of content, and never swap it for an emoji or a stock illustration.
+**Mascot.** Worky's mascot is a small ink character drawn in SVG (`features/mascot/Mascot.tsx`): a soft body in the foreground colour, two eyes and a mouth in the background colour, so it inverts cleanly between light and dark. It is the face of the app on the home screen, in the sidebar and beside the composer, and its mood mirrors the agents: idle, hello, thinking, working, waiting, happy, sad, sleepy. The only colour is a status dot (green ready, blue working, amber waiting, red stuck, grey asleep). Motion runs in one animation frame loop on springs: eyes follow the pointer, blinks, breathing, squash and stretch on hops, small hands for waving and typing. It pauses off screen, and under reduced motion it draws one still frame. Below 40 px it becomes an avatar: cropped to the body, no shadow, no hands, and a dot only when there's news (thinking, working, waiting, stuck). Never put it on top of content, and never swap it for an emoji or a stock illustration.
 
-**Bots.** A bot's face is the mascot in its own shape (pebble, block, capsule, dome) and hue, on a soft tile of that hue (`.bot-tile`, 30% corner radius). In lists it is still; in its own chat and in the editor it moves and reacts. These are the only coloured tiles in the chrome.
+**Bots.** A bot's face is the mascot in its own shape (pebble, block, capsule, dome) and hue, on a soft tile of that hue (`.bot-tile`, 30% corner radius). In lists it is still; in its own chat and in the editor it moves and reacts. These are the only coloured tiles in the chrome. Up to two bots are pinned: they sit beside Worky as 58 px tiles at the top of the sidebar.
 
 **Voice.** Plain and specific. Say what happened and what the person can do next. Buttons name the action ("Undo changes", "Allow", "Review"); errors say what went wrong and how to fix it. No exclamation marks, no filler, no emoji.
 
@@ -28,14 +28,15 @@ Neutrals are pure greys (no tint), with a near-black dark mode.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--background` | Paper `#ffffff` | Night `#121212` | Main canvas |
-| `--sidebar` | `#f9f9f9` | `#0d0d0d` | Sidebar and icon rail |
+| `--background` | Paper `#fdfdfd` | Night `#0e0e0e` | Main canvas |
+| `--sidebar` | `#fdfdfd` | `#0e0e0e` | Sidebar and icon rail: the same sheet as the canvas, divided by a hairline |
 | `--card` / `--popover` | `#ffffff` | `#191919` | Cards, menus, dialogs |
 | `--foreground` / `--primary` / `--brand` | Ink `#101214` | Snow `#f1f2f3` | Text, primary actions, the mark |
 | `--muted-foreground` | `#606368` | `#9c9fa2` | Secondary text |
 | `--accent` | `#eeeff1` | `#222325` | Hover and selected fills |
 | `--border` | Line `#e1e3e4` | white 9% | Hairlines |
-| `--bubble` | `#eff0f2` | `#202224` | The user's messages |
+| `--bubble` | `#f1f1f1` | `#1e1e1e` | The agents' messages (yours are solid ink) |
+| `--ping` | `#1c7dee` | `#569fff` | Unread dots: the one accent in the chrome |
 | `--success` | `#0a7e3a` | `#61cb7c` | Added lines, allowed, passed |
 | `--warning` | `#ad5d00` | `#f2af48` | Waiting on the user, approvals |
 | `--destructive` | `#d02c2a` | `#fa6863` | Errors, deletions, deny |
@@ -90,12 +91,13 @@ Hugeicons "stroke rounded" (MIT): soft corners and a 1.5 stroke, the style curre
 | Component | Rules |
 |---|---|
 | Home | The mascot, a greeting at 32 px semibold, one muted line (what needs you, or the daily brief), the composer, a row of outline quick-start chips, then up to three "For you" rows (round icon, title, detail; no boxes). Private mode swaps the greeting and dashes the composer outline. |
-| Composer | 26 px radius, hairline border, composer shadow. Text on top; the bottom row has an outlined + (files, connectors, skills, bots) and the approval mode on the left, and the mode menu (Auto, Fast, Expert, Heavy and the agent) and a solid ink send circle on the right. |
-| Sidebar | Mascot and wordmark, then plain rows with 18 px icons: New chat, Search, Bots, Projects. "Your bots" and "History" follow, chats under small date headings; the active row is a soft fill, nothing more. Profile row at the bottom. Folded, it becomes a 60 px icon rail. |
+| Composer | A pill: 24 px radius, hairline border, composer shadow, one row. A grey + circle (files, connectors, skills, bots) on the left, the text in the middle, the mode menu (Auto, Fast, Expert, Heavy and the agent) and a solid ink send circle on the right. The project and approval mode sit in a quiet line underneath. A plan or a queued follow-up shows as a row above the pill, on a soft tray. |
+| Sidebar | 300 px. Round Search and New buttons at the top right (New opens: chat, private chat, chat in a project, bot). A three-column grid of 58 px tiles: Worky and the pinned bots, name under each, the active one on a soft fill. Then one list of bots and chats, newest first: 38 px face, bold name, a one-line muted preview of the last message ("You: " for yours), and on the right a blue unread dot, an amber waiting dot or a spinner. "…" on hover. Profile row at the bottom. Folded, it becomes a 64 px icon rail with the same faces. |
+| Chat header | Three columns. The chat's face and name in a centred, rounded chip (a bot's opens its editor); on the left, hide sidebar and the Private badge; on the right, Run now for bots and the workspace panel. |
+| Messages | Yours: solid ink bubbles on the right, 20 px radius, max 80% wide, copy and edit beside them on hover. The agent's: grey `--bubble` bubbles on the left with the same shape, markdown inside; under the last one, the agent's logo and name, time, tokens and cost, Copy and Regenerate. A centred muted time stamp starts the chat and any reply that comes an hour or more after the last. While the agent thinks: three typing dots and "Worky is thinking". |
 | Bots | A roster of cards: tile, name, one line, schedule and agent pills, status (next run, working, needs your OK) and Run. Templates below in the same card shape. |
-| Reply header | Plain text: the agent's logo at 16px, its name in medium weight, then model and effort in muted text. No tiles, no chips. |
-| Work log | One quiet line ("Worked for 8s · 5 steps") that opens to the steps. Paths are relative to the workspace. |
-| Approval card | Warning-tinted border, the exact command in a code box, then Deny, Always allow, Allow. Resolved cards collapse to one line. |
+| Work log | A small card on the left, the width of its line: a wrench (tools), lightbulb (thinking only) or spinner, "Worked for 8s · 5 steps", app logos and a chevron. It opens to the steps. Paths are relative to the workspace. |
+| Approval card | In the chat, on the left: a card with a 20 px radius, "Needs your OK", what the agent wants to do, the exact command after a `$`, and pill buttons: a solid Allow, then outline Always allow and Deny. Resolved cards collapse to one line. |
 | Changes bar | "N files changed +A −D" with Review and Undo. Undo always confirms. |
 | Artifact card | Type tile in the type's tint, title, type and version, Open. |
 | Workspace panel | Underline tabs: Artifacts, Files, Browser. Never squeezes the chat below 520 px. |

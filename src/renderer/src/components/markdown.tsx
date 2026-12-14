@@ -83,9 +83,9 @@ const components: Components = {
   }
 }
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
   return (
-    <div className="md">
+    <div className={className ? `md ${className}` : 'md'}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>

@@ -4,7 +4,6 @@ import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
 import { ProviderIcon } from '@/components/brand'
-import { Mascot } from '@/features/mascot/Mascot'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -87,9 +86,8 @@ export const UserMessage = memo(function UserMessage({ message, threadId, canEdi
           </div>
         </div>
       ) : (
-        <div className="group/msg flex max-w-[80%] flex-col items-end">
-          <div className="selectable rounded-3xl bg-bubble px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{message.text}</div>
-          <div className="mt-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100">
+        <div className="group/msg flex max-w-[80%] items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100">
             <IconAction
               label={copied ? 'Copied' : 'Copy'}
               onClick={() => {
@@ -106,6 +104,7 @@ export const UserMessage = memo(function UserMessage({ message, threadId, canEdi
               </IconAction>
             )}
           </div>
+          <div className="selectable min-w-0 rounded-[20px] bg-foreground px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-background selection:bg-background/30">{message.text}</div>
         </div>
       )}
     </div>
@@ -217,66 +216,47 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
   const openSettings = useApp((s) => s.openSettings)
   const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
 
+  const waitingForWords = running && blocks.every((b) => b.kind !== 'text')
+  const agentName = plan ? PROVIDERS[plan.provider].name : null
   return (
-    <div className="group/msg">
-      {/* Which agent answered, at what effort. Hover for the super-agent's reasoning. */}
-      <div className="mb-2.5 flex items-center gap-2 text-[13px]">
-        {plan ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="flex cursor-default items-center gap-2">
-                <ProviderIcon id={plan.provider} size={16} />
-                <span className="font-medium">{PROVIDERS[plan.provider].name}</span>
-                <span className="text-muted-foreground">
-                  {plan.modelLabel ? `${plan.modelLabel}${SEP}` : ''}
-                  {plan.local ? 'On this computer' : `${EFFORT_META[plan.effort].label} effort`}
-                </span>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
-              {plan.reason}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className="flex items-center gap-2">
-            <Mascot size={20} mood="thinking" track={false} interactive={false} className="-my-1" />
-            <span className="shimmer-text font-medium">Choosing the best agent…</span>
-          </span>
-        )}
-        {running && plan && (
-          <span className="text-muted-foreground">
-            · <Elapsed since={message.createdAt} />
-          </span>
-        )}
-      </div>
-
+    <div className="group/msg flex flex-col items-start gap-1.5">
       {blocks.map((b, i) =>
         b.kind === 'text' ? (
-          <div key={i} className="rise-in">
-            <Markdown text={b.text} />
+          <div key={i} className="rise-in max-w-[80%] min-w-0 rounded-[20px] bg-bubble px-4 py-2.5">
+            <Markdown text={b.text} className="bubble-md" />
           </div>
         ) : b.kind === 'work' ? (
           <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} root={workspace} />
         ) : b.kind === 'artifacts' ? (
-          <div key={i} className={cn('rise-in my-3 grid gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
+          <div key={i} className={cn('rise-in my-1 grid w-full gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
             {b.items.map((a) => (
               <ArtifactChip key={a.id} threadId={threadId} id={a.id} version={a.version} />
             ))}
           </div>
         ) : b.kind === 'approval' ? (
-          <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={plan ? PROVIDERS[plan.provider].name : 'The agent'} />
+          <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={agentName ?? 'The agent'} />
         ) : (
-          <div key={i} className={cn('rise-in my-2.5 flex items-start gap-2 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
+          <div key={i} className={cn('rise-in my-1 flex items-start gap-2 px-1 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
             {b.level === 'warn' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}
             {b.text}
           </div>
         )
       )}
 
-      {plan && running && blocks.length === 0 && <div className="shimmer-text text-[15px]">Thinking…</div>}
+      {/* Before the first words: the agent is "typing", or Worky is still picking one. */}
+      {waitingForWords && blocks.length === 0 && (
+        <div className="rise-in flex items-center gap-2.5">
+          <div className="typing flex h-10 items-center gap-1 rounded-[20px] bg-bubble px-4 text-muted-foreground" aria-hidden>
+            <span />
+            <span />
+            <span />
+          </div>
+          <span className="text-[12.5px] text-muted-foreground">{agentName ? `${agentName} is thinking` : 'Choosing the best agent…'}</span>
+        </div>
+      )}
 
       {message.error && (
-        <div className="mt-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-4">
+        <div className="w-full max-w-[88%] rounded-[20px] border border-destructive/25 bg-destructive/5 p-4">
           <div className="flex items-center gap-2 text-sm font-medium text-destructive">
             <CircleAlert className="size-4" /> Something went wrong
           </div>
@@ -284,10 +264,10 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             {message.error}
           </pre>
           <div className="mt-3 flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => retryLast(threadId)}>
+            <Button size="sm" variant="outline" className="rounded-full" onClick={() => retryLast(threadId)}>
               <RotateCw /> Try again
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => openSettings('agents')}>
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => openSettings('agents')}>
               Check agents
             </Button>
           </div>
@@ -295,36 +275,66 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
       )}
 
       {!running && message.runId && message.changes && message.changes.length > 0 && (
-        <ChangesBar runId={message.runId} files={message.changes} undone={message.undone} />
+        <div className="w-full max-w-[88%]">
+          <ChangesBar runId={message.runId} files={message.changes} undone={message.undone} />
+        </div>
       )}
 
       {message.status === 'canceled' && (
-        <div className="mt-2 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-1 text-[13px] text-muted-foreground">
           <Ban className="size-3.5" /> Stopped
         </div>
       )}
 
-      {!running && message.status !== 'canceled' && message.text && (
+      {/* Who answered, and what you can do with it. Hover the name for why Worky picked that agent. */}
+      {plan && (!running || blocks.some((b) => b.kind === 'text')) && (
         <div
-          className={cn('-ml-1.5 mt-2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100', isLast && 'opacity-100')}
+          className={cn(
+            'flex items-center gap-0.5 pl-1 text-[12px] text-muted-foreground',
+            running || isLast ? 'opacity-100' : 'opacity-0 transition-opacity group-hover/msg:opacity-100'
+          )}
         >
-          <IconAction
-            label={copied ? 'Copied' : 'Copy'}
-            onClick={async () => {
-              if (await copyText(message.text)) {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1400)
-              }
-            }}
-          >
-            {copied ? <Check /> : <Copy />}
-          </IconAction>
-          {isLast && <RegenerateMenu threadId={threadId} current={message.plan?.provider} />}
-          <span className={cn('ml-2 text-xs text-muted-foreground tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
-            {message.durationMs != null && formatDuration(message.durationMs)}
-            {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
-            {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}
-          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="mr-1 flex cursor-default items-center gap-1.5">
+                <ProviderIcon id={plan.provider} size={13} />
+                <span>{agentName}</span>
+                {running ? (
+                  <span className="tabular-nums">
+                    {SEP}
+                    <Elapsed since={message.createdAt} />
+                  </span>
+                ) : (
+                  <span className={cn('tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
+                    {message.durationMs != null && `${SEP}${formatDuration(message.durationMs)}`}
+                    {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
+                    {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}
+                  </span>
+                )}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
+              {plan.modelLabel ? `${plan.modelLabel}${SEP}` : ''}
+              {plan.local ? 'On this computer' : `${EFFORT_META[plan.effort].label} effort`}
+              {plan.reason ? `. ${plan.reason}` : ''}
+            </TooltipContent>
+          </Tooltip>
+          {!running && message.text && (
+            <>
+              <IconAction
+                label={copied ? 'Copied' : 'Copy'}
+                onClick={async () => {
+                  if (await copyText(message.text)) {
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1400)
+                  }
+                }}
+              >
+                {copied ? <Check /> : <Copy />}
+              </IconAction>
+              {isLast && <RegenerateMenu threadId={threadId} current={message.plan?.provider} />}
+            </>
+          )}
         </div>
       )}
     </div>

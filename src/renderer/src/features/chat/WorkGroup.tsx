@@ -17,6 +17,7 @@ import {
   Hammer,
   Hourglass,
   Keyboard,
+  Lightbulb,
   ListTodo,
   MousePointer2,
   MousePointerClick,
@@ -27,7 +28,8 @@ import {
   SquareTerminal,
   TextCursorInput,
   TextSearch,
-  Undo2
+  Undo2,
+  Wrench
 } from '@/components/icons'
 import { appById } from '@shared/apps'
 import { describeStep, parsePlan, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
@@ -236,23 +238,25 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
   const hidden = running && !all ? Math.max(0, steps.length - VISIBLE_WHILE_RUNNING) : 0
   const visible = hidden ? steps.slice(-VISIBLE_WHILE_RUNNING) : steps
 
+  const icon = running ? <Spinner className="size-3.5" /> : hasTools ? <Wrench /> : <Lightbulb />
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rise-in my-3">
-      <CollapsibleTrigger className="group flex max-w-full items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-        <span className="flex min-w-0">{label}</span>
+    <Collapsible open={open} onOpenChange={setOpen} className={cn('rise-in w-fit max-w-[80%] min-w-0 rounded-2xl border bg-card', open && 'w-[80%]')}>
+      <CollapsibleTrigger className="group flex h-10 w-full max-w-full items-center gap-2.5 px-3.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground">
+        <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-[15px]">{icon}</span>
+        <span className="flex min-w-0 flex-1">{label}</span>
         {apps.length > 0 && (
           <span className="flex shrink-0 items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
             {apps.slice(0, 4).map((id) => (
-              <span key={id} className="rounded-[5px] ring-2 ring-background">
+              <span key={id} className="rounded-[5px] ring-2 ring-card">
                 <AppMark id={id} />
               </span>
             ))}
           </span>
         )}
-        {(hasTools || steps.length > 0) && <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />}
+        {(hasTools || steps.length > 0) && <ChevronRight className={cn('ml-2 size-4 shrink-0 transition-transform', open && 'rotate-90')} />}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="mt-1.5 ml-[7px] border-l border-border/70 pl-[17px]">
+        <div className="mx-3.5 mb-2.5 border-t border-border/70 pt-1.5">
           {hidden > 0 && (
             <button onClick={() => setAll(true)} className="flex h-7 items-center text-[12.5px] text-muted-foreground hover:text-foreground">
               {hidden} earlier step{hidden === 1 ? '' : 's'}

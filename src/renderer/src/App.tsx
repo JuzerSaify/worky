@@ -13,6 +13,7 @@ import { BotsView } from '@/features/bots/BotsView'
 import { BotDialog } from '@/features/bots/BotDialog'
 import { useBotScheduler } from '@/features/bots/scheduler'
 import { useThreads } from '@/store/threads'
+import { useBots } from '@/store/bots'
 import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout'
 
 // Screens that aren't on the first view load the first time they open, which keeps launch fast.
@@ -58,7 +59,14 @@ function useChatFollowsActive() {
   useEffect(
     () =>
       useThreads.subscribe((s, prev) => {
-        if (s.activeId && s.activeId !== prev.activeId) useApp.getState().setView('chat')
+        if (s.activeId === prev.activeId) return
+        if (s.activeId) useApp.getState().setView('chat')
+        // Opening a bot's chat, or leaving it, reads what it said.
+        const seen = useBots.getState().markSeen
+        for (const id of [prev.activeId, s.activeId]) {
+          const botId = id ? s.threads[id]?.botId : undefined
+          if (botId) seen(botId)
+        }
       }),
     []
   )

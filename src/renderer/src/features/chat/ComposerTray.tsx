@@ -1,82 +1,12 @@
-import { useEffect, useState } from 'react'
-import { Check, ChevronRight, Circle, Clock, GitBranch, Globe, ListTodo, Pencil, ShieldAlert, X } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
+import { useState } from 'react'
+import { Check, ChevronRight, Circle, Clock, ListTodo, Pencil, X } from '@/components/icons'
 import { parsePlan, plainToolName, type PlanItem } from '@shared/steps'
 import type { Attachment } from '@shared/types'
 import { useThreads, type Part, type ToolCall } from '@/store/threads'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Spinner } from '@/components/form'
-import { WorkspaceMenu } from '@/components/pickers'
-import { cn, formatDuration } from '@/lib/utils'
-import { useApp } from '@/store/app'
-
-type Approval = Extract<Part, { kind: 'approval' }>
-
-/** The time, once a second while `on`, for the live "Working · 0:42". */
-function useTick(on: boolean): number {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (!on) return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [on])
-  return now
-}
-
-/** What the agent is waiting on you for: an action to allow, or the browser to hand back. */
-function ApprovalRow({ part, agent }: { part: Approval; agent: string }) {
-  const [busy, setBusy] = useState(false)
-  const { request } = part
-  const answer = async (allow: boolean, remember = false) => {
-    setBusy(true)
-    try {
-      await window.worky.agent.approve(request.id, { allow, remember })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const handoff = request.kind === 'handoff'
-  return (
-    <div className="rise-in px-3.5 pt-3 pb-2.5" role="alertdialog" aria-label={handoff ? `${agent} handed you the browser` : `${agent} needs your approval`}>
-      <div className="flex items-start gap-2.5">
-        <span className={cn('mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5', handoff ? 'bg-foreground text-background' : 'bg-warning/15 text-warning')}>
-          {handoff ? <Globe /> : <ShieldAlert />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-medium">
-            {handoff ? 'Your turn in the browser' : request.title}
-            <span className="font-normal text-muted-foreground">{handoff ? '' : ` · ${agent} is waiting for your OK`}</span>
-          </div>
-          {request.kind === 'command' ? (
-            <code className="selectable mt-1 line-clamp-3 block font-mono text-[12.5px] break-all whitespace-pre-wrap text-foreground/85">
-              <span className="text-muted-foreground select-none">$ </span>
-              {request.detail}
-            </code>
-          ) : (
-            <div className="selectable mt-0.5 line-clamp-3 text-[13px] break-words text-foreground/85">{request.detail}</div>
-          )}
-          {request.reason && <div className="mt-0.5 line-clamp-2 text-[12.5px] text-muted-foreground">{request.reason.replace(/[*`_]/g, '')}</div>}
-          {handoff && <div className="mt-0.5 text-[12.5px] text-muted-foreground">Do it in the Browser tab. {agent} carries on when you press Continue.</div>}
-        </div>
-      </div>
-      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
-        <Button size="sm" variant="ghost" className="h-8" disabled={busy} onClick={() => void answer(false)}>
-          {handoff ? 'Stop the task' : 'Deny'}
-        </Button>
-        {!handoff && request.rule && request.ruleLabel && (
-          <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => void answer(true, true)} title={request.rule}>
-            {request.ruleLabel.replace(/`/g, '')}
-          </Button>
-        )}
-        <Button size="sm" className="h-8 min-w-20" disabled={busy} onClick={() => void answer(true)}>
-          {handoff ? 'Continue' : 'Allow'}
-        </Button>
-      </div>
-    </div>
-  )
-}
+import { cn } from '@/lib/utils'
 
 function PlanMark({ status }: { status: PlanItem['status'] }) {
   if (status === 'done') return <Check className="size-3.5 text-muted-foreground" />
@@ -163,28 +93,18 @@ function currentPlan(parts: Part[]): PlanItem[] {
  */
 export { PlanMark }
 
+/**
+ * What's worth knowing right above the message box while an agent works: its plan, and a
+ * follow-up you queued. Nothing at all when there's neither.
+ */
 export function ComposerTray({ running, onEditQueued }: { running: boolean; onEditQueued: (q: { text: string; attachments: Attachment[] }) => void }) {
   const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
   const setQueued = useThreads((s) => s.setQueued)
   const last = thread?.messages.at(-1)
   const live = running && last?.role === 'assistant' && last.status === 'running' ? last : undefined
-  const agent = live?.plan ? PROVIDERS[live.plan.provider].name : 'The agent'
-  const pending = live ? (live.parts.filter((p) => p.kind === 'approval' && p.state === 'pending') as Approval[]) : []
   const plan = live ? currentPlan(live.parts) : []
   const queued = thread?.queued
-  const root = thread?.messages.length ? thread.workspace : (useApp.getState().settings?.workspace ?? null)
-  const [branch, setBranch] = useState('')
-  useEffect(() => {
-    if (!root) return setBranch('')
-    let alive = true
-    void window.worky.fs.branch(root).then((b) => alive && setBranch(b === 'HEAD' ? '' : b))
-    return () => {
-      alive = false
-    }
-  }, [root, running])
-  const now = useTick(running)
   const rows = [
-    ...pending.map((p) => <ApprovalRow key={p.request.id} part={p} agent={agent} />),
     ...(plan.length > 1 ? [<PlanRow key="plan" items={plan} />] : []),
     ...(queued && thread
       ? [
@@ -201,24 +121,6 @@ export function ComposerTray({ running, onEditQueued }: { running: boolean; onEd
         ]
       : [])
   ]
-  return (
-    <div>
-      {rows.length > 0 && <div className="divide-y divide-border/60 border-b border-border/60">{rows}</div>}
-      <div className="flex h-9 items-center gap-0.5 px-1.5 text-[12.5px] text-muted-foreground">
-        <WorkspaceMenu compact />
-        {branch && (
-          <span className="flex min-w-0 items-center gap-1.5 px-2" title={`Branch ${branch}`}>
-            <GitBranch className="size-3.5 shrink-0" />
-            <span className="truncate">{branch}</span>
-          </span>
-        )}
-        <div className="flex-1" />
-        {live && (
-          <span className="flex shrink-0 items-center gap-1.5 px-2.5 tabular-nums">
-            {pending.length ? 'Waiting for you' : `Working · ${formatDuration(Math.max(0, now - live.createdAt))}`}
-          </span>
-        )}
-      </div>
-    </div>
-  )
+  if (!rows.length) return null
+  return <div className="tray-rows divide-y divide-border/60">{rows}</div>
 }
