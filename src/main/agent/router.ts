@@ -63,14 +63,19 @@ export function classify(prompt: string, mode: WorkMode): Classification {
 
   let category: TaskCategory
   let fallback = false
+  // "Refactor this function" is everyday code; architecture means the whole system.
+  const smallScope = /\b(this|the|a|one|my) (function|method|file|component|class|hook|line|test|loop|query|module)\b/i.test(p)
+  const bigScope = /\b(architect(ure)?|system design|monorepo|scal(e|ability)|across the|entire|whole|from scratch|migrat(e|ion))\b/i.test(p)
   if (has('url') || has('browser') || (has('site') && has('act') && !has('debug'))) category = 'browser'
-  else if (has('architecture')) category = 'architecture'
+  else if (has('architecture') && (bigScope || !smallScope)) category = 'architecture'
   else if (has('debug') && (has('code') || mode === 'code')) category = 'debug'
   else if (has('code')) category = 'code'
   else if (has('files')) category = 'files'
   else if (has('research')) category = 'research'
   else if (has('writing')) category = 'writing'
-  else if (p.length < 90 && /\?\s*$/.test(p)) (category = 'quick'), (fallback = true)
+  else if (has('architecture')) category = 'code'
+  else if (p.length < 90 && /\?\s*$/.test(p) && !(mode === 'code' && /\b(this|the|my|our) (repo|project|code ?base|app|codebase)\b/i.test(p))) (category = 'quick'), (fallback = true)
+  else if (/\b(this|the|my|our) (repo|project|code ?base|codebase)\b/i.test(p)) category = 'code'
   else (category = mode === 'code' ? 'code' : 'writing'), (fallback = true)
 
   const base: Record<TaskCategory, number> = {
@@ -156,6 +161,20 @@ const CATEGORY_LABEL: Record<TaskCategory, string> = {
   files: 'Files & documents'
 }
 
+/** Agents whose models can't look at images. */
+const NO_VISION: ProviderId[] = ['deepseek']
+
+/**
+ * The model Auto picks inside an agent, or undefined for the agent's own default. Only for agents
+ * whose model names are stable aliases (Claude Code resolves them to the newest version).
+ */
+export function modelTier(provider: ProviderId, category: TaskCategory, effort: EffortLevel): string | undefined {
+  if (provider !== 'claude') return undefined
+  if (category === 'quick' && effort === 'low') return 'haiku'
+  if (category === 'architecture' || effort === 'xhigh' || effort === 'max') return 'opus'
+  return undefined
+}
+
 export function rankProviders(category: TaskCategory, available: ProviderId[]): ProviderId[] {
   return RANKING[category].filter((p) => available.includes(p))
 }
@@ -178,6 +197,10 @@ export function planRun(
     local?: { model: string; label: string; agents: ProviderId[] }
     /** The local server isn't answering: use the agents' own models. */
     noLocal?: boolean
+    /** An agent that failed on this kind of work in the last little while: Auto tries others first. */
+    failed?: (p: ProviderId, category: TaskCategory) => boolean
+    /** Auto may pick a lighter or stronger model inside an agent (off after a model was refused). */
+    tierModels?: boolean
   } = {}
 ): RunPlan | null {
   const pool = available.filter((p) => !exclude.includes(p))
@@ -187,8 +210,11 @@ export function planRun(
   // An agent at 90%+ of its plan limit is only Worky's choice when nothing else can take the task,
   // so a long run doesn't stop halfway on a limit.
   const heat = (p: ProviderId) => needs.pressure?.(p) ?? 0
-  const roomy = (mcpPool.length ? mcpPool : pool).filter((p) => heat(p) < HOT)
-  const autoPool = roomy.length ? roomy : mcpPool.length ? mcpPool : pool
+  // An agent that can't see images is a poor pick for a message with images attached.
+  const seeing = req.images?.length ? mcpPool.filter((p) => !NO_VISION.includes(p)) : mcpPool
+  const base = seeing.length ? seeing : mcpPool
+  const roomy = (base.length ? base : pool).filter((p) => heat(p) < HOT)
+  const autoPool = roomy.length ? roomy : base.length ? base : pool
   const hot = pool.filter((p) => heat(p) >= HOT && !autoPool.includes(p))
 
   const mode = req.workMode ?? settings.workMode
@@ -220,11 +246,16 @@ export function planRun(
     provider = req.lastProvider
     why = 'continuing the same conversation'
   } else {
-    provider = rankProviders(cls.category, autoPool)[0] ?? autoPool[0]
+    const ranked = rankProviders(cls.category, autoPool)
+    // Agents that just failed at this kind of work go to the back of the line.
+    const fresh = needs.failed ? ranked.filter((p) => !needs.failed!(p, cls.category)) : ranked
+    provider = fresh[0] ?? ranked[0] ?? autoPool[0]
     why = needs.connectors && mcpPool.length < pool.length ? 'it can use your connected apps' : WHY[cls.category]
-    const ranked = rankProviders(cls.category, pool)
-    const skipped = req.lastProvider && hot.includes(req.lastProvider) ? req.lastProvider : hot.find((p) => ranked.indexOf(p) < ranked.indexOf(provider))
+    const all = rankProviders(cls.category, pool)
+    const skipped = req.lastProvider && hot.includes(req.lastProvider) ? req.lastProvider : hot.find((p) => all.indexOf(p) < all.indexOf(provider))
     if (skipped) why += ` (${PROVIDERS[skipped].name} is at ${Math.round(heat(skipped))}% of its plan limit)`
+    else if (fresh[0] && ranked[0] && fresh[0] !== ranked[0]) why += ` (${PROVIDERS[ranked[0]].name} just failed at this)`
+    if (req.images?.length && seeing.length < mcpPool.length) why += ', and it can see your images'
     if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
   }
 
@@ -242,6 +273,16 @@ export function planRun(
     /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
   let model = settings.providers[provider].model || undefined
   if (needs.noLocal && model?.startsWith('local:')) model = undefined
+  // On Auto with the agent's default model, match the model to the task: a light one for quick
+  // answers, the strongest for architecture and very hard work. A refused model falls back.
+  let autoModel = false
+  if (requested === 'auto' && !model && needs.tierModels !== false) {
+    const tier = modelTier(provider, cls.category, effort)
+    if (tier) {
+      model = tier
+      autoModel = true
+    }
+  }
   // Quick questions on Auto can go to a model on this computer: free, private, no plan usage.
   // Only for short chats with no web, apps or images, which small local models handle well.
   const quickLocal =
@@ -272,6 +313,7 @@ export function planRun(
     model,
     category: cls.category,
     browserTools,
+    ...(autoModel ? { autoModel } : {}),
     reason: `${CATEGORY_LABEL[cls.category]} → ${PROVIDERS[provider].name} · ${why}. ${effortWhy}.`
   }
 }

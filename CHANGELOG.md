@@ -2,6 +2,28 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.8.0
+
+### Who you're talking to
+- **About panel.** Click the name at the top of a chat to see who's working on it, like a contact's profile in a messenger. It shows their face and status ("Working…", "Needs your OK", "Next run tomorrow, 8:30 AM"), one-click actions, what the bot does, which model and project it uses, the agent's plan, its recent runs, the files it changed (click one to review it), the apps it used, and what the chat cost in time and tokens.
+- **Chats no longer look like bots.** Only Worky and your bots are the mascot. A chat's face is the mark of the model that last answered.
+- **Make it a bot.** Turn any chat into a bot from its menu or the About panel: the chat becomes the bot's own, its first request becomes the bot's task, and its model and project carry over.
+
+### Models, by name
+- The model menu lists models by name with their maker's mark (Claude Opus 5.5, GPT-6.2 Sol, Gemini, DeepSeek Chat and others), with the agent that runs each one as a quiet note. Replies are signed the same way.
+- The menu now has two clear parts: **Thinking** (Auto, Fast, Expert, Heavy) and **Model**.
+
+### A smarter Auto
+- **Auto picks the model too.** Quick answers go to a light model and architecture or very hard work to the strongest one, unless you've chosen a model yourself. If your plan doesn't include that model, the run carries on with your default.
+- **Reads your request better.** Refactoring one function is everyday code, not an architecture job, and "how does auth work in this repo?" is a code question, not small talk.
+- **Images go to agents that can see them.**
+- **Learns from failures.** An agent that just failed at a kind of work steps back for a while, and Auto says why it chose another.
+
+### Polish
+- No more stray dots beside the mascot on the sidebar's big tiles.
+- Gentler focus rings, and no ring left on a header button after you click it.
+- Chat previews show link text instead of raw file paths, and say "Failed" when a run failed.
+
 ## 0.7.0
 
 ### A new Worky

@@ -219,6 +219,8 @@ export interface RunPlan {
   browserTools: boolean
   /** The model runs on this computer (Ollama or LM Studio), not the agent's cloud. */
   local?: 'ollama' | 'lmstudio'
+  /** Auto chose this model for the task (not your setting); a refusal falls back to the default. */
+  autoModel?: boolean
 }
 
 export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'writing' | 'files'

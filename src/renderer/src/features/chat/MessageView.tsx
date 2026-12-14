@@ -4,6 +4,7 @@ import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
 import { ProviderIcon } from '@/components/brand'
+import { ModelIcon, modelName } from '@/components/model-icon'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -217,7 +218,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
   const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
 
   const waitingForWords = running && blocks.every((b) => b.kind !== 'text')
-  const agentName = plan ? PROVIDERS[plan.provider].name : null
+  const agentName = plan ? (plan.local ? (plan.modelLabel ?? 'Local model') : modelName(plan.provider, plan.modelLabel)) : null
   return (
     <div className="group/msg flex flex-col items-start gap-1.5">
       {blocks.map((b, i) =>
@@ -297,7 +298,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="mr-1 flex cursor-default items-center gap-1.5">
-                <ProviderIcon id={plan.provider} size={13} />
+                <ModelIcon provider={plan.provider} model={plan.model} label={plan.modelLabel} size={13} />
                 <span>{agentName}</span>
                 {running ? (
                   <span className="tabular-nums">
@@ -314,8 +315,8 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
-              {plan.modelLabel ? `${plan.modelLabel}${SEP}` : ''}
-              {plan.local ? 'On this computer' : `${EFFORT_META[plan.effort].label} effort`}
+              {plan.local ? 'On this computer' : `Via ${PROVIDERS[plan.provider].name}${SEP}${EFFORT_META[plan.effort].label} effort`}
+              {plan.autoModel ? `${SEP}Auto picked this model` : ''}
               {plan.reason ? `. ${plan.reason}` : ''}
             </TooltipContent>
           </Tooltip>

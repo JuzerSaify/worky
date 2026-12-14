@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { FolderTree, Globe, Layers, Plus, X } from '@/components/icons'
+import { FolderTree, Globe, Info, Layers, Plus, X } from '@/components/icons'
 import { useApp, type PanelTab } from '@/store/app'
 import { useThreads } from '@/store/threads'
+import { useBots } from '@/store/bots'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn, isMac } from '@/lib/utils'
@@ -9,8 +10,10 @@ import { MIN_PANEL, panelLayout, useWindowWidth } from '@/lib/layout'
 import { AgentBrowser } from './AgentBrowser'
 import { FilesTab } from './FilesTab'
 import { ArtifactsTab } from '../artifacts/ArtifactsTab'
+import { AboutTab } from './AboutTab'
 
 const META: Record<PanelTab, { icon: ReactNode; label: string; hint: string }> = {
+  agent: { icon: <Info />, label: 'About', hint: 'Who works here, what it did and what it cost' },
   browser: { icon: <Globe />, label: 'Browser', hint: 'The browser agents drive while you watch' },
   files: { icon: <FolderTree />, label: 'Files', hint: 'This project’s files and what agents changed' },
   artifacts: { icon: <Layers />, label: 'Artifacts', hint: 'Pages, apps, diagrams and docs agents made' }
@@ -24,6 +27,8 @@ function useTabTitle(tab: PanelTab): string {
   const preview = useApp((s) => s.preview?.path)
   const diff = useApp((s) => s.diff?.path)
   const sel = useApp((s) => s.artifactSel)
+  const botId = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
+  const botName = useBots((s) => (botId ? s.bots[botId]?.name : undefined))
   const artifactTitle = useThreads((s) => {
     const t = s.activeId ? s.threads[s.activeId] : undefined
     if (!t?.artifacts) return undefined
@@ -31,6 +36,7 @@ function useTabTitle(tab: PanelTab): string {
     const chosen = sel && sel.threadId === t.id ? t.artifacts[sel.id] : list.sort((a, b) => b.updatedAt - a.updatedAt)[0]
     return chosen?.title
   })
+  if (tab === 'agent') return botName ?? 'About'
   if (tab === 'browser') {
     if (!page || page.url === 'about:blank' || !page.url) return 'New tab'
     try {
@@ -176,7 +182,7 @@ export function AgentPanel() {
             <Tab key={t} tab={t} active={t === current} />
           ))}
         </nav>
-        {tabs.length < 3 && (
+        {tabs.length < 4 && (
           <OpenMenu
             trigger={
               <Button variant="ghost" size="icon-sm" className="no-drag shrink-0 text-muted-foreground" aria-label="Open a tab">
@@ -195,6 +201,11 @@ export function AgentPanel() {
         {!current && (
           <div className="absolute inset-0">
             <Empty />
+          </div>
+        )}
+        {current === 'agent' && (
+          <div className="absolute inset-0">
+            <AboutTab />
           </div>
         )}
         {current === 'artifacts' && (

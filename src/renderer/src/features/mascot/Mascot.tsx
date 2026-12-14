@@ -204,6 +204,8 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
   const detail = size >= 40
   /** Below 40px it's an avatar: cropped to the body, no shadow, no hands. */
   const compact = !detail
+  /** Hands only where there's room to read them as hands; on a 58px tile they're stray dots. */
+  const hands = size >= 72
 
   // A small hop whenever the mood changes, so the change reads.
   useEffect(() => {
@@ -397,7 +399,7 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
       mouth.current?.setAttribute('opacity', f(Math.max(0, Math.min(1, mOp))))
 
       // Hands: hidden at rest, they pop out for gestures.
-      if (detail) {
+      if (hands) {
         let L1: [number, number, number] = [18, 86, 0]
         let R1: [number, number, number] = [102, 86, 0]
         switch (p.hands) {
@@ -468,7 +470,7 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
       if (track && --listening === 0) window.removeEventListener('pointermove', onMove)
     }
     // A still mascot redraws when its mood changes; a moving one reads the mood from a ref.
-  }, [track, still, look, detail, shape, still ? shown : null])
+  }, [track, still, look, detail, hands, shape, still ? shown : null])
 
   const poke = () => {
     if (!interactive) return
@@ -533,7 +535,7 @@ export function Mascot({ size = 96, mood = 'idle', look = 'pebble', hue, track =
             <circle cx={dx} cy={dy} r={compact ? 6 : 4.6} fill={STATUS[shown]} stroke="var(--m-eye)" strokeWidth="2.2" style={{ transition: 'fill 400ms' }} />
           </g>
         )}
-        {detail && (
+        {hands && (
           <>
             <circle ref={handL} r="0" fill="var(--m-body)" stroke="var(--m-eye)" strokeWidth="2.2" />
             <circle ref={handR} r="0" fill="var(--m-body)" stroke="var(--m-eye)" strokeWidth="2.2" />

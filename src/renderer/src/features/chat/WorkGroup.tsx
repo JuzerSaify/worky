@@ -89,7 +89,7 @@ export function toolIcon(name: string): ReactNode {
 }
 
 /** A connected app's own logo, at the size of a step icon. */
-function AppMark({ id }: { id: string }) {
+export function AppMark({ id }: { id: string }) {
   const custom = useConnectors((s) => s.custom)
   const def = appById(id, custom) ?? { id, name: id, category: 'automation' as const, description: '', url: '', auth: 'oauth' as const, docs: '' }
   return <ConnectorLogo def={def} size={16} />

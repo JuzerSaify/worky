@@ -79,3 +79,47 @@ describe('web detection', () => {
     expect(classify('bump the version in package.json', 'code').category).not.toBe('browser')
   })
 })
+
+describe('smarter Auto', () => {
+  it('treats a refactor of one function as code, and a whole-system refactor as architecture', () => {
+    expect(classify('Refactor this function to use async/await', 'code').category).toBe('code')
+    expect(classify('Refactor the whole app to the new router', 'code').category).toBe('architecture')
+  })
+
+  it('treats a short question about this repo as a code question in a project', () => {
+    expect(classify('How does auth work in this repo?', 'code').category).toBe('code')
+    expect(classify('What does HTTP 418 mean?', 'code').category).toBe('quick')
+  })
+
+  it('picks a light Claude model for quick answers and the strongest for architecture', () => {
+    const s = settings({ defaultProvider: 'auto', effort: 'auto' })
+    const quick = planRun(req('What does HTTP 418 mean?', { workMode: 'cowork' }), s, ['claude'])!
+    expect(quick.model).toBe('haiku')
+    expect(quick.autoModel).toBe(true)
+    const arch = planRun(req('Migrate the entire codebase to a monorepo, carefully'), s, ['claude'])!
+    expect(arch.model).toBe('opus')
+  })
+
+  it('never overrides a model you picked, an agent you picked, or after a model was refused', () => {
+    const pinned = settings({ defaultProvider: 'auto', effort: 'auto' })
+    pinned.providers = { ...pinned.providers, claude: { ...pinned.providers.claude, model: 'sonnet' } }
+    expect(planRun(req('Migrate the entire codebase to a monorepo'), pinned, ['claude'])!.model).toBe('sonnet')
+    const picked = planRun(req('Migrate the entire codebase to a monorepo'), settings({ defaultProvider: 'claude' }), ['claude'])!
+    expect(picked.model).toBeUndefined()
+    const refused = planRun(req('Migrate the entire codebase to a monorepo'), settings({ defaultProvider: 'auto' }), ['claude'], [], undefined, { tierModels: false })!
+    expect(refused.model).toBeUndefined()
+  })
+
+  it("doesn't send images to an agent that can't see them", () => {
+    const plan = planRun(req('What is in this picture?', { workMode: 'cowork', images: ['/tmp/a.png'] }), settings({ defaultProvider: 'auto' }), ['deepseek', 'claude'])!
+    expect(plan.provider).toBe('claude')
+  })
+
+  it('tries another agent first when the best one just failed at this kind of work', () => {
+    const plan = planRun(req('Add a settings page component in React'), settings({ defaultProvider: 'auto' }), ['claude', 'codex'], [], undefined, {
+      failed: (p, c) => p === 'claude' && c === 'code'
+    })!
+    expect(plan.provider).toBe('codex')
+    expect(plan.reason).toContain('just failed')
+  })
+})

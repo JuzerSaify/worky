@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Brain, Check, ChevronDown, ExternalLink, Folder, FolderOpen, MessageSquare, Pencil, Rocket, Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Zap } from '@/components/icons'
 import { useThreads } from '@/store/threads'
 import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS, type Autonomy, type EffortMode } from '@shared/types'
+import { PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
 import { cn, folderName, shortPath } from '@/lib/utils'
 import {
@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger
 } from './ui/dropdown-menu'
 import { Button } from './ui/button'
-import { ProviderIcon } from './brand'
+import { ModelIcon, modelName } from './model-icon'
 
 function Row({ icon, title, detail, selected }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; selected?: boolean }) {
   return (
@@ -112,7 +112,7 @@ export const AUTONOMY_META: Record<Autonomy, { label: string; description: strin
 }
 
 /** How freely agents act, as the composer shows it. */
-const AUTONOMY_CHIP: Record<Autonomy, string> = { readonly: 'Read only', balanced: 'Ask me first', full: 'Approve for me' }
+export const AUTONOMY_CHIP: Record<Autonomy, string> = { readonly: 'Read only', balanced: 'Ask me first', full: 'Approve for me' }
 
 /** Approval mode, beside + in the composer: ask before risky steps, approve everything, or read only. */
 export function AutonomyChip() {
@@ -141,50 +141,90 @@ export function AutonomyChip() {
 
 /** The Grok-style modes: one choice for how hard to think, mapped onto effort. */
 export const MODES: { id: EffortMode; label: string; detail: string; icon: ReactNode }[] = [
-  { id: 'auto', label: 'Auto', detail: 'Picks the agent and effort for each task', icon: <Sparkles /> },
+  { id: 'auto', label: 'Auto', detail: 'Thinks as hard as each task needs', icon: <Sparkles /> },
   { id: 'low', label: 'Fast', detail: 'Quick answers at the lowest cost', icon: <Zap /> },
   { id: 'high', label: 'Expert', detail: 'Thinks harder on tough problems', icon: <Brain /> },
   { id: 'max', label: 'Heavy', detail: 'Maximum reasoning for the hardest work', icon: <Rocket /> }
 ]
 const MODE_LABEL: Record<EffortMode, string> = { auto: 'Auto', low: 'Fast', medium: 'Balanced', high: 'Expert', xhigh: 'Expert+', max: 'Heavy' }
 
-/** One control for mode and agent, like the mode switch in the Grok app. */
-export function ModePicker() {
+/** Models from each agent you can use, by name: the agent's default first, then up to four more. */
+function useModelChoices() {
   const settings = useApp((s) => s.settings)!
   const providers = useApp((s) => s.providers)
+  const catalogs = useApp((s) => s.models)
+  const agents = PROVIDER_IDS.filter((id) => providers[id]?.installed && settings.providers[id]?.enabled)
+  return agents.flatMap((id) => {
+    const list = (catalogs[id]?.models ?? []).filter((m) => !m.isDefault && !m.id.startsWith('local:'))
+    const seen = new Set<string>()
+    const unique = list.filter((m) => (seen.has(m.label) ? false : (seen.add(m.label), true))).slice(0, 4)
+    return unique.length ? unique.map((m) => ({ provider: id, id: m.id, label: m.label, detail: m.description })) : [{ provider: id, id: '', label: '', detail: undefined }]
+  })
+}
+
+/**
+ * One control for how hard to think and which model, like the mode switch in the Grok app.
+ * Models are listed by name with their maker's mark; the agent that runs one is a quiet note.
+ */
+export function ModePicker() {
+  const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   const openSettings = useApp((s) => s.openSettings)
-  const agents = PROVIDER_IDS.filter((id) => providers[id]?.installed && settings.providers[id]?.enabled)
+  const catalogs = useApp((s) => s.models)
+  const choices = useModelChoices()
   const agent = settings.defaultProvider
-  const label = MODE_LABEL[settings.effort] ?? 'Auto'
+  const modelId = agent !== 'auto' ? (settings.providers[agent]?.model ?? '') : ''
+  const modelLabel = agent !== 'auto' ? catalogs[agent]?.models.find((m) => m.id === modelId && !m.isDefault)?.label : undefined
+  const mode = MODE_LABEL[settings.effort] ?? 'Auto'
+  const name = agent !== 'auto' ? modelName(agent, modelLabel) : ''
+  const label = agent === 'auto' ? mode : settings.effort === 'auto' ? name : `${mode} · ${name}`
+  const pick = (provider: ProviderId, id: string) =>
+    void update({ defaultProvider: provider, providers: { ...settings.providers, [provider]: { ...settings.providers[provider], model: id } } })
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className={cn(pill, 'gap-1.5 pr-2 pl-3 text-foreground/85')} aria-label={`Mode: ${label}${agent !== 'auto' ? `, ${PROVIDERS[agent].name}` : ''}`}>
-          {agent !== 'auto' && <ProviderIcon id={agent} size={14} />}
-          <span>{agent !== 'auto' ? `${label} · ${PROVIDERS[agent].name}` : label}</span>
-          <ChevronDown className="size-3.5 opacity-60" />
+        <Button variant="ghost" className={cn(pill, 'max-w-[240px] gap-1.5 pr-2 pl-3 text-foreground/85')} aria-label={`Mode: ${label}`}>
+          {agent !== 'auto' && <ModelIcon provider={agent} model={modelId} label={modelLabel} size={14} />}
+          <span className="truncate">{label}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top" sideOffset={8} className="w-72 rounded-2xl p-1.5">
+      <DropdownMenuContent align="end" side="top" sideOffset={8} className="max-h-[min(560px,var(--radix-dropdown-menu-content-available-height))] w-76 overflow-y-auto rounded-2xl p-1.5">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Thinking</DropdownMenuLabel>
         {MODES.map((m) => (
           <DropdownMenuItem key={m.id} className="gap-3 rounded-xl py-2" onSelect={() => void update({ effort: m.id })}>
             <Row icon={<span className="text-muted-foreground [&_svg]:size-4">{m.icon}</span>} title={m.label} detail={m.detail} selected={settings.effort === m.id} />
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Agent</DropdownMenuLabel>
-        <DropdownMenuItem className="gap-3 rounded-xl py-1.5" onSelect={() => void update({ defaultProvider: 'auto' })}>
-          <Row icon={<Sparkles className="size-4 text-muted-foreground" />} title="Best for each task" selected={agent === 'auto'} />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Model</DropdownMenuLabel>
+        <DropdownMenuItem
+          className="gap-3 rounded-xl py-2"
+          onSelect={() =>
+            // Back to Auto: the model this menu pinned goes back to the agent's default, so Auto can match models to tasks.
+            void update(agent === 'auto' ? { defaultProvider: 'auto' } : { defaultProvider: 'auto', providers: { ...settings.providers, [agent]: { ...settings.providers[agent], model: '' } } })
+          }
+        >
+          <Row icon={<Sparkles className="size-4 text-muted-foreground" />} title="Auto" detail="The best model for each task" selected={agent === 'auto'} />
         </DropdownMenuItem>
-        {agents.map((id) => (
-          <DropdownMenuItem key={id} className="gap-3 rounded-xl py-1.5" onSelect={() => void update({ defaultProvider: id })}>
-            <Row icon={<ProviderIcon id={id} size={16} />} title={PROVIDERS[id].name} selected={agent === id} />
+        {choices.map((c) => (
+          <DropdownMenuItem key={`${c.provider}:${c.id}`} className="gap-3 rounded-xl py-1.5" onSelect={() => pick(c.provider, c.id)}>
+            <Row
+              icon={<ModelIcon provider={c.provider} model={c.id} label={c.label} size={16} />}
+              title={
+                <span className="flex items-baseline gap-1.5">
+                  <span className="truncate">{modelName(c.provider, c.label)}</span>
+                  <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">{PROVIDERS[c.provider].name}</span>
+                </span>
+              }
+              selected={agent === c.provider && modelId === c.id}
+            />
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="rounded-xl text-[13px] text-muted-foreground" onSelect={() => openSettings('agents')}>
-          <Settings2 /> Models, keys and subscriptions…
+          <Settings2 /> More models, keys and plans…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

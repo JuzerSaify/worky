@@ -81,7 +81,7 @@ function QueuedRow({ queued, running, onEdit, onRemove }: { queued: { text: stri
 }
 
 /** The latest plan in the running reply, if the agent keeps one. */
-function currentPlan(parts: Part[]): PlanItem[] {
+export function currentPlan(parts: Part[]): PlanItem[] {
   const last = [...parts].reverse().find((p): p is { kind: 'tool'; tool: ToolCall } => p.kind === 'tool' && /^(Update plan|Read plan)$/.test(plainToolName(p.tool.name)))
   return last ? parsePlan(last.tool) : []
 }

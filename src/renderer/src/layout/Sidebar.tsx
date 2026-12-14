@@ -27,12 +27,13 @@ import {
   Cpu,
   Palette
 } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS, type ThemePref } from '@shared/types'
+import { PROVIDER_IDS, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { activeRunFor, useThreads, waitingOnUser, type Thread } from '@/store/threads'
+import { activeRunFor, agentOf, lastPlanOf, useThreads, waitingOnUser, type Thread } from '@/store/threads'
 import { botList, scheduleLabel, useBots, type Bot } from '@/store/bots'
+import { exportChat, makeBotFromChat } from '@/lib/chat'
 import { Logo, UserAvatar } from '@/components/brand'
+import { ChatAvatar } from '@/components/chat-avatar'
 import { Mascot } from '@/features/mascot/Mascot'
 import { useAgentMood } from '@/features/mascot/mood'
 import { BotTile } from '@/features/bots/BotTile'
@@ -63,10 +64,13 @@ function previewOf(t: Thread | undefined): string {
   const m = t?.messages.at(-1)
   if (!m) return ''
   if (m.role === 'assistant' && m.status === 'running') return 'Working…'
-  if (m.role === 'assistant' && m.error && !m.text) return 'Something went wrong'
+  if (m.role === 'assistant' && (m.error || m.status === 'error') && !m.text) return 'Failed'
   if (m.role === 'assistant' && m.status === 'canceled' && !m.text) return 'Stopped'
   const text = m.text
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<(?:https?|file):[^>\s]+>/g, 'a link')
+    .replace(/\b(?:file:\/\/\/?|https?:\/\/)\S+/g, 'a link')
     .replace(/[#>*_`~|[\]]+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -74,7 +78,7 @@ function previewOf(t: Thread | undefined): string {
 }
 
 type Row =
-  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null }
+  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null; agent: ProviderId | null; model: string; label: string }
   | { kind: 'bot'; bot: Bot; at: number }
 
 /**
@@ -102,7 +106,7 @@ function useRows(): Row[] {
   const key = useThreads((s) =>
     Object.values(s.threads)
       .filter((t) => t.messages.length > 0 && !t.botId && !t.private)
-      .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t)].join('\u0001'))
+      .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t), agentOf(t) ?? '', lastPlanOf(t)?.model ?? '', lastPlanOf(t)?.modelLabel ?? ''].join('\u0001'))
       .join('\u0002')
   )
   const botAt = useThreads((s) =>
@@ -117,8 +121,20 @@ function useRows(): Row[] {
       .filter(({ b }) => !b.pinned)
       .map(({ b, at }) => ({ kind: 'bot' as const, bot: b, at }))
     for (const line of key ? key.split('\u0002') : []) {
-      const [id, title, at, running, waiting, workspace, preview] = line.split('\u0001')
-      rows.push({ kind: 'chat', id, title, preview, at: Number(at), running: running === '1', waiting: waiting === '1', workspace: workspace || null })
+      const [id, title, at, running, waiting, workspace, preview, agent, model, label] = line.split('\u0001')
+      rows.push({
+        kind: 'chat',
+        id,
+        title,
+        preview,
+        at: Number(at),
+        running: running === '1',
+        waiting: waiting === '1',
+        workspace: workspace || null,
+        agent: (agent || null) as ProviderId | null,
+        model,
+        label
+      })
     }
     return rows.sort((a, b) => b.at - a.at)
   }, [key, botAt, bots])
@@ -508,25 +524,6 @@ function RowMenu({ onOpenChange, children }: { onOpenChange: (open: boolean) => 
   )
 }
 
-/** A chat as Markdown, for the "Export" action. */
-function chatMarkdown(threadId: string): { name: string; text: string } | null {
-  const t = useThreads.getState().threads[threadId]
-  if (!t) return null
-  const lines = [`# ${t.title}`, '', `_${new Date(t.createdAt).toLocaleString()}${t.workspace ? ` · ${t.workspace}` : ''}_`, '']
-  for (const m of t.messages) {
-    if (m.role === 'user') {
-      lines.push('## You', '', m.text)
-      for (const a of m.attachments ?? []) lines.push(`- ${a.image ? 'Image' : 'File'}: \`${a.path}\``)
-    } else {
-      const who = m.plan ? (PROVIDERS[m.plan.provider]?.name ?? 'Agent') : 'Agent'
-      lines.push(`## ${who}`, '', m.text || (m.error ? `_${m.error}_` : '_No reply_'))
-      if (m.changes?.length) lines.push('', `Changed: ${m.changes.map((c) => `\`${c.path}\``).join(', ')}`)
-    }
-    lines.push('')
-  }
-  return { name: `${t.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim() || 'chat'}.md`, text: lines.join('\n') }
-}
-
 const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kind: 'chat' }>; active: boolean }) {
   const setActive = useThreads((s) => s.setActive)
   const rename = useThreads((s) => s.rename)
@@ -571,7 +568,7 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
       active={active || menuOpen}
       onOpen={open}
       onRename={() => setEditing(true)}
-      face={<Mascot size={38} still mood={row.waiting ? 'waiting' : row.running ? 'working' : 'idle'} />}
+      face={<ChatAvatar agent={row.agent} model={row.model} label={row.label} size={38} />}
       title={row.title}
       preview={row.preview}
       waiting={row.waiting}
@@ -598,14 +595,10 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          <DropdownMenuItem
-            onSelect={async () => {
-              const md = chatMarkdown(row.id)
-              if (!md) return
-              const saved = await window.worky.artifact.save(md.name, md.text)
-              if (saved) toast({ title: 'Chat exported', description: saved, tone: 'success' })
-            }}
-          >
+          <DropdownMenuItem onSelect={() => makeBotFromChat(row.id)}>
+            <Robot /> Make it a bot
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportChat(row.id)}>
             <ArrowDownToLine /> Export as Markdown
           </DropdownMenuItem>
           <DropdownMenuSeparator />

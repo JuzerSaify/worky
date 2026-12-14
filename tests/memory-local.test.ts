@@ -179,11 +179,12 @@ describe('local models', () => {
 
   it('keeps real work, web tasks, picked agents and long chats on the cloud models', () => {
     const run = (prompt: string, over: object = {}, settings = DEFAULT_SETTINGS) => planRun({ runId: 'r', threadId: 't', prompt, ...over }, settings, ['claude', 'codex'], [], undefined, { local: quick })!
-    expect(run('Refactor the auth module to use sessions and add tests').model).toBeUndefined()
-    expect(run('what is on the front page of news.ycombinator.com right now?').model).toBeUndefined()
+    // Auto may pick a stronger cloud model for real work (Opus for a refactor), never a local one.
+    expect(run('Refactor the auth module to use sessions and add tests').model ?? '').not.toMatch(/^local:/)
+    expect(run('what is on the front page of news.ycombinator.com right now?').model ?? '').not.toMatch(/^local:/)
     expect(run('what does HTTP 418 mean?', {}, { ...DEFAULT_SETTINGS, defaultProvider: 'claude' }).model).toBeUndefined()
-    expect(run('what does HTTP 418 mean?', { history: Array(12).fill({ role: 'user', text: 'x' }) }).model).toBeUndefined()
-    expect(planRun({ runId: 'r', threadId: 't', prompt: 'what does HTTP 418 mean?' }, DEFAULT_SETTINGS, ['claude', 'codex'], [], undefined, { local: quick, noLocal: true })!.model).toBeUndefined()
+    expect(run('what does HTTP 418 mean?', { history: Array(12).fill({ role: 'user', text: 'x' }) }).model ?? '').not.toMatch(/^local:/)
+    expect(planRun({ runId: 'r', threadId: 't', prompt: 'what does HTTP 418 mean?' }, DEFAULT_SETTINGS, ['claude', 'codex'], [], undefined, { local: quick, noLocal: true })!.model ?? '').not.toMatch(/^local:/)
   })
 
   it('drops a local default model when its server is down, keeping the agent', () => {

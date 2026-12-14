@@ -3,7 +3,7 @@ import { useThreads } from './threads'
 import { toast as sonner } from 'sonner'
 import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
-export type PanelTab = 'artifacts' | 'files' | 'browser'
+export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser'
 export type SettingsSection = 'general' | 'preferences' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'about'
 
 interface Toast {
@@ -87,7 +87,7 @@ interface AppState {
 
 const LAYOUT_KEY = 'worky.layout.v1'
 
-const TABS: PanelTab[] = ['browser', 'files', 'artifacts']
+const TABS: PanelTab[] = ['agent', 'browser', 'files', 'artifacts']
 
 function readLayout(): { sidebarOpen: boolean; panelOpen: boolean; panelWidth: number; panelTabs: PanelTab[]; panelTab: PanelTab } {
   try {
@@ -228,7 +228,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setPanel(open, tab) {
     const tabs = get().panelTabs
-    if (open && tab) set({ panelOpen: true, panelTab: tab, panelTabs: tabs.includes(tab) ? tabs : [...tabs, tab] })
+    // About always sits first; with nothing open, the panel opens on About.
+    const pick = tab ?? (open && tabs.length === 0 ? 'agent' : undefined)
+    if (open && pick) set({ panelOpen: true, panelTab: pick, panelTabs: tabs.includes(pick) ? tabs : pick === 'agent' ? [pick, ...tabs] : [...tabs, pick] })
     else set({ panelOpen: open })
     saveLayout(get())
   },

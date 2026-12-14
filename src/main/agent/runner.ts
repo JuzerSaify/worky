@@ -221,7 +221,9 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     const needs: Parameters<typeof planRun>[5] = {
       connectors: connectorsMentioned(req.prompt, activeConnectorDefs()).length > 0,
       pressure: (p: ProviderId) => pressure(limitsFor(p)),
-      local: quickLocalModel(settings, available)
+      local: quickLocalModel(settings, available),
+      failed: (p, category) => (recentFailures.get(`${p}:${category}`) ?? 0) > Date.now() - FAIL_MEMORY,
+      tierModels: true
     }
     for (;;) {
       const plan = planRun(req, settings, available, tried, effortsFor, needs)
@@ -281,6 +283,14 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
         ;({ outcome, errors } = await execute(req, plan, run, send, bridge, { noSession: true }))
         if (outcome === 'stale') outcome = 'error'
       }
+      // Auto picked a model inside the agent and the agent refused it (not on this plan, say):
+      // run the same agent again on its own default model.
+      if ((outcome === 'retry' || outcome === 'error') && plan.autoModel && !run.canceled && !run.attemptText.trim() && /\bmodel\b/i.test(errors.join('\n'))) {
+        needs.tierModels = false
+        tried.splice(tried.indexOf(plan.provider), 1)
+        send({ type: 'notice', runId: req.runId, level: 'info', message: `${plan.modelLabel ?? 'That model'} isn't available to you in ${PROVIDERS[plan.provider].name}, so this runs on your default model.` })
+        continue
+      }
       if ((outcome === 'limit' || outcome === 'error' || outcome === 'stalled') && run.attemptText.trim()) {
         run.handoff = { from: PROVIDERS[plan.provider].name, why: outcome === 'limit' ? 'usage limit' : outcome === 'stalled' ? 'stopped responding' : 'error', text: clipMiddle(run.attemptText.trim(), 4000) }
       }
@@ -320,6 +330,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
           continue
         }
       }
+      if (outcome !== 'ok' && !run.canceled) recentFailures.set(`${plan.provider}:${plan.category}`, Date.now())
       for (const message of errors) send({ type: 'error', runId: req.runId, message })
       await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
       return
@@ -335,6 +346,10 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
     if (existsSync(cfg)) rmSync(cfg, { force: true })
   }
 }
+
+/** Agents that failed at a kind of work recently ("claude:debug" → when): Auto tries others first. */
+const recentFailures = new Map<string, number>()
+const FAIL_MEMORY = 20 * 60_000
 
 type Outcome = { outcome: 'ok' | 'error' | 'retry' | 'limit' | 'variant' | 'stale' | 'stalled'; errors: string[] }
 

@@ -15,7 +15,8 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 
 ## What it does
 
-- **Bots that keep working.** A bot is an agent that stays: a name and face, standing instructions, its agent and project, one ongoing chat, and an optional schedule (hourly, daily, weekdays or weekly). Start from a template like Morning brief or Code reviewer, or make your own.
+- **Bots that keep working.** A bot is an agent that stays: a name and face, standing instructions, its agent and project, one ongoing chat, and an optional schedule (hourly, daily, weekdays or weekly). Start from a template like Morning brief or Code reviewer, make your own, or turn any chat into a bot.
+- **See who's working.** Click a chat's name for its About panel: the bot or model, its status, plan, recent runs, the files it changed, the apps it used and what it cost.
 - **A companion, not just a chat box.** Worky's mascot, a small ink character drawn in code, greets you, follows your pointer and shows what your agents are doing, and every bot gets its own version of it; the home screen suggests what's worth doing next, with a daily brief when DeepSeek is set up. Private chats aren't saved and never touch memory.
 - **A super-agent that routes every task.** Worky reads each request, works out what kind of task it is (coding, debugging, architecture, research, browser, writing, files) and how hard it is, then sends it to the best agent you have installed at the right reasoning effort. You can also pick a mode (Auto, Fast, Expert or Heavy) and an agent yourself in the composer.
 - **Uses your existing plans.** Worky drives the official CLIs — `claude`, `codex`, `agy` and `opencode` — using the sessions you’re already signed in to. No API keys for them, no proxy, nothing leaves your machine except what those CLIs already send. DeepSeek is the one exception: it runs inside Worky with your own API key, kept encrypted in the system keychain.

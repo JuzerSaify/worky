@@ -104,6 +104,8 @@ interface ThreadState {
   remove(id: string): void
   /** Move a chat to another project (or none). Agents start fresh sessions there with the chat so far. */
   move(id: string, workspace: string | null): void
+  /** Hands a chat to a bot: it becomes that bot's ongoing chat. */
+  attachBot(id: string, botId: string): void
   setQueued(id: string, queued: { text: string; attachments: Attachment[] } | null): void
   /** Drop a message and everything after it (editing a message reruns from there). */
   truncateFrom(threadId: string, messageId: string): Message | undefined
@@ -216,6 +218,10 @@ export const useThreads = create<ThreadState>()(
         if (!t || t.workspace === workspace) return
         // Agent sessions belong to a folder, so the next turn starts a new one (with the chat handed over).
         set({ threads: { ...get().threads, [id]: { ...t, workspace, sessions: {}, updatedAt: Date.now() } } })
+      },
+      attachBot(id, botId) {
+        const t = get().threads[id]
+        if (t) set({ threads: { ...get().threads, [id]: { ...t, botId, updatedAt: Date.now() } } })
       },
       setQueued(id, queued) {
         const t = get().threads[id]
@@ -432,6 +438,23 @@ function dropPrivate(threads: Record<string, Thread>, leaving: string | null): R
 export function waitingOnUser(thread: Thread | undefined): boolean {
   const last = thread?.messages[thread.messages.length - 1]
   return Boolean(last?.status === 'running' && last.parts.some((p) => p.kind === 'approval' && p.state === 'pending'))
+}
+
+/** The last run's plan in a chat: which model answered, for its face. */
+export function lastPlanOf(t: Thread | undefined): RunPlan | undefined {
+  if (!t) return undefined
+  for (let i = t.messages.length - 1; i >= 0; i--) if (t.messages[i].plan) return t.messages[i].plan
+  return undefined
+}
+
+/** The agent that last answered in a chat: its avatar, and what the About panel shows. */
+export function agentOf(t: Thread | undefined): ProviderId | undefined {
+  if (!t) return undefined
+  for (let i = t.messages.length - 1; i >= 0; i--) {
+    const p = t.messages[i].plan?.provider
+    if (p) return p
+  }
+  return t.lastProvider
 }
 
 export function activeRunFor(thread: Thread | undefined): Message | undefined {
