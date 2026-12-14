@@ -1,11 +1,13 @@
-import { PanelLeftOpen, PanelRight, PanelRightClose, SquarePen } from '@/components/icons'
+import { Ghost, PanelRight, PanelRightClose, Pencil, Play } from '@/components/icons'
 import { useApp } from '@/store/app'
-import { useThreads } from '@/store/threads'
+import { useThreads, activeRunFor } from '@/store/threads'
+import { scheduleLabel, useBots } from '@/store/bots'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { BotTile } from '@/features/bots/BotTile'
 import { cn, isMac, hotkey } from '@/lib/utils'
-import { startNewTask } from '@/lib/run'
+import { runBot } from '@/lib/run'
 
 function IconTip({ label, kbd, children }: { label: string; kbd?: string; children: React.ReactElement }) {
   return (
@@ -19,49 +21,80 @@ function IconTip({ label, kbd, children }: { label: string; kbd?: string; childr
   )
 }
 
-/** Top bar of the chat column. Doubles as the window drag region. */
+/** Top bar of the main column. Doubles as the window drag region. */
 export function ChatHeader() {
   const sidebarOpen = useApp((s) => s.sidebarOpen)
-  const setSidebar = useApp((s) => s.setSidebar)
   const panelOpen = useApp((s) => s.panelOpen)
   const setPanel = useApp((s) => s.setPanel)
-  const title = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.title : undefined))
-  const hasMessages = useThreads((s) => (s.activeId ? (s.threads[s.activeId]?.messages.length ?? 0) > 0 : false))
+  const view = useApp((s) => s.view)
+  const privateMode = useApp((s) => s.privateMode)
+  const setPrivate = useApp((s) => s.setPrivateMode)
+  const setBotDialog = useApp((s) => s.setBotDialog)
+  const thread = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
+  const running = useThreads((s) => Boolean(s.activeId && activeRunFor(s.threads[s.activeId])))
+  const bot = useBots((s) => (thread?.botId ? s.bots[thread.botId] : undefined))
+  const hasMessages = (thread?.messages.length ?? 0) > 0
+  const home = view === 'chat' && !thread
 
   return (
-    <header
-      className={cn(
-        'drag flex h-12 shrink-0 items-center gap-1 px-3',
-        !sidebarOpen && isMac && 'pl-[82px]',
-        !panelOpen && !isMac && 'pr-[148px]'
+    <header className={cn('drag flex h-12 shrink-0 items-center gap-1.5 px-3', !sidebarOpen && isMac && 'pl-4', !panelOpen && !isMac && 'pr-[148px]')}>
+      {view === 'chat' && bot ? (
+        <div className="flex min-w-0 items-center gap-2.5 pl-1">
+          <BotTile bot={bot} size={26} />
+          <span className="truncate text-[14px] font-semibold">{bot.name}</span>
+          <span className="hidden truncate text-[12.5px] text-muted-foreground sm:inline">{scheduleLabel(bot)}</span>
+        </div>
+      ) : (
+        <div className="min-w-0 truncate px-2 text-[14px] font-medium">{view === 'chat' && hasMessages ? thread?.title : ''}</div>
       )}
-    >
-      {!sidebarOpen && (
+      {thread?.private && (
+        <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground">
+          <Ghost className="size-3.5" /> Private
+        </span>
+      )}
+      <div className="flex-1" />
+
+      {view === 'chat' && bot && (
         <>
-          <IconTip label="Open sidebar" kbd={hotkey('B')}>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setSidebar(true)} aria-label="Open sidebar">
-              <PanelLeftOpen />
+          <IconTip label={`Edit ${bot.name}`}>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setBotDialog({ id: bot.id })} aria-label={`Edit ${bot.name}`}>
+              <Pencil />
             </Button>
           </IconTip>
-          <IconTip label="New chat" kbd={hotkey('N')}>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={startNewTask} aria-label="New chat">
-              <SquarePen />
-            </Button>
-          </IconTip>
+          <Button variant="outline" size="sm" className="h-8 rounded-full px-3" disabled={running || !bot.task.trim()} onClick={() => runBot(bot, { show: true })}>
+            <Play /> Run now
+          </Button>
         </>
       )}
-      <div className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{hasMessages ? title : ''}</div>
-      <IconTip label={panelOpen ? 'Hide workspace' : 'Show workspace'} kbd={hotkey('J')}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={cn('text-muted-foreground', panelOpen && 'bg-accent text-foreground')}
-          onClick={() => setPanel(!panelOpen)}
-          aria-label="Toggle workspace panel"
-        >
-          {panelOpen ? <PanelRightClose /> : <PanelRight />}
-        </Button>
-      </IconTip>
+
+      {home && (
+        <IconTip label={privateMode ? 'Private chat is on: not saved, not remembered' : 'Private chat: not saved, not remembered'}>
+          <button
+            onClick={() => setPrivate(!privateMode)}
+            aria-pressed={privateMode}
+            className={cn(
+              'no-drag flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors',
+              privateMode ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            )}
+          >
+            <Ghost className="size-4" /> Private
+          </button>
+        </IconTip>
+      )}
+
+      {view === 'chat' && hasMessages && (
+        <IconTip label={panelOpen ? 'Hide workspace' : 'Show workspace'} kbd={hotkey('J')}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn('text-muted-foreground', panelOpen && 'bg-accent text-foreground')}
+            onClick={() => setPanel(!panelOpen)}
+            aria-label="Toggle workspace panel"
+          >
+            {panelOpen ? <PanelRightClose /> : <PanelRight />}
+          </Button>
+        </IconTip>
+      )}
     </header>
   )
 }

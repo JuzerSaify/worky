@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
-import { FolderOpen, FolderTree, Globe, MessageSquare, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun } from '@/components/icons'
+import { FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
+import { botList, useBots } from '@/store/bots'
+import { BotTile } from '@/features/bots/BotTile'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { hotkey } from '@/lib/utils'
-import { startNewTask } from '@/lib/run'
+import { openBot, startNewTask } from '@/lib/run'
 
 /** ⌘K: search chats and run commands (shadcn Command / cmdk). */
 export function CommandPalette() {
@@ -26,6 +28,7 @@ export function CommandPalette() {
     fn()
   }
   const app = useApp.getState()
+  const bots = botList(useBots((s) => s.bots))
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Search chats and commands" className="rounded-2xl sm:max-w-xl">
@@ -42,10 +45,34 @@ export function CommandPalette() {
             ))}
           </CommandGroup>
         )}
+        {bots.length > 0 && (
+          <CommandGroup heading="Bots">
+            {bots.map((b) => (
+              <CommandItem key={b.id} value={`bot ${b.name} ${b.id}`} onSelect={run(() => openBot(b))}>
+                <BotTile bot={b} size={18} />
+                <span className="truncate">{b.name}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
         <CommandSeparator />
         <CommandGroup heading="Actions">
           <CommandItem onSelect={run(startNewTask)}>
             <SquarePen /> New chat <CommandShortcut>{hotkey('N')}</CommandShortcut>
+          </CommandItem>
+          <CommandItem
+            onSelect={run(() => {
+              app.setPrivateMode(true)
+              startNewTask()
+            })}
+          >
+            <Ghost /> New private chat
+          </CommandItem>
+          <CommandItem onSelect={run(() => app.setView('bots'))}>
+            <Robot /> Bots
+          </CommandItem>
+          <CommandItem onSelect={run(() => app.setBotDialog({}))}>
+            <Plus /> New bot
           </CommandItem>
           <CommandItem
             onSelect={run(async () => {

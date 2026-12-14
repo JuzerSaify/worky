@@ -40,7 +40,9 @@ export const HELP: Record<ProviderId, HelpSpec> = {
     required: [['--format']],
     effort: '--variant',
     watch: ['--variant', '--model', '--session', '--auto', '--dangerously-skip-permissions', '--file']
-  }
+  },
+  // Runs in Worky itself against the API: there is no CLI help to read.
+  deepseek: { args: [], required: [], effort: '', watch: [] }
 }
 
 export function hasFlag(help: string, flag: string): boolean {

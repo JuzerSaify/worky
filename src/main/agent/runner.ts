@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
+import { PROVIDER_IDS, type AgentEvent, type ApprovalRequest, type ProviderId, type RunPlan, type RunRequest, type Settings } from '@shared/types'
 import { ADAPTERS, APPROVAL_TOOL, registerConnectors, type McpLaunch } from '../providers/adapters'
 import { hasPendingApproval, confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { detectProvider, ensureStatus } from '../providers/detect'
@@ -26,6 +26,7 @@ import { discoverSkills } from '../skills'
 import { skillsForAgent } from '@shared/skills'
 import { environmentLine, projectFacts } from './context'
 import { cachedLocalServers, localServers } from '../local'
+import { runDeepSeek } from './deepseek'
 import { LOCAL_AGENT_ORDER, LOCAL_LABEL, agentsForServer, parseLocalModelId } from '@shared/local'
 
 type Send = (e: AgentEvent) => void
@@ -33,6 +34,8 @@ type Send = (e: AgentEvent) => void
 interface ActiveRun {
   id: string
   proc?: SpawnedProcess
+  /** Stops an in-process agent (DeepSeek). */
+  abort?: AbortController
   canceled: boolean
   plan?: RunPlan
   cwd?: string
@@ -160,7 +163,7 @@ export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge):
   holdAwake()
   // "Remember that…" / "From now on…" in the person's own words: Worky saves it, whichever agent runs.
   const settingsNow = getSettings()
-  if (settingsNow.memory?.enabled !== false) {
+  if (settingsNow.memory?.enabled !== false && !req.private) {
     const wanted = explicitMemory(req.prompt, Boolean(req.cwd))
     if (wanted) {
       const saved = remember(wanted.text, wanted.scope, { project: req.cwd, source: 'user' })
@@ -382,6 +385,10 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const settings = getSettings()
     const status = await ensureStatus(plan.provider)
     if (!status.path) return resolve('retry')
+    if (plan.provider === 'deepseek') {
+      const outcome = await executeDeepSeek(req, plan, run, send, bridge, errors, used)
+      return resolve(outcome)
+    }
     const adapter = ADAPTERS[plan.provider]
     const cwd = req.cwd || homedir()
     run.cwd = cwd
@@ -401,7 +408,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     const recent = [req.prompt, ...(req.history ?? []).slice(-6).map((h) => h.text)].join('\n')
     const connectors = scopeConnectors(connected, recent, activeConnectorDefs(), plan.provider === 'claude')
     // Context every agent starts with: the machine and date, the project's facts, memory and skills.
-    const memoryOn = settings.memory?.enabled !== false
+    const memoryOn = settings.memory?.enabled !== false && !req.private
     const mem = memoryOn ? memoryForRun(req.cwd ?? null) : { global: [], project: [] }
     const [facts, skills] = await Promise.all([
       projectFacts(cwd, plan.provider).catch(() => ({ lines: [] as string[] })),
@@ -422,7 +429,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       userName: settings.userName,
       workyTools: useMcp,
       connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
-      projectInstructions: req.cwd ? settings.projects?.[req.cwd]?.instructions : undefined,
+      projectInstructions: extraInstructions(req, settings),
       otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
     })
     const fold = adapter.foldsContext({ argsSafe })
@@ -586,7 +593,89 @@ export function cancelRun(runId: string) {
   if (!run) return
   run.canceled = true
   endApprovals(runId)
+  run.abort?.abort()
   if (run.proc) killTree(run.proc.child)
+}
+
+/**
+ * DeepSeek runs inside Worky: the same brief, memory, skills and tools as the CLI agents, with
+ * the conversation so far folded into the prompt (the API keeps no session).
+ */
+async function executeDeepSeek(
+  req: RunRequest,
+  plan: RunPlan,
+  run: ActiveRun,
+  send: Send,
+  bridge: ToolBridge,
+  errors: string[],
+  used: { in: number; out: number; cached: number; cost: number; any: boolean }
+): Promise<Outcome['outcome']> {
+  const settings = getSettings()
+  const cwd = req.cwd || homedir()
+  run.cwd = cwd
+  const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
+  const connected = bridge.url ? await connectorsForRun().catch(() => []) : []
+  registerConnectors(connected)
+  const recent = [req.prompt, ...(req.history ?? []).slice(-6).map((h) => h.text)].join('\n')
+  const connectors = scopeConnectors(connected, recent, activeConnectorDefs(), false)
+  const memoryOn = settings.memory?.enabled !== false && !req.private
+  const mem = memoryOn ? memoryForRun(req.cwd ?? null) : { global: [], project: [] }
+  const [facts, skills] = await Promise.all([
+    projectFacts(cwd, plan.provider).catch(() => ({ lines: [] as string[] })),
+    settings.skills?.share !== false ? discoverSkills(req.cwd ?? null).catch(() => []) : Promise.resolve([])
+  ])
+  const instructions = workyInstructions({
+    environment: environmentLine(),
+    facts: facts.lines,
+    memory: { global: memoryLines(mem.global, 1600), project: memoryLines(mem.project, 1600) },
+    canRemember: memoryOn && settings.memory?.autoSave !== false && Boolean(bridge.url),
+    skills: skillsForAgent(skills, plan.provider, settings.skills?.disabled).slice(0, 40),
+    local: false,
+    mode,
+    cwd,
+    plan,
+    userName: settings.userName,
+    workyTools: Boolean(bridge.url),
+    connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
+    projectInstructions: extraInstructions(req, settings),
+    otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
+  })
+  const imageNote = req.images?.length ? `\n\n(Attached images, which this model can't see; describe what you need or read them as files: ${req.images.join(', ')})` : ''
+  const prompt = handoffPrompt(req.prompt + imageNote, plan.provider, false, req.history, run.handoff)
+  const resolved = resolveRunModel(plan.provider, plan.model ?? '', plan.effort)
+  const model = resolved.model || (plan.effort === 'high' || plan.effort === 'xhigh' || plan.effort === 'max' ? 'deepseek-reasoner' : 'deepseek-chat')
+  const autonomy = req.autonomy ?? settings.autonomy
+  run.approvals = autonomy === 'balanced' && settings.approvals !== false
+  run.abort = new AbortController()
+  run.attemptText = ''
+  const relay: Send = (e) => {
+    if (e.type === 'error') return void errors.push(e.message)
+    if (e.type === 'text' && run.attemptText.length < 200_000) run.attemptText += e.delta
+    if (e.type === 'usage') {
+      used.in += e.inputTokens ?? 0
+      used.out += e.outputTokens ?? 0
+      used.cached += e.cachedTokens ?? 0
+    }
+    send(e)
+  }
+  const outcome = await runDeepSeek({
+    runId: req.runId,
+    plan,
+    model,
+    cwd,
+    autonomy,
+    approvals: run.approvals,
+    instructions,
+    prompt,
+    bridge: bridge.url ? bridge : null,
+    connectors,
+    maxSteps: Math.max(5, Math.min(200, settings.deepseek?.maxSteps ?? 40)),
+    signal: run.abort.signal,
+    send: relay,
+    approve: (tool, input) => approveForRun(req.runId, tool, input)
+  })
+  if (outcome === 'limit') markLimited('deepseek', errors.join('\n') || 'DeepSeek usage limit')
+  return outcome
 }
 
 export function cancelAll() {
@@ -636,4 +725,14 @@ function quickLocalModel(settings: ReturnType<typeof getSettings>, available: Pr
   const can = agentsForServer(server)
   const agents = LOCAL_AGENT_ORDER.filter((p) => can.includes(p) && available.includes(p))
   return agents.length ? { model: settings.local.quickModel, label: m.name, agents } : undefined
+}
+
+/** The project's instructions, plus a bot's standing instructions and the private-chat rule. */
+function extraInstructions(req: RunRequest, settings: Settings): string | undefined {
+  const parts = [
+    req.cwd ? settings.projects?.[req.cwd]?.instructions?.trim() : undefined,
+    req.botInstructions?.trim() ? `This chat belongs to a Worky bot. Its standing instructions from the user:\n${req.botInstructions.trim().slice(0, 4000)}` : undefined,
+    req.private ? 'This is a private chat: do not save anything to memory, and do not refer to past chats.' : undefined
+  ].filter(Boolean)
+  return parts.length ? parts.join('\n\n') : undefined
 }

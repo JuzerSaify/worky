@@ -19,42 +19,42 @@
   --radius: 0.625rem; /* 10px: cards, menus. Controls use 8px, pills full, panels 14–18px. */
 
   /* Surfaces */
-  --background: oklch(0.995 0.001 250); /* paper */
-  --foreground: oklch(0.18 0.006 260); /* ink */
+  --background: oklch(1 0 0); /* paper */
+  --foreground: oklch(0.17 0 0); /* ink */
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.006 260);
+  --card-foreground: oklch(0.17 0 0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.006 260);
-  --sidebar: oklch(0.974 0.002 250);
-  --sidebar-foreground: oklch(0.18 0.006 260);
-  --sidebar-primary: oklch(0.18 0.006 260);
+  --popover-foreground: oklch(0.17 0 0);
+  --sidebar: oklch(0.983 0 0);
+  --sidebar-foreground: oklch(0.2 0 0);
+  --sidebar-primary: oklch(0.17 0 0);
   --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.94 0.003 250);
-  --sidebar-accent-foreground: oklch(0.18 0.006 260);
-  --sidebar-border: oklch(0.915 0.003 250);
+  --sidebar-accent: oklch(0.945 0 0);
+  --sidebar-accent-foreground: oklch(0.17 0 0);
+  --sidebar-border: oklch(0.925 0 0);
   --sidebar-ring: oklch(0.6 0.008 255);
 
   /* Actions: ink is the brand; the primary action on a surface is solid ink */
-  --primary: oklch(0.18 0.006 260);
+  --primary: oklch(0.17 0 0);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.962 0.002 250);
-  --secondary-foreground: oklch(0.18 0.006 260);
-  --accent: oklch(0.952 0.003 250); /* hover and selected fills */
-  --accent-foreground: oklch(0.18 0.006 260);
-  --muted: oklch(0.962 0.002 250);
-  --muted-foreground: oklch(0.5 0.008 255);
+  --secondary: oklch(0.965 0 0);
+  --secondary-foreground: oklch(0.17 0 0);
+  --accent: oklch(0.955 0 0); /* hover and selected fills */
+  --accent-foreground: oklch(0.17 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.49 0 0);
   --destructive: oklch(0.56 0.2 27);
 
   /* Lines */
-  --border: oklch(0.914 0.003 250);
-  --input: oklch(0.88 0.004 250);
-  --ring: oklch(0.6 0.008 255);
+  --border: oklch(0.915 0 0);
+  --input: oklch(0.88 0 0);
+  --ring: oklch(0.6 0 0);
 
   /* Brand and semantics */
-  --brand: oklch(0.18 0.006 260);
+  --brand: oklch(0.17 0 0);
   --brand-foreground: oklch(0.99 0 0);
-  --brand-soft: oklch(0.95 0.003 250);
-  --bubble: oklch(0.955 0.003 250); /* the user's messages */
+  --brand-soft: oklch(0.955 0 0);
+  --bubble: oklch(0.955 0 0); /* the user's messages */
   --success: oklch(0.52 0.14 150);
   --warning: oklch(0.56 0.14 62);
 
@@ -73,39 +73,39 @@
 }
 
 .dark {
-  --background: oklch(0.185 0.004 260);
-  --foreground: oklch(0.96 0.002 250);
-  --card: oklch(0.21 0.004 260);
-  --card-foreground: oklch(0.96 0.002 250);
-  --popover: oklch(0.22 0.004 260);
-  --popover-foreground: oklch(0.96 0.002 250);
-  --sidebar: oklch(0.16 0.004 260);
-  --sidebar-foreground: oklch(0.93 0.002 250);
-  --sidebar-primary: oklch(0.96 0.002 250);
-  --sidebar-primary-foreground: oklch(0.18 0.006 260);
-  --sidebar-accent: oklch(0.235 0.004 260);
-  --sidebar-accent-foreground: oklch(0.96 0.002 250);
+  --background: oklch(0.16 0 0);
+  --foreground: oklch(0.965 0 0);
+  --card: oklch(0.195 0 0);
+  --card-foreground: oklch(0.965 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.965 0 0);
+  --sidebar: oklch(0.138 0 0);
+  --sidebar-foreground: oklch(0.93 0 0);
+  --sidebar-primary: oklch(0.965 0 0);
+  --sidebar-primary-foreground: oklch(0.16 0 0);
+  --sidebar-accent: oklch(0.215 0 0);
+  --sidebar-accent-foreground: oklch(0.965 0 0);
   --sidebar-border: oklch(1 0 0 / 7%);
   --sidebar-ring: oklch(0.7 0.006 255);
 
-  --primary: oklch(0.96 0.002 250);
-  --primary-foreground: oklch(0.18 0.006 260);
-  --secondary: oklch(0.25 0.004 260);
-  --secondary-foreground: oklch(0.96 0.002 250);
-  --accent: oklch(0.255 0.004 260);
-  --accent-foreground: oklch(0.96 0.002 250);
-  --muted: oklch(0.245 0.004 260);
-  --muted-foreground: oklch(0.7 0.006 255);
+  --primary: oklch(0.965 0 0);
+  --primary-foreground: oklch(0.16 0 0);
+  --secondary: oklch(0.225 0 0);
+  --secondary-foreground: oklch(0.965 0 0);
+  --accent: oklch(0.235 0 0);
+  --accent-foreground: oklch(0.965 0 0);
+  --muted: oklch(0.215 0 0);
+  --muted-foreground: oklch(0.68 0 0);
   --destructive: oklch(0.7 0.18 25);
 
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.7 0.006 255);
+  --ring: oklch(0.7 0 0);
 
-  --brand: oklch(0.96 0.002 250);
-  --brand-foreground: oklch(0.18 0.006 260);
-  --brand-soft: oklch(0.26 0.004 260);
-  --bubble: oklch(0.25 0.004 260);
+  --brand: oklch(0.965 0 0);
+  --brand-foreground: oklch(0.16 0 0);
+  --brand-soft: oklch(0.24 0 0);
+  --bubble: oklch(0.235 0 0);
   --success: oklch(0.76 0.15 150);
   --warning: oklch(0.8 0.14 75);
 
@@ -496,5 +496,294 @@ svg.icon {
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ── Worky the mascot ──
+ * It floats and breathes at rest, bobs faster while it works, squishes on hover and hops when
+ * poked. Its eyes are moved by a spring in JS; everything else is CSS on the SVG groups.
+ */
+.mascot {
+  overflow: visible;
+  color: var(--foreground);
+}
+.mascot .mascot-body,
+.mascot .mascot-head,
+.mascot .mascot-antenna,
+.mascot .mascot-lids,
+.mascot .mascot-shadow {
+  transform-box: fill-box;
+}
+.mascot .mascot-body {
+  transform-origin: 50% 100%;
+  animation: mascot-float 3.4s ease-in-out infinite;
+}
+.mascot .mascot-shadow {
+  transform-origin: 50% 50%;
+  animation: mascot-shadow 3.4s ease-in-out infinite;
+}
+.mascot .mascot-head {
+  transform-origin: 50% 90%;
+  transition: transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.mascot .mascot-antenna {
+  transform-origin: 50% 100%;
+  animation: mascot-sway 3.4s ease-in-out infinite;
+}
+.mascot .mascot-lids {
+  transform-origin: 50% 50%;
+  transition: transform 90ms ease-out;
+}
+.mascot .mascot-lids.is-blink {
+  transform: scaleY(0.1);
+}
+.mascot .mascot-cheeks {
+  transition: opacity 300ms;
+}
+.mascot .mascot-light-glow {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: mascot-glow 2.6s ease-in-out infinite;
+}
+.mascot[data-mood='thinking'] .mascot-body,
+.mascot[data-mood='working'] .mascot-body {
+  animation-duration: 1.5s;
+}
+.mascot[data-mood='thinking'] .mascot-shadow,
+.mascot[data-mood='working'] .mascot-shadow,
+.mascot[data-mood='thinking'] .mascot-antenna,
+.mascot[data-mood='working'] .mascot-antenna {
+  animation-duration: 1.5s;
+}
+.mascot[data-mood='thinking'] .mascot-light-glow,
+.mascot[data-mood='working'] .mascot-light-glow,
+.mascot[data-mood='waiting'] .mascot-light-glow {
+  animation-duration: 0.9s;
+}
+.mascot[data-mood='sleepy'] .mascot-body,
+.mascot[data-mood='sleepy'] .mascot-shadow {
+  animation-duration: 5.5s;
+}
+.mascot[data-mood='sad'] .mascot-head {
+  transform: rotate(-4deg) translateY(1.5px);
+}
+.mascot.is-hover .mascot-head {
+  transform: scale(1.045, 0.965);
+}
+.mascot.is-poke .mascot-body {
+  animation: mascot-hop 700ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.mascot.is-poke .mascot-shadow {
+  animation: mascot-hop-shadow 700ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.mascot .mascot-dots circle {
+  animation: mascot-dot 1.2s ease-in-out infinite;
+  opacity: 0.25;
+}
+.mascot .mascot-dots circle:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.mascot .mascot-dots circle:nth-child(3) {
+  animation-delay: 0.36s;
+}
+.mascot .mascot-zz {
+  animation: mascot-zz 2.6s ease-in-out infinite;
+}
+.mascot .mascot-ask {
+  animation: mascot-ask 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-4px) scale(0.99, 1.015);
+  }
+}
+@keyframes mascot-shadow {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.14;
+  }
+  50% {
+    transform: scale(0.84);
+    opacity: 0.08;
+  }
+}
+@keyframes mascot-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes mascot-glow {
+  0%,
+  100% {
+    transform: scale(0.8);
+    opacity: 0.18;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.42;
+  }
+}
+@keyframes mascot-hop {
+  0% {
+    transform: translateY(0) scale(1.06, 0.9);
+  }
+  35% {
+    transform: translateY(-16px) scale(0.95, 1.06);
+  }
+  70% {
+    transform: translateY(0) scale(1.05, 0.94);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes mascot-hop-shadow {
+  35% {
+    transform: scale(0.6);
+    opacity: 0.05;
+  }
+}
+@keyframes mascot-dot {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+@keyframes mascot-zz {
+  0% {
+    transform: translate(0, 4px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(8px, -10px);
+    opacity: 0;
+  }
+}
+@keyframes mascot-ask {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(8deg) translateY(-2px);
+  }
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.mascot-bubble {
+  animation: bubble-in 320ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  transform-origin: 0% 100%;
+}
+
+/* On a dark canvas the mascot gets a rim light, so its dark body still reads as a shape */
+.dark .mascot .mascot-rim {
+  stroke-opacity: 0.2;
+}
+.dark .mascot .mascot-head {
+  filter: drop-shadow(0 0 10px oklch(1 0 0 / 0.06));
+}
+
+/* Home: a soft light behind the mascot, ink-only (no brand colour) */
+
+
+/* Proactive cards: quiet until hovered, then they lift a little */
+.pro-card {
+  transition:
+    transform var(--dur-base) var(--motion-ease),
+    box-shadow var(--dur-base) var(--motion-ease),
+    border-color var(--dur-base) var(--motion-ease),
+    background-color var(--dur-base) var(--motion-ease);
+}
+.pro-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--elev-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot *,
+  .mascot-bubble {
+    animation: none !important;
+  }
+  .pro-card:hover {
+    transform: none;
+  }
+}
+
+/* Grok-style shell (0.7) ------------------------------------------------------------------- */
+
+/* A bot's tile: its hue, soft in light mode and deep in dark. */
+.bot-tile {
+  background: oklch(0.93 0.05 var(--bot-h, 250));
+}
+.dark .bot-tile {
+  background: oklch(0.33 0.07 var(--bot-h, 250));
+}
+
+/* The composer floats a little above the page. */
+.composer-card {
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.04), 0 8px 28px -14px oklch(0 0 0 / 0.18);
+}
+.dark .composer-card {
+  box-shadow: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 12px 36px -16px oklch(0 0 0 / 0.6);
+}
+
+/* Private chat: a dashed outline says nothing here is kept. */
+.private-composer .composer-card {
+  border-style: dashed;
+  border-color: color-mix(in oklch, var(--foreground) 35%, transparent);
+}
+
+/* The line under the greeting fades as it changes. */
+.fade-line {
+  animation: fade-line 360ms var(--motion-ease) both;
+}
+@keyframes fade-line {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* Opening the sidebar from the rail. */
+.sidebar-in {
+  animation: sidebar-in 220ms var(--motion-ease) both;
+}
+@keyframes sidebar-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(-10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-line,
+  .sidebar-in {
+    animation: none;
   }
 }

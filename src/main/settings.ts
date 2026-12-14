@@ -21,7 +21,9 @@ function merge(raw: Partial<Settings>): Settings {
     memory: { ...DEFAULT_SETTINGS.memory, ...(raw.memory ?? {}) },
     skills: { ...DEFAULT_SETTINGS.skills, ...(raw.skills ?? {}) },
     local: { ...DEFAULT_SETTINGS.local, ...(raw.local ?? {}) },
-    prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) }
+    prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },
+    deepseek: { ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) },
+    proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) }
   }
 }
 

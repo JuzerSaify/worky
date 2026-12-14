@@ -47,7 +47,8 @@ const NATIVE: Record<ProviderId, SkillSource[]> = {
   claude: ['claude'],
   codex: ['codex', 'agents'],
   opencode: ['opencode', 'claude'],
-  agy: ['gemini', 'agents']
+  agy: ['gemini', 'agents'],
+  deepseek: []
 }
 
 /** Read `name` and `description` from a SKILL.md's YAML front matter (or its first heading/line). */

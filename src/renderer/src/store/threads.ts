@@ -77,6 +77,10 @@ export interface Thread {
   workspace: string | null
   /** Starred chats stay at the top of the sidebar. */
   pinned?: boolean
+  /** The bot this chat belongs to: a bot keeps one ongoing chat. */
+  botId?: string
+  /** A private chat: never saved, gone once you leave it, and kept out of memory. */
+  private?: boolean
   mode: WorkMode
   sessions: Partial<Record<ProviderId, string>>
   lastProvider?: ProviderId
@@ -94,13 +98,12 @@ interface ThreadState {
   /** runId → [threadId, messageId] */
   runs: Record<string, [string, string]>
 
-  create(opts: { workspace: string | null; mode: WorkMode }): string
+  create(opts: { workspace: string | null; mode: WorkMode; botId?: string; private?: boolean; title?: string }): string
   setActive(id: string | null): void
   rename(id: string, title: string): void
   remove(id: string): void
   /** Move a chat to another project (or none). Agents start fresh sessions there with the chat so far. */
   move(id: string, workspace: string | null): void
-  togglePin(id: string): void
   setQueued(id: string, queued: { text: string; attachments: Attachment[] } | null): void
   /** Drop a message and everything after it (editing a message reruns from there). */
   truncateFrom(threadId: string, messageId: string): Message | undefined
@@ -192,15 +195,16 @@ export const useThreads = create<ThreadState>()(
       activeId: null,
       runs: {},
 
-      create({ workspace, mode }) {
+      create({ workspace, mode, botId, private: priv, title }) {
         const id = uid('th')
         const now = Date.now()
-        const thread: Thread = { id, title: 'New task', createdAt: now, updatedAt: now, workspace, mode, sessions: {}, messages: [] }
-        set({ threads: { ...get().threads, [id]: thread }, activeId: id })
+        const thread: Thread = { id, title: title ?? 'New task', createdAt: now, updatedAt: now, workspace, mode, sessions: {}, messages: [], botId, private: priv || undefined }
+        set({ threads: { ...dropPrivate(get().threads, get().activeId), [id]: thread }, activeId: id })
         return id
       },
       setActive(id) {
-        set({ activeId: id })
+        if (id === get().activeId) return
+        set({ threads: dropPrivate(get().threads, get().activeId), activeId: id })
       },
       rename(id, title) {
         const t = get().threads[id]
@@ -216,10 +220,6 @@ export const useThreads = create<ThreadState>()(
       setQueued(id, queued) {
         const t = get().threads[id]
         if (t) set({ threads: { ...get().threads, [id]: { ...t, queued: queued ?? undefined } } })
-      },
-      togglePin(id) {
-        const t = get().threads[id]
-        if (t) set({ threads: { ...get().threads, [id]: { ...t, pinned: !t.pinned } } })
       },
       truncateFrom(threadId, messageId) {
         const t = get().threads[threadId]
@@ -399,7 +399,11 @@ export const useThreads = create<ThreadState>()(
     {
       name: 'worky.threads.v1',
       storage: fileStorage<Pick<ThreadState, 'threads' | 'activeId'>>(),
-      partialize: (s) => ({ threads: s.threads, activeId: s.activeId }),
+      // Private chats are never written to disk.
+      partialize: (s) => ({
+        threads: Object.fromEntries(Object.entries(s.threads).filter(([, t]) => !t.private)),
+        activeId: s.activeId && s.threads[s.activeId]?.private ? null : s.activeId
+      }),
       onRehydrateStorage: () => (state) => {
         // Runs can't survive a restart; mark anything left running as canceled.
         if (!state) return
@@ -414,6 +418,15 @@ export const useThreads = create<ThreadState>()(
     }
   )
 )
+
+/** Leaving a private chat forgets it, unless an agent is still working in it. */
+function dropPrivate(threads: Record<string, Thread>, leaving: string | null): Record<string, Thread> {
+  const t = leaving ? threads[leaving] : undefined
+  if (!t?.private || activeRunFor(t)) return threads
+  const next = { ...threads }
+  delete next[t.id]
+  return next
+}
 
 /** Threads with an agent waiting on the user's approval. */
 export function waitingOnUser(thread: Thread | undefined): boolean {

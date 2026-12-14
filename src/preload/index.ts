@@ -4,7 +4,7 @@ import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
 import type { SkillInfo } from '@shared/skills'
 import type { LocalServer } from '@shared/local'
-import type { AgentEvent, AppInfo, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -46,6 +46,16 @@ const api = {
     seen: (): Promise<void> => ipcRenderer.invoke('updater:seen'),
     notes: (version: string): Promise<string | undefined> => ipcRenderer.invoke('updater:notes', version),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  deepseek: {
+    status: (): Promise<{ hasKey: boolean; hint: string | null }> => ipcRenderer.invoke('deepseek:status'),
+    /** Checks the key with DeepSeek, then saves it encrypted. The key never comes back to the renderer. */
+    setKey: (key: string): Promise<{ ok: boolean; error?: string; models?: number }> => ipcRenderer.invoke('deepseek:setKey', key),
+    clearKey: (): Promise<void> => ipcRenderer.invoke('deepseek:clearKey')
+  },
+  proactive: {
+    brief: (input: { workspace: string | null; recent: Array<{ title: string; status?: string; ago: string }>; hour: number; userName?: string; force?: boolean }): Promise<ProactiveBrief> =>
+      ipcRenderer.invoke('proactive:brief', input)
   },
   memory: {
     list: (): Promise<MemorySnapshot> => ipcRenderer.invoke('memory:list'),

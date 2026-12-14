@@ -49,12 +49,12 @@ export function StatusBadge({ id }: { id: ProviderId }) {
     return (
       <Badge variant="secondary" className="gap-1 text-success">
         <span className="size-1.5 rounded-full bg-success" />
-        {status.version ? `v${status.version}` : 'Ready'}
+        {id === 'deepseek' ? 'Key saved' : status.version ? `v${status.version}` : 'Ready'}
       </Badge>
     )
   return (
     <Badge variant="outline" className="text-muted-foreground">
-      Not installed
+      {id === 'deepseek' ? 'No API key' : 'Not installed'}
     </Badge>
   )
 }
@@ -200,6 +200,100 @@ function CliUpdate({ id }: { id: ProviderId }) {
   )
 }
 
+/**
+ * The DeepSeek API key: checked with DeepSeek before it's saved, then sealed in the system
+ * keychain by the main process. Only its last four characters ever come back to this screen.
+ */
+export function DeepSeekKey({ compact = false }: { compact?: boolean }) {
+  const scan = useApp((s) => s.scan)
+  const runDoctor = useApp((s) => s.runDoctor)
+  const loadModels = useApp((s) => s.loadModels)
+  const toast = useApp((s) => s.toast)
+  const [state, setState] = useState<{ hasKey: boolean; hint: string | null } | null>(null)
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.worky.deepseek.status().then(setState)
+  }, [])
+  const refresh = async () => {
+    setState(await window.worky.deepseek.status())
+    await scan()
+    void runDoctor()
+    void loadModels(true)
+  }
+  const save = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const res = await window.worky.deepseek.setKey(value)
+      if (!res.ok) return setError(res.error ?? 'DeepSeek didn’t accept that key.')
+      setValue('')
+      toast({ title: 'DeepSeek is ready', description: res.models ? `Your key works with ${res.models} models.` : undefined, tone: 'success' })
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!state) return null
+  if (state.hasKey)
+    return (
+      <div className="flex items-center gap-3 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3 text-xs">
+        <span className="size-1.5 shrink-0 rounded-full bg-success" />
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          API key <span className="font-mono text-foreground">{state.hint}</span> saved in your system keychain
+        </span>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={async () => {
+            await window.worky.deepseek.clearKey()
+            await refresh()
+          }}
+        >
+          Remove
+        </Button>
+      </div>
+    )
+  return (
+    <div className="space-y-1.5">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (value.trim()) void save()
+        }}
+      >
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="sk-…  DeepSeek API key"
+          autoComplete="off"
+          spellCheck={false}
+          className="h-8 min-w-0 flex-1 rounded-lg border bg-background px-3 font-mono text-xs outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+        />
+        <Button size="sm" className="h-8" disabled={busy || !value.trim()} type="submit">
+          {busy ? <Spinner className="size-3.5" /> : 'Connect'}
+        </Button>
+      </form>
+      {error ? (
+        <p className="text-xs text-destructive">{error}</p>
+      ) : (
+        !compact && (
+          <p className="text-xs text-muted-foreground">
+            Create one at{' '}
+            <button className="font-medium text-foreground hover:underline" onClick={() => window.worky.shell.openExternal('https://platform.deepseek.com/api_keys')}>
+              platform.deepseek.com
+            </button>
+            . Worky checks it, then keeps it encrypted on this computer.
+          </p>
+        )
+      )}
+    </div>
+  )
+}
+
 export function ProviderCard({ id }: { id: ProviderId }) {
   const info = PROVIDERS[id]
   const status = useApp((s) => s.providers[id])
@@ -231,8 +325,8 @@ export function ProviderCard({ id }: { id: ProviderId }) {
         )}
       </div>
       <div className="mt-3 space-y-2.5 pl-[52px]">
-        {!installed && status !== undefined && <InstallCommand id={id} />}
-        <CliUpdate id={id} />
+        {id === 'deepseek' ? <DeepSeekKey /> : !installed && status !== undefined && <InstallCommand id={id} />}
+        {id !== 'deepseek' && <CliUpdate id={id} />}
         {hasReport ? <DoctorChecks id={id} /> : <p className="text-xs leading-relaxed text-muted-foreground">{info.loginHint}</p>}
         <div className="flex min-w-0 items-center gap-3 text-xs">
           <button

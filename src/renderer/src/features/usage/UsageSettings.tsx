@@ -74,6 +74,8 @@ function emptyNote(id: ProviderId, version: string | undefined, probed: boolean)
         : `Update the Antigravity CLI to ${AGY_USAGE_MIN} or later to see your quota here.`
     case 'opencode':
       return 'OpenCode uses the plan of the provider you connect, so limits live there.'
+    case 'deepseek':
+      return 'DeepSeek bills per token from your API balance; see platform.deepseek.com for it.'
   }
 }
 

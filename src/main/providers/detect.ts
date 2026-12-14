@@ -4,6 +4,7 @@ import { getSettings } from '../settings'
 import { probe, resolveCommand } from '../util/exec'
 import { limitFor } from '../agent/limits'
 import { HELP, flagsFromHelp } from './capabilities'
+import { hasDeepSeekKey } from '../deepseek/key'
 
 const cache = new Map<ProviderId, ProviderStatus>()
 
@@ -13,6 +14,14 @@ function parseVersion(out: string): string | undefined {
 }
 
 export async function detectProvider(id: ProviderId): Promise<ProviderStatus> {
+  // DeepSeek runs inside Worky: it's "installed" once an API key is saved.
+  if (id === 'deepseek') {
+    const status: ProviderStatus = hasDeepSeekKey()
+      ? { id, installed: true, path: 'api', version: 'API' }
+      : { id, installed: false, error: 'No API key yet' }
+    cache.set(id, status)
+    return status
+  }
   const info = PROVIDERS[id]
   const override = getSettings().providers[id].binPath
   const path = resolveCommand(info.command, override || undefined)

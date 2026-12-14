@@ -9,6 +9,10 @@ import { ChatView } from '@/features/chat/ChatView'
 import { AgentPanel } from '@/features/panel/AgentPanel'
 import { CommandPalette } from '@/features/palette/CommandPalette'
 import { ProjectDialog } from '@/features/projects/ProjectDialog'
+import { BotsView } from '@/features/bots/BotsView'
+import { BotDialog } from '@/features/bots/BotDialog'
+import { useBotScheduler } from '@/features/bots/scheduler'
+import { useThreads } from '@/store/threads'
 import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout'
 
 // Screens that aren't on the first view load the first time they open, which keeps launch fast.
@@ -49,23 +53,38 @@ function useAutoSidebar() {
   }, [sidebarOpen])
 }
 
+/** Opening any chat (from search, a notification, a bot) brings the chat view back. */
+function useChatFollowsActive() {
+  useEffect(
+    () =>
+      useThreads.subscribe((s, prev) => {
+        if (s.activeId && s.activeId !== prev.activeId) useApp.getState().setView('chat')
+      }),
+    []
+  )
+}
+
 function Shell() {
-  const sidebarOpen = useApp((s) => s.sidebarOpen)
+  const view = useApp((s) => s.view)
+  const botDialog = useApp((s) => s.botDialog)
   const settingsOpen = useApp((s) => s.settingsOpen)
   const connectorsOpen = useApp((s) => s.connectorsOpen)
   const updateDialog = useApp((s) => s.updateDialog)
   useShortcuts()
   useAutoSidebar()
+  useChatFollowsActive()
+  useBotScheduler()
   return (
     <div className="relative flex h-full">
-      {sidebarOpen && <Sidebar />}
+      <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col bg-background">
         <ChatHeader />
-        <div className="min-h-0 flex-1">
-          <ChatView />
-        </div>
+        <div className="min-h-0 flex-1">{view === 'bots' ? <BotsView /> : <ChatView />}</div>
       </main>
-      <AgentPanel />
+      {view === 'chat' && <AgentPanel />}
+      <Later when={botDialog !== null}>
+        <BotDialog />
+      </Later>
       <Later when={settingsOpen}>
         <SettingsDialog />
       </Later>

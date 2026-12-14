@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Bot, CircleCheck, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from '@/components/icons'
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, Compass, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from '@/components/icons'
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { Kbd } from '@/components/ui/kbd'
 import { OptionCard, Segmented, Spinner } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
-import { InstallCommand, StatusBadge } from '@/components/providers'
+import { DeepSeekKey, InstallCommand, StatusBadge } from '@/components/providers'
+import { Mascot } from '@/features/mascot/Mascot'
 import { ThemeCards } from '../settings/SettingsDialog'
 import { cn, isMac, hotkey, shortPath } from '@/lib/utils'
 
@@ -70,7 +71,7 @@ export function Onboarding() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) void next()
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLElement && e.target.closest('form'))) void next()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -94,14 +95,14 @@ export function Onboarding() {
         <div key={step} className="mx-auto w-full max-w-[560px] animate-in px-8 pt-12 pb-10 duration-300 fade-in slide-in-from-bottom-2">
           {step === 0 && (
             <>
-              <Logo size={52} />
-              <h1 className="mt-8 text-[36px] leading-[1.08] font-semibold tracking-[-0.035em]">
+              <Mascot size={84} mood="hello" className="-ml-2" />
+              <h1 className="mt-6 text-[36px] leading-[1.08] font-semibold tracking-[-0.035em]">
                 One agent for code
                 <br />
                 and everything else.
               </h1>
               <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-                Worky is a desktop super-agent powered by the Claude Code, Codex, Antigravity and OpenCode plans you already pay for.
+                Hi, I’m Worky. I run on the Claude Code, Codex, Antigravity and OpenCode plans you already pay for, or on DeepSeek with your API key, and I keep an eye on what needs you next.
               </p>
               <div className="mt-10 space-y-6">
                 <Feature icon={<Bot />} title="Picks the right agent for every task">
@@ -113,8 +114,11 @@ export function Onboarding() {
                 <Feature icon={<History />} title="Every change can be undone">
                   Worky snapshots your folder before each run, so you can review or undo anything an agent changed.
                 </Feature>
+                <Feature icon={<Compass />} title="Looks ahead for you">
+                  The home screen shows what needs your OK, runs to pick up, changes to review and ideas for what’s next.
+                </Feature>
                 <Feature icon={<ShieldCheck />} title="Runs on your machine">
-                  No API keys and no middleman. Agents run locally through the CLIs you’re signed in to.
+                  Agents run locally through the CLIs you’re signed in to. A DeepSeek key stays encrypted on this computer.
                 </Feature>
               </div>
             </>
@@ -134,7 +138,7 @@ export function Onboarding() {
 
           {step === 2 && (
             <>
-              <Heading title="Connect your agents" description="Install any you’re missing and sign in once in a terminal. Worky reuses those sessions — no API keys needed." />
+              <Heading title="Connect your agents" description="Sign in to the CLIs you already pay for, or paste a DeepSeek API key to start right away with nothing to install." />
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">{checked ? `${installed.length} of ${PROVIDER_IDS.length} found on this computer` : 'Looking for agents…'}</span>
                 <Button size="sm" variant="outline" onClick={() => void scan()} disabled={scanning}>
@@ -154,7 +158,12 @@ export function Onboarding() {
                         </div>
                         {st === undefined || scanning ? <Spinner /> : <StatusBadge id={id} />}
                       </div>
-                      {st && !st.installed && !scanning && (
+                      {id === 'deepseek' && st !== undefined && !scanning && (
+                        <div className="mt-3 pl-[50px]">
+                          <DeepSeekKey />
+                        </div>
+                      )}
+                      {id !== 'deepseek' && st && !st.installed && !scanning && (
                         <div className="mt-3 space-y-2 pl-[50px]">
                           <InstallCommand id={id} />
                           <button onClick={() => window.worky.shell.openExternal(PROVIDERS[id].docsUrl)} className="flex items-center gap-1 text-xs font-medium hover:underline">

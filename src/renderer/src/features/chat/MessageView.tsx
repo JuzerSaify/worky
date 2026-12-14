@@ -3,7 +3,8 @@ import { Ban, Check, CircleAlert, Copy, FileText, Info, Pencil, RotateCw, Triang
 import { EFFORT_META, PROVIDERS } from '@shared/providers'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
-import { ProviderIcon, Logo } from '@/components/brand'
+import { ProviderIcon } from '@/components/brand'
+import { Mascot } from '@/features/mascot/Mascot'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -238,7 +239,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
           </Tooltip>
         ) : (
           <span className="flex items-center gap-2">
-            <Logo size={16} />
+            <Mascot size={20} mood="thinking" track={false} interactive={false} className="-my-1" />
             <span className="shimmer-text font-medium">Choosing the best agent…</span>
           </span>
         )}

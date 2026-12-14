@@ -72,6 +72,23 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     efforts: ['low', 'medium', 'high', 'max'],
     supportsBrowserTools: true,
     strengths: ['Any model you subscribe to', 'Lightweight edits', 'Scripting & automation']
+  },
+  deepseek: {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    vendor: 'DeepSeek API',
+    command: 'deepseek',
+    installHint: 'No install: Worky runs it with your API key',
+    installCommand: {
+      windows: 'Add your API key in Settings → Agents',
+      mac: 'Add your API key in Settings → Agents',
+      linux: 'Add your API key in Settings → Agents'
+    },
+    loginHint: 'Create an API key at platform.deepseek.com and paste it in Settings → Agents.',
+    docsUrl: 'https://api-docs.deepseek.com',
+    efforts: ['low', 'medium', 'high'],
+    supportsBrowserTools: true,
+    strengths: ['Very low cost per task', 'Fast everyday answers', 'Reasoning mode for hard problems']
   }
 }
 
@@ -79,7 +96,8 @@ export const PROVIDER_COLORS: Record<ProviderId, string> = {
   claude: '#D97757',
   codex: '#10A37F',
   agy: '#4C8DF6',
-  opencode: '#E8A33D'
+  opencode: '#E8A33D',
+  deepseek: '#4D6BFE'
 }
 
 export const EFFORT_META: Record<EffortLevel, { label: string; short: string; description: string }> = {

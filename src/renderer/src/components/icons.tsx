@@ -99,7 +99,16 @@ import {
   UnfoldMoreIcon,
   UserIcon,
   WorkflowSquare01Icon,
-  Wrench01Icon
+  Wrench01Icon,
+  GhostIcon,
+  FlashIcon,
+  Rocket01Icon,
+  SparklesIcon,
+  Calendar03Icon,
+  PlayIcon,
+  PauseIcon,
+  LibraryIcon,
+  Robot01Icon
 } from '@hugeicons/core-free-icons'
 import { cn } from '@/lib/utils'
 
@@ -267,3 +276,12 @@ export const X = icon(Cancel01Icon as IconNode, 'X')
 
 // Names the shadcn/ui primitives use.
 export { Check as CheckIcon, ChevronRight as ChevronRightIcon, Circle as CircleIcon, X as XIcon, Search as SearchIcon }
+export const Ghost = icon(GhostIcon as IconNode, 'Ghost')
+export const Zap = icon(FlashIcon as IconNode, 'Zap')
+export const Rocket = icon(Rocket01Icon as IconNode, 'Rocket')
+export const Sparkles = icon(SparklesIcon as IconNode, 'Sparkles')
+export const Calendar = icon(Calendar03Icon as IconNode, 'Calendar')
+export const Play = icon(PlayIcon as IconNode, 'Play')
+export const Pause = icon(PauseIcon as IconNode, 'Pause')
+export const Library = icon(LibraryIcon as IconNode, 'Library')
+export const Robot = icon(Robot01Icon as IconNode, 'Robot')

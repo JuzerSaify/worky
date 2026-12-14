@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, BookMarked, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, BookMarked, Robot, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
 import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
-import { AutonomyChip, ModelPicker, EffortPicker } from '@/components/pickers'
+import { AutonomyChip, ModePicker } from '@/components/pickers'
 import { ComposerTray } from './ComposerTray'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -109,7 +109,7 @@ function writeDraft(key: string, text: string) {
   }
 }
 
-export function Composer({ runningId, autoFocus }: { runningId?: string; autoFocus?: boolean }) {
+export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }: { runningId?: string; autoFocus?: boolean; placeholder?: string }) {
   const draftKey = useThreads((s) => s.activeId) ?? 'new'
   const [text, setText] = useState(() => readDraft(draftKey))
   useEffect(() => setText(readDraft(draftKey)), [draftKey])
@@ -121,6 +121,21 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const [adding, setAdding] = useState(0)
   const [dragging, setDragging] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  // Quick starts on the home screen fill the input.
+  useEffect(() => {
+    const onPrefill = (e: Event) => {
+      const value = String((e as CustomEvent).detail ?? '')
+      setText(value)
+      requestAnimationFrame(() => {
+        const el = ref.current
+        if (!el) return
+        el.focus()
+        el.setSelectionRange(value.length, value.length)
+      })
+    }
+    window.addEventListener('worky:prefill', onPrefill)
+    return () => window.removeEventListener('worky:prefill', onPrefill)
+  }, [])
   const card = useRef<HTMLDivElement>(null)
   const root = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.workspace : null)) ?? useApp.getState().settings?.workspace ?? null
   const openSettings = useApp((s) => s.openSettings)
@@ -256,7 +271,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
   const remove = (path: string) => setAtts(atts.filter((a) => a.path !== path))
 
   return (
-    <div className="rounded-[22px] bg-muted/60 dark:bg-white/[0.045]">
+    <div className="rounded-[28px] bg-muted/60 dark:bg-white/[0.04]">
       <ComposerTray
         running={Boolean(runningId)}
         onEditQueued={(q) => {
@@ -283,7 +298,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'relative rounded-[20px] border border-border/80 bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.08]',
+        'composer-card relative rounded-[26px] border border-border bg-card transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -375,15 +390,15 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             }
           }
         }}
-        placeholder={runningId ? 'Add a follow-up' : 'Ask anything'}
-        className="scroll-thin block max-h-[280px] min-h-[48px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/80"
+        placeholder={runningId ? 'Add a follow-up' : placeholder}
+        className="scroll-thin block max-h-[280px] min-h-[52px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15.5px] leading-relaxed outline-none placeholder:text-muted-foreground/75"
       />
-      <div className="flex items-center gap-0.5 px-2 pt-0.5 pb-2">
+      <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground hover:text-foreground" aria-label="Add files and connectors">
+                <Button variant="outline" size="icon" className="size-9 rounded-full border-border text-muted-foreground hover:text-foreground dark:border-white/[0.1]" aria-label="Add files and connectors">
                   <Plus className="size-[18px]" />
                 </Button>
               </DropdownMenuTrigger>
@@ -398,12 +413,17 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
               <Plug /> Connectors
               <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('skills')}>
+              <BookMarked /> Skills
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
+              <Robot /> Make a bot for this
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <AutonomyChip />
         <div className="flex-1" />
-        <ModelPicker />
-        <EffortPicker plain />
+        <ModePicker />
         {runningId && hasInput && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -417,7 +437,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
         {runningId ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button size="icon" className="ml-1 size-8 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
+              <Button size="icon" className="ml-1 size-9 rounded-full" onClick={() => cancelRun(runningId)} aria-label="Stop">
                 <Square className="size-3.5 fill-current" />
               </Button>
             </TooltipTrigger>
@@ -429,7 +449,7 @@ export function Composer({ runningId, autoFocus }: { runningId?: string; autoFoc
             onClick={submit}
             disabled={!canSend}
             aria-label="Send"
-            className={cn('ml-1 size-8 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
+            className={cn('ml-1 size-9 rounded-full bg-foreground text-background transition-all hover:bg-foreground/85', !canSend && 'bg-muted text-muted-foreground opacity-100')}
           >
             <ArrowUp className="size-[18px]" strokeWidth={2.4} />
           </Button>

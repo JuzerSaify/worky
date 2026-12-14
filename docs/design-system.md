@@ -14,19 +14,23 @@ Tokens live in `src/renderer/src/styles.css`. Components are shadcn/ui primitive
 - Never colour the mark, outline the tile, or put it on a busy image.
 - The wordmark is "Worky" in Instrument Sans Semibold, tracking −0.02em, set at about three quarters of the mark's height.
 
+**Mascot.** Worky's mascot is a small round robot drawn in SVG (`features/mascot/Mascot.tsx`). It is the face of the app on the home screen, in the sidebar and beside the composer, and its mood mirrors the agents: idle, hello, thinking, working, waiting (amber antenna), happy, sad, sleepy. Motion is springy but small, and stops under reduced motion. Never put it inside cards or on top of content.
+
+**Bots.** A bot's face is an emoji on a soft tile in its own hue (`.bot-tile`, 30% corner radius). These are the only coloured tiles in the chrome.
+
 **Voice.** Plain and specific. Say what happened and what the person can do next. Buttons name the action ("Undo changes", "Allow", "Review"); errors say what went wrong and how to fix it. No exclamation marks, no filler, no emoji.
 
 **Layout.** Follow the patterns people already know from the leading AI apps: a plain sidebar, one centred question on an empty chat, one composer, replies without chrome. Spend borders and cards only on things that need a decision (approvals, changes, artifacts). Show real state (the open folder, which agents are ready) rather than decoration.
 
 ## Colour
 
-Neutrals carry a faint cool bias so greys look chosen, not default.
+Neutrals are pure greys (no tint), with a near-black dark mode.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--background` | Paper `#fdfdfe` | Night `#121314` | Main canvas |
-| `--sidebar` | `#f5f6f8` | `#0c0d0f` | Sidebar |
-| `--card` / `--popover` | `#ffffff` | `#17181a` | Cards, menus, dialogs |
+| `--background` | Paper `#ffffff` | Night `#121212` | Main canvas |
+| `--sidebar` | `#f9f9f9` | `#0d0d0d` | Sidebar and icon rail |
+| `--card` / `--popover` | `#ffffff` | `#191919` | Cards, menus, dialogs |
 | `--foreground` / `--primary` / `--brand` | Ink `#101214` | Snow `#f1f2f3` | Text, primary actions, the mark |
 | `--muted-foreground` | `#606368` | `#9c9fa2` | Secondary text |
 | `--accent` | `#eeeff1` | `#222325` | Hover and selected fills |
@@ -85,9 +89,10 @@ Hugeicons "stroke rounded" (MIT): soft corners and a 1.5 stroke, the style curre
 
 | Component | Rules |
 |---|---|
-| Home | The shape the leading AI apps share: one centred question ("What should we work on, Juzer?") at 28px medium, the composer, a muted line saying which agents are ready in which folder, then four quiet suggestion rows (icon, label, description; no boxes). |
-| Composer | 24 px radius, hairline border, composer shadow. Text on top; the bottom row has + (add files, also by drag and drop) on the left and model, effort and a solid ink send circle on the right. Attached files show as small chips above the text. |
-| Sidebar | Plain rows with 17px icons at regular weight: New chat and Search chats. Chats follow under small sentence-case date headings; the active chat is a soft fill, nothing more. Profile at the bottom. |
+| Home | The mascot, a greeting at 32 px semibold, one muted line (what needs you, or the daily brief), the composer, a row of outline quick-start chips, then up to three "For you" rows (round icon, title, detail; no boxes). Private mode swaps the greeting and dashes the composer outline. |
+| Composer | 26 px radius, hairline border, composer shadow. Text on top; the bottom row has an outlined + (files, connectors, skills, bots) and the approval mode on the left, and the mode menu (Auto, Fast, Expert, Heavy and the agent) and a solid ink send circle on the right. |
+| Sidebar | Mascot and wordmark, then plain rows with 18 px icons: New chat, Search, Bots, Projects. "Your bots" and "History" follow, chats under small date headings; the active row is a soft fill, nothing more. Profile row at the bottom. Folded, it becomes a 60 px icon rail. |
+| Bots | A roster of cards: tile, name, one line, schedule and agent pills, status (next run, working, needs your OK) and Run. Templates below in the same card shape. |
 | Reply header | Plain text: the agent's logo at 16px, its name in medium weight, then model and effort in muted text. No tiles, no chips. |
 | Work log | One quiet line ("Worked for 8s · 5 steps") that opens to the steps. Paths are relative to the workspace. |
 | Approval card | Warning-tinted border, the exact command in a code box, then Deny, Always allow, Allow. Resolved cards collapse to one line. |

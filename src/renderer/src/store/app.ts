@@ -25,6 +25,12 @@ interface AppState {
   loadingModels: boolean
   signinTesting: Partial<Record<ProviderId, boolean>>
   sidebarOpen: boolean
+  /** The main view: a chat (or the home screen), or the bots roster. */
+  view: 'chat' | 'bots'
+  /** New chats start private: not saved, not remembered. */
+  privateMode: boolean
+  /** The bot editor: a bot to edit, a template to start from, or a blank bot. */
+  botDialog: { id?: string; template?: string } | null
   panelOpen: boolean
   /** Workspace tabs that are open, in order; the panel shows only these. */
   panelTabs: PanelTab[]
@@ -59,6 +65,9 @@ interface AppState {
   runDoctor(): Promise<void>
   testSignIn(id: ProviderId): Promise<void>
   setSidebar(open: boolean): void
+  setView(view: 'chat' | 'bots'): void
+  setPrivateMode(on: boolean): void
+  setBotDialog(d: { id?: string; template?: string } | null): void
   /** Open (adding the tab if needed) or hide the panel. */
   setPanel(open: boolean, tab?: PanelTab): void
   closeTab(tab: PanelTab): void
@@ -115,6 +124,9 @@ export const useApp = create<AppState>((set, get) => ({
   loadingModels: false,
   signinTesting: {},
   ...readLayout(),
+  view: 'chat',
+  privateMode: false,
+  botDialog: null,
   browserPage: null,
   projectDialog: null,
   updateDialog: null,
@@ -204,6 +216,15 @@ export const useApp = create<AppState>((set, get) => ({
   setSidebar(open) {
     set({ sidebarOpen: open })
     saveLayout(get())
+  },
+  setView(view) {
+    set({ view })
+  },
+  setPrivateMode(on) {
+    set({ privateMode: on })
+  },
+  setBotDialog(d) {
+    set({ botDialog: d })
   },
   setPanel(open, tab) {
     const tabs = get().panelTabs

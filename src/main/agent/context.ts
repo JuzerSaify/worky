@@ -28,7 +28,8 @@ const NATIVE_NOTES: Record<ProviderId, string[]> = {
   claude: ['CLAUDE.md'],
   codex: ['AGENTS.md'],
   opencode: ['AGENTS.md', 'CLAUDE.md'],
-  agy: ['GEMINI.md', 'AGENTS.md']
+  agy: ['GEMINI.md', 'AGENTS.md'],
+  deepseek: []
 }
 
 const MANAGERS: Array<[string, string]> = [

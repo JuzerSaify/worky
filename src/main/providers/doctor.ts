@@ -7,6 +7,9 @@ import { ADAPTERS } from './adapters'
 import { detectProvider } from './detect'
 import { classifyFailure, clearLimit, formatReset, markLimited } from '../agent/limits'
 import { HELP, hasFlag } from './capabilities'
+import { hasDeepSeekKey } from '../deepseek/key'
+import { verifyKey } from '../deepseek/api'
+import { getDeepSeekKey } from '../deepseek/key'
 
 /**
  * Agent doctor: answers "will this agent work from Worky right now?" with concrete checks and a
@@ -22,7 +25,22 @@ function installCmd(id: ProviderId): string {
   return PROVIDERS[id].installCommand[os]
 }
 
+/** DeepSeek has no CLI: the checks are the saved key and, on request, one call to the API. */
+function diagnoseDeepSeek(): DoctorReport {
+  const has = hasDeepSeekKey()
+  const checks: DoctorCheck[] = [
+    has
+      ? { id: 'installed', label: 'API key', status: 'pass', detail: 'Saved in your system keychain' }
+      : { id: 'installed', label: 'API key', status: 'fail', detail: 'No key saved', fix: 'Create a key at platform.deepseek.com and paste it above.' },
+    { id: 'headless', label: 'Runs in Worky', status: 'pass', detail: 'No install needed: Worky runs the agent itself' },
+    { id: 'effort', label: 'Effort control', status: 'pass', detail: 'High effort switches to the reasoning model' },
+    { id: 'signin', label: 'Key works', status: 'skip', detail: has ? 'Not tested yet — lists your models, costs nothing' : 'Needs a key first' }
+  ]
+  return { id: 'deepseek', checks, checkedAt: Date.now() }
+}
+
 export async function diagnose(id: ProviderId): Promise<DoctorReport> {
+  if (id === 'deepseek') return diagnoseDeepSeek()
   const info = PROVIDERS[id]
   const checks: DoctorCheck[] = []
   const status = await detectProvider(id)
@@ -71,6 +89,17 @@ export async function diagnoseAll(): Promise<DoctorReport[]> {
 
 /** Send one tiny prompt through the agent's headless mode and classify what comes back. */
 export async function testSignIn(id: ProviderId, timeoutMs = 90_000): Promise<DoctorCheck> {
+  if (id === 'deepseek') {
+    const key = getDeepSeekKey()
+    if (!key) return { id: 'signin', label: 'Key works', status: 'fail', detail: 'No key saved', fix: 'Paste a DeepSeek API key above.' }
+    try {
+      const n = await verifyKey(key)
+      clearLimit('deepseek')
+      return { id: 'signin', label: 'Key works', status: 'pass', detail: `DeepSeek answered with ${n} model${n === 1 ? '' : 's'}` }
+    } catch (err) {
+      return { id: 'signin', label: 'Key works', status: 'fail', detail: (err as Error).message, fix: 'Check the key at platform.deepseek.com, or your balance.' }
+    }
+  }
   const info = PROVIDERS[id]
   const override = getSettings().providers[id].binPath
   const bin = resolveCommand(info.command, override || undefined)

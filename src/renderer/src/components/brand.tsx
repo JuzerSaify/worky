@@ -7,6 +7,7 @@ import claudeSvg from '@/assets/providers/claude.svg?raw'
 import codexSvg from '@/assets/providers/codex.svg?raw'
 import agySvg from '@/assets/providers/agy.svg?raw'
 import opencodeSvg from '@/assets/providers/opencode.svg?raw'
+import deepseekSvg from '@/assets/providers/deepseek.svg?raw'
 
 /** The Worky mark: a monochrome tile with a single continuous "W" stroke. Inverts with the theme. */
 /**
@@ -34,7 +35,7 @@ export function Wordmark({ size = 22, className }: { size?: number; className?: 
   )
 }
 
-const ICONS: Record<ProviderId, string> = { claude: claudeSvg, codex: codexSvg, agy: agySvg, opencode: opencodeSvg }
+const ICONS: Record<ProviderId, string> = { claude: claudeSvg, codex: codexSvg, agy: agySvg, opencode: opencodeSvg, deepseek: deepseekSvg }
 
 /** The provider's real brand mark (from their favicon / brand kit). */
 export function ProviderIcon({ id, size = 16, className }: { id: ProviderId; size?: number; className?: string }) {

@@ -23,7 +23,8 @@ export const UPDATE_ARGS: Record<ProviderId, string[]> = {
   claude: ['update'],
   codex: ['update'],
   agy: ['update'],
-  opencode: ['upgrade']
+  opencode: ['upgrade'],
+  deepseek: []
 }
 
 /** The manual command when the CLI can't update itself (an old version, or a package manager it doesn't know). */
@@ -31,7 +32,8 @@ export const MANUAL_UPDATE: Record<ProviderId, string> = {
   claude: 'claude update',
   codex: 'npm install -g @openai/codex@latest',
   agy: 'agy update',
-  opencode: 'opencode upgrade'
+  opencode: 'opencode upgrade',
+  deepseek: ''
 }
 
 export { isNewerVersionText as isNewerVersion } from '@shared/update'

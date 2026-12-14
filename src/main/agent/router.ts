@@ -122,14 +122,16 @@ export function effortForScore(score: number): EffortLevel {
 
 /** Which subscribed agent is strongest for each kind of work, best first. */
 const RANKING: Record<TaskCategory, ProviderId[]> = {
-  code: ['claude', 'codex', 'opencode', 'agy'],
-  debug: ['codex', 'claude', 'opencode', 'agy'],
-  architecture: ['claude', 'codex', 'agy', 'opencode'],
-  research: ['agy', 'claude', 'codex', 'opencode'],
-  browser: ['claude', 'codex', 'opencode', 'agy'],
-  writing: ['claude', 'agy', 'codex', 'opencode'],
-  files: ['claude', 'codex', 'opencode', 'agy'],
-  quick: ['agy', 'claude', 'codex', 'opencode']
+  // DeepSeek is pay-per-token: the plans people already pay for come first for heavy work, and
+  // DeepSeek takes quick questions and writing, where it's fast and costs almost nothing.
+  code: ['claude', 'codex', 'opencode', 'agy', 'deepseek'],
+  debug: ['codex', 'claude', 'opencode', 'agy', 'deepseek'],
+  architecture: ['claude', 'codex', 'agy', 'opencode', 'deepseek'],
+  research: ['agy', 'claude', 'deepseek', 'codex', 'opencode'],
+  browser: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
+  writing: ['claude', 'deepseek', 'agy', 'codex', 'opencode'],
+  files: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
+  quick: ['deepseek', 'agy', 'claude', 'codex', 'opencode']
 }
 
 const WHY: Record<TaskCategory, string> = {

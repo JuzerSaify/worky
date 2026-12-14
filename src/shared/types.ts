@@ -1,7 +1,9 @@
 // Types shared by the main process, the preload bridge and the renderer.
 
-export type ProviderId = 'claude' | 'codex' | 'agy' | 'opencode'
-export const PROVIDER_IDS: ProviderId[] = ['claude', 'codex', 'agy', 'opencode']
+export type ProviderId = 'claude' | 'codex' | 'agy' | 'opencode' | 'deepseek'
+export const PROVIDER_IDS: ProviderId[] = ['claude', 'codex', 'agy', 'opencode', 'deepseek']
+/** Agents Worky runs itself against a model API (no CLI to install). */
+export const API_PROVIDERS: ProviderId[] = ['deepseek']
 
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type EffortMode = 'auto' | EffortLevel
@@ -62,6 +64,10 @@ export interface Settings {
   local: LocalSettings
   /** How Worky looks and behaves day to day (Settings → Preferences). */
   prefs: Preferences
+  /** DeepSeek API (the key itself is kept encrypted, outside settings). */
+  deepseek: DeepSeekSettings
+  /** Worky looks ahead: a home feed of next steps, and nudges when something needs you. */
+  proactive: ProactiveSettings
   providers: Record<ProviderId, ProviderConfig>
 }
 
@@ -81,6 +87,39 @@ export interface Preferences {
   /** Open on a new chat instead of the last one. */
   newChatOnLaunch: boolean
   spellcheck: boolean
+}
+
+export interface DeepSeekSettings {
+  /** OpenAI-compatible endpoint; change it for a proxy or a self-hosted gateway. */
+  baseUrl: string
+  /** Steps the agent may take in one turn before it stops and reports. */
+  maxSteps: number
+}
+
+export interface ProactiveSettings {
+  enabled: boolean
+  /** Ask DeepSeek for a short daily brief of suggested next steps (uses a little of your API credit). */
+  brief: boolean
+  /** The mascot on the home screen, in the sidebar and while agents work. */
+  mascot: boolean
+}
+
+/** One proactive suggestion on the home screen. */
+export interface ProactiveItem {
+  id: string
+  title: string
+  detail: string
+  /** What Worky sends when the person taps it; empty = open the chat in threadId. */
+  prompt?: string
+  threadId?: string
+  kind: 'resume' | 'review' | 'attention' | 'idea' | 'routine'
+}
+
+export interface ProactiveBrief {
+  greeting: string
+  items: ProactiveItem[]
+  at: number
+  source: 'deepseek' | 'local'
 }
 
 export interface LocalSettings {
@@ -209,6 +248,10 @@ export interface RunRequest {
   history?: HistoryEntry[]
   /** Images attached to this message (absolute paths); agents that take image inputs get them directly. */
   images?: string[]
+  /** A bot's standing instructions, when the chat belongs to a bot. */
+  botInstructions?: string
+  /** A private chat: nothing from it is read from or saved to memory. */
+  private?: boolean
 }
 
 /** A file or image attached to a message. */
@@ -383,6 +426,8 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 40 },
+  proactive: { enabled: true, brief: true, mascot: true },
   local: { enabled: true, ollamaUrl: 'http://127.0.0.1:11434', lmstudioUrl: 'http://127.0.0.1:1234', quickModel: '' },
   browserTools: true,
   autoFallback: true,
@@ -397,6 +442,7 @@ export const DEFAULT_SETTINGS: Settings = {
     claude: { enabled: true, model: '', binPath: '' },
     codex: { enabled: true, model: '', binPath: '' },
     agy: { enabled: true, model: '', binPath: '' },
-    opencode: { enabled: true, model: '', binPath: '' }
+    opencode: { enabled: true, model: '', binPath: '' },
+    deepseek: { enabled: true, model: '', binPath: '' }
   }
 }

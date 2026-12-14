@@ -205,7 +205,32 @@ function Preferences() {
           <Switch checked={p.spellcheck} onCheckedChange={(v) => set({ spellcheck: v })} aria-label="Check spelling" />
         </Field>
       </Group>
+      <ProactivePrefs />
     </Section>
+  )
+}
+
+/** Worky looking ahead: the home feed, the DeepSeek brief and the mascot. */
+function ProactivePrefs() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const pro = settings.proactive
+  const set = (patch: Partial<typeof pro>) => void update({ proactive: { ...pro, ...patch } })
+  return (
+    <>
+    <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Proactive</h3>
+    <Group>
+      <Field label="Suggest next steps" description="The home screen shows chats waiting on you, runs to retry, changes to review and ideas for what's next.">
+        <Switch checked={pro.enabled} onCheckedChange={(v) => set({ enabled: v })} aria-label="Suggest next steps" />
+      </Field>
+      <Field label="Daily brief from DeepSeek" description="With a DeepSeek key, Worky writes a short brief from your memory and recent chats. Uses a few cents of API credit a month.">
+        <Switch checked={pro.brief} disabled={!pro.enabled} onCheckedChange={(v) => set({ brief: v })} aria-label="Daily brief from DeepSeek" />
+      </Field>
+      <Field label="Show Worky the mascot" description="Greets you on the home screen and reacts while agents think, work, wait for you and finish.">
+        <Switch checked={pro.mascot} onCheckedChange={(v) => set({ mascot: v })} aria-label="Show the mascot" />
+      </Field>
+    </Group>
+    </>
   )
 }
 
@@ -221,7 +246,7 @@ function Agents() {
   const setProvider = (id: ProviderId, patch: Partial<(typeof settings.providers)[ProviderId]>) =>
     update({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...patch } } })
   return (
-    <Section title="Agents" description="Worky drives the coding agents you already subscribe to. No API keys — each CLI uses its own sign-in.">
+    <Section title="Agents" description="Worky drives the coding agents you already subscribe to, each with its own sign-in, and DeepSeek with your API key.">
       <div className="flex items-center justify-between gap-4">
         <p className="text-[13px] text-muted-foreground">Checks run locally. “Test” sends one short prompt to confirm the agent is signed in and has usage left.</p>
         <Button size="sm" variant="outline" onClick={() => void runDoctor()} disabled={checking}>
@@ -235,6 +260,30 @@ function Agents() {
             <Collapsible>
               <CollapsibleTrigger className="mt-1.5 ml-1 text-xs font-medium text-muted-foreground hover:text-foreground">Advanced options</CollapsibleTrigger>
               <CollapsibleContent>
+                {id === 'deepseek' ? (
+                  <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-medium text-muted-foreground">API address</span>
+                      <Input
+                        defaultValue={settings.deepseek.baseUrl}
+                        placeholder="https://api.deepseek.com"
+                        onBlur={(e) => void update({ deepseek: { ...settings.deepseek, baseUrl: e.target.value.trim() || 'https://api.deepseek.com' } })}
+                        className="font-mono text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-medium text-muted-foreground">Steps per turn</span>
+                      <Input
+                        type="number"
+                        min={5}
+                        max={200}
+                        defaultValue={settings.deepseek.maxSteps}
+                        onBlur={(e) => void update({ deepseek: { ...settings.deepseek, maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 40)) } })}
+                        className="font-mono text-xs"
+                      />
+                    </label>
+                  </div>
+                ) : (
                 <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
                   <label className="space-y-1.5">
                     <span className="text-xs font-medium text-muted-foreground">Model override</span>
@@ -253,6 +302,7 @@ function Agents() {
                     />
                   </label>
                 </div>
+                )}
               </CollapsibleContent>
             </Collapsible>
           </div>

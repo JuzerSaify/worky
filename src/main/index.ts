@@ -8,6 +8,9 @@ import { getSettings, updateSettings, resetSettings } from './settings'
 import { cachedAll, detectAll, detectProvider, ensureStatus, withLimit } from './providers/detect'
 import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
 import { listModels } from './providers/models'
+import { clearDeepSeekKey, hasDeepSeekKey, keyHint, setDeepSeekKey } from './deepseek/key'
+import { DeepSeekError, verifyKey } from './deepseek/api'
+import { proactiveBrief } from './proactive'
 import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
@@ -337,6 +340,38 @@ function registerIpc() {
     return true
   })
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
+  // DeepSeek: the key is checked against the API, then sealed in the keychain; the UI only sees a hint.
+  const pushStatus = async () => {
+    await detectProvider('deepseek')
+    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
+  }
+  ipcMain.handle('deepseek:status', () => ({ hasKey: hasDeepSeekKey(), hint: keyHint() }))
+  ipcMain.handle('deepseek:setKey', async (_e, key: string) => {
+    const k = String(key ?? '').trim()
+    if (!/^[\x21-\x7e]{8,200}$/.test(k)) return { ok: false, error: 'That doesn’t look like an API key.' }
+    try {
+      const models = await verifyKey(k)
+      setDeepSeekKey(k)
+      await pushStatus()
+      void listModels(true)
+      return { ok: true, models }
+    } catch (err) {
+      return { ok: false, error: err instanceof DeepSeekError ? err.message : String((err as Error)?.message ?? err) }
+    }
+  })
+  ipcMain.handle('deepseek:clearKey', async () => {
+    clearDeepSeekKey()
+    await pushStatus()
+  })
+  ipcMain.handle('proactive:brief', (_e, input) =>
+    proactiveBrief({
+      workspace: typeof input?.workspace === 'string' ? input.workspace : null,
+      recent: Array.isArray(input?.recent) ? input.recent.slice(0, 12).map((r: any) => ({ title: String(r?.title ?? '').slice(0, 120), status: r?.status ? String(r.status) : undefined, ago: String(r?.ago ?? '') })) : [],
+      hour: Number.isFinite(input?.hour) ? Number(input.hour) : new Date().getHours(),
+      userName: typeof input?.userName === 'string' ? input.userName : undefined,
+      force: input?.force === true
+    })
+  )
   ipcMain.handle('artifact:serve', (_e, type: ArtifactType, content: string, theme: 'light' | 'dark') => {
     if (!ARTIFACT_TYPES.includes(type) || typeof content !== 'string') throw new Error('Invalid artifact')
     return serveArtifact(type, content.slice(0, 2_000_000), theme === 'dark' ? 'dark' : 'light')

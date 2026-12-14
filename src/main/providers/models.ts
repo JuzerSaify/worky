@@ -2,6 +2,7 @@ import { PROVIDERS } from '@shared/providers'
 import { getSettings } from '../settings'
 import { cachedLocalServers, localServers } from '../local'
 import { localModelOptions, localOption, parseLocalModelId } from '@shared/local'
+import { listDeepSeekModels } from '../deepseek/api'
 import { EFFORT_LEVELS, PROVIDER_IDS, type EffortLevel, type ModelOption, type ProviderId, type ProviderModels } from '@shared/types'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -284,6 +285,32 @@ export function openCodeConfiguredModel(): string | undefined {
   return undefined
 }
 
+/**
+ * DeepSeek: "Auto" picks the chat model for everyday effort and the reasoning model for high
+ * effort. The live list (GET /models) adds any model the account has.
+ */
+export const DEEPSEEK_CATALOG: ModelOption[] = [
+  {
+    id: '',
+    label: 'Auto',
+    description: 'Chat for everyday work, reasoning for hard problems',
+    efforts: ['low', 'medium', 'high'],
+    defaultEffort: 'medium',
+    isDefault: true,
+    variants: { low: 'deepseek-chat', medium: 'deepseek-chat', high: 'deepseek-reasoner' }
+  },
+  { id: 'deepseek-chat', label: 'DeepSeek Chat', description: 'Fast and inexpensive, calls tools', efforts: [], effortNote: 'Uses its own effort' },
+  { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', description: 'Thinks step by step before it answers', efforts: [], effortNote: 'Always reasons' }
+]
+
+export function deepSeekModels(live: string[]): ModelOption[] {
+  const known = new Set(DEEPSEEK_CATALOG.map((m) => m.id))
+  const extra = live
+    .filter((id) => !known.has(id))
+    .map((id) => ({ id, label: id.replace(/^deepseek-/, 'DeepSeek ').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), efforts: [], effortNote: 'Uses its own effort' }))
+  return [...DEEPSEEK_CATALOG, ...extra]
+}
+
 const cache = new Map<ProviderId, ProviderModels>()
 const TTL = 60 * 60 * 1000
 
@@ -307,6 +334,10 @@ async function fetchFor(id: ProviderId): Promise<ProviderModels | null> {
       if (live.length > 1) return pack(live, 'cli')
       console.warn(`[models] agy models gave no models (ok=${res.ok}): ${res.out.slice(0, 400)}`)
       return pack(AGY_FALLBACK, 'catalog')
+    }
+    case 'deepseek': {
+      const live = await listDeepSeekModels().catch(() => [] as string[])
+      return pack(deepSeekModels(live), live.length ? 'cli' : 'catalog')
     }
     case 'opencode': {
       const configured = openCodeConfiguredModel()

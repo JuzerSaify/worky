@@ -1,85 +1,222 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowDown, BookOpen, FlaskConical, GitCompare, Globe, Search, TriangleAlert, Workflow } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
-import { ProviderIcon } from '@/components/brand'
+import { AppWindow, ArrowDown, ArrowRight, Bell, Clock, Compass, GitCompare, Globe, History, Pencil, Play, RefreshCw, Search, TriangleAlert } from '@/components/icons'
+import type { ProactiveItem } from '@shared/types'
+import { Mascot, MascotBubble, type MascotMood } from '@/features/mascot/Mascot'
+import { BotTile } from '@/features/bots/BotTile'
+import { scheduleLabel, useBots } from '@/store/bots'
+import { Logo } from '@/components/brand'
+import { useAgentMood } from '@/features/mascot/mood'
+import { useProactive } from '@/features/home/proactive'
 import { useApp, installedProviders } from '@/store/app'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
-import { cn, folderName } from '@/lib/utils'
-import { sendPrompt } from '@/lib/run'
+import { cn } from '@/lib/utils'
+import { runBot, sendPrompt } from '@/lib/run'
 import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
 
-type Suggestion = { label: string; description: string; icon: ReactNode; prompt: string }
-
-/** With a project open, suggestions are about the code; without one, about everyday work. */
-const PROJECT_SUGGESTIONS: Suggestion[] = [
-  { label: 'Explain the code', description: 'A tour of the architecture, key modules and where to start.', icon: <BookOpen />, prompt: 'Give me a clear tour of this codebase: architecture, key modules, data flow, and where to start reading.' },
-  { label: 'Fix failing tests', description: 'Run the suite, find the root cause and verify the fix.', icon: <FlaskConical />, prompt: 'Run the test suite, find the most important failing test, fix the root cause and verify it passes.' },
-  { label: 'Review my changes', description: 'Bugs, risky edge cases and simpler options, most important first.', icon: <GitCompare />, prompt: 'Review my uncommitted changes like a senior engineer: bugs, risky edge cases and simpler alternatives, most important first.' },
-  { label: 'Map the architecture', description: 'A diagram of the main modules and how data flows between them.', icon: <Workflow />, prompt: 'Read this project and publish a Mermaid diagram artifact of its architecture: main modules and how data flows between them.' }
-]
-const GENERAL_SUGGESTIONS: Suggestion[] = [
-  { label: 'Prototype an app', description: 'An interactive React prototype you can click through.', icon: <AppWindow />, prompt: 'Build an interactive React prototype of a habit tracker as an artifact: polished, responsive, with realistic sample data.' },
-  { label: 'Research a topic', description: 'A short brief with sources, written as a document.', icon: <Search />, prompt: 'Research a topic for me and write a concise brief with sources as a document artifact. Ask me for the topic first.' },
-  { label: 'Make a diagram', description: 'A flowchart or system diagram from a description.', icon: <Workflow />, prompt: 'Make a clear diagram artifact for me. Ask me what it should show first.' },
-  { label: 'Browse the web for me', description: 'The agent searches and reads pages in its own browser.', icon: <Globe />, prompt: 'Use the browser to find the three best-rated productivity apps released this year, with a one-line summary of each.' }
+/** Quick starts under the composer, like the mode chips in the Grok app: each fills the input. */
+const CHIPS: { label: string; icon: ReactNode; text: string; project?: boolean }[] = [
+  { label: 'Research', icon: <Search />, text: 'Research ' },
+  { label: 'Browse', icon: <Globe />, text: 'Use the browser to ' },
+  { label: 'Build', icon: <AppWindow />, text: 'Build an interactive prototype of ' },
+  { label: 'Review code', icon: <GitCompare />, text: 'Review my uncommitted changes like a senior engineer: bugs and risky edge cases first.', project: true },
+  { label: 'Write', icon: <Pencil />, text: 'Write ' }
 ]
 
-/** The home screen, in the shape the leading AI apps share: one question, one input, a few ways in. */
+const KIND_ICON: Record<ProactiveItem['kind'], ReactNode> = {
+  attention: <Bell />,
+  resume: <History />,
+  review: <GitCompare />,
+  idea: <Compass />,
+  routine: <Clock />
+}
+
+/** Lines the mascot says when you poke it. */
+const POKES = [
+  'Hand me a task and I’ll pick the best agent for it.',
+  'I can use your files, the browser and your connected apps.',
+  'Tip: type / for ready-made requests, or @ to add a file.',
+  'Say “remember…” and every agent will know it next time.',
+  'Make a bot and I’ll run it for you on a schedule.',
+  'That tickles.'
+]
+
+/** The line under the greeting: what needs you first, then the brief. */
+function homeLine(items: ProactiveItem[], greeting: string | undefined, mood: MascotMood): string {
+  if (mood === 'waiting') return 'An agent is waiting for your OK.'
+  if (mood === 'working' || mood === 'thinking') return 'I’m on it. You can start something else meanwhile.'
+  if (mood === 'sad') return 'That one hit a problem. Want me to try again?'
+  if (mood === 'happy') return 'Done. Have a look when you’re ready.'
+  const urgent = items.find((i) => i.kind === 'attention')
+  if (urgent) return `${urgent.title}: ${urgent.detail}.`
+  return greeting || 'Ask anything, or give me a task to run with your agents.'
+}
+
+function hello(first?: string): string {
+  const h = new Date().getHours()
+  const part = h < 5 ? 'evening' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'
+  return `Good ${part}${first ? `, ${first}` : ''}`
+}
+
+/** Fills the composer and puts the caret at the end. */
+function prefill(text: string) {
+  window.dispatchEvent(new CustomEvent('worky:prefill', { detail: text }))
+}
+
+/** The home screen: Worky, one input, quick starts, and what's worth doing next. */
 function EmptyState() {
   const settings = useApp((s) => s.settings)!
   const providers = useApp((s) => s.providers)
   const openSettings = useApp((s) => s.openSettings)
+  const privateMode = useApp((s) => s.privateMode)
+  const setActive = useThreads((s) => s.setActive)
   const ready = installedProviders(providers, settings)
-  const suggestions = settings.workspace ? PROJECT_SUGGESTIONS : GENERAL_SUGGESTIONS
   const first = settings.userName?.trim().split(/\s+/)[0]
+  const mascotOn = settings.proactive?.mascot !== false
+  const mood = useAgentMood()
+  const { items, greeting, loading, refresh } = useProactive()
+  const [poke, setPoke] = useState<number | null>(null)
+  const line = privateMode ? 'It isn’t saved to history, and nothing goes to memory.' : poke !== null ? POKES[poke % POKES.length] : homeLine(items, greeting, mood)
+  useEffect(() => {
+    if (poke === null) return
+    const t = setTimeout(() => setPoke(null), 4200)
+    return () => clearTimeout(t)
+  }, [poke])
+
+  const open = (item: ProactiveItem) => {
+    if (item.threadId) setActive(item.threadId)
+    else if (item.prompt) void sendPrompt(item.prompt)
+  }
+  const chips = CHIPS.filter((c) => !c.project || settings.workspace)
+  const shown = privateMode ? [] : items.slice(0, 3)
 
   return (
     <div className="scroll-thin flex h-full overflow-y-auto">
-      <div className="m-auto w-full max-w-[700px] px-8 pb-[14vh]">
-        <h1 className="text-center text-[28px] leading-tight font-medium tracking-[-0.02em]">{first ? `What should we work on, ${first}?` : 'What should we work on?'}</h1>
-
-        <div className="mt-7">
-          <Composer autoFocus />
-        </div>
-
-        <div className="mt-3 flex items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
-          {ready.length > 0 ? (
-            <>
-              <span className="flex -space-x-1">
-                {ready.map((id) => (
-                  <span key={id} className="flex size-[18px] items-center justify-center rounded-full bg-card ring-2 ring-background">
-                    <ProviderIcon id={id} size={12} />
-                  </span>
-                ))}
-              </span>
-              <span>
-                {ready.length === 1 ? `${PROVIDERS[ready[0]].name} is ready` : `${ready.length} agents ready`}
-                {settings.workspace ? ` in ${folderName(settings.workspace)}` : ''}
-              </span>
-            </>
+      <div className="m-auto w-full max-w-[740px] px-8 pt-8 pb-[12vh]">
+        <div className="flex flex-col items-center text-center">
+          {mascotOn ? (
+            <Mascot size={84} mood={privateMode ? 'sleepy' : mood} onPoke={() => setPoke((p) => (p === null ? Math.floor(Math.random() * POKES.length) : p + 1))} />
           ) : (
-            <button className="inline-flex items-center gap-1.5 font-medium text-warning hover:underline" onClick={() => openSettings('agents')}>
-              <TriangleAlert className="size-3.5" /> No agents connected. Set one up
-            </button>
+            <Logo size={44} />
           )}
+          <h1 className="mt-4 text-[32px] leading-tight font-semibold tracking-[-0.035em]">{privateMode ? 'Private chat' : hello(first)}</h1>
+          <p key={line} className="fade-line mt-1.5 max-w-[520px] text-[14.5px] leading-relaxed text-muted-foreground">
+            {line}
+          </p>
         </div>
 
-        <div className="mx-auto mt-8 max-w-[560px] space-y-px">
-          {suggestions.map((s) => (
+        <div className={cn('mt-7', privateMode && 'private-composer')}>
+          <Composer autoFocus placeholder={privateMode ? 'Ask privately' : 'What do you want to get done?'} />
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap justify-center gap-2">
+          {chips.map((c) => (
             <button
-              key={s.label}
-              disabled={ready.length === 0}
-              onClick={() => void sendPrompt(s.prompt)}
-              className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              key={c.label}
+              onClick={() => (c.project ? void sendPrompt(c.text) : prefill(c.text))}
+              disabled={c.project && ready.length === 0}
+              className="inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground"
             >
-              <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors group-hover:text-foreground [&_svg]:size-4">{s.icon}</span>
-              <span className="text-[14px]">{s.label}</span>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{s.description}</span>
+              {c.icon}
+              {c.label}
             </button>
           ))}
         </div>
+
+        {ready.length === 0 && (
+          <div className="mt-5 flex justify-center">
+            <button className="inline-flex items-center gap-1.5 text-[13px] font-medium text-warning hover:underline" onClick={() => openSettings('agents')}>
+              <TriangleAlert className="size-3.5" /> No agents connected yet: add a DeepSeek key or sign in to a subscription
+            </button>
+          </div>
+        )}
+
+        {shown.length > 0 && (
+          <section className="mx-auto mt-10 max-w-[620px]">
+            <div className="mb-1 flex items-center gap-2 px-3">
+              <h2 className="text-[12.5px] font-medium text-muted-foreground">For you</h2>
+              <div className="flex-1" />
+              <button
+                onClick={refresh}
+                disabled={loading}
+                aria-label="Refresh suggestions"
+                className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 [&_svg]:size-3.5"
+              >
+                <RefreshCw className={loading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+            {shown.map((item, i) => (
+              <button
+                key={item.id}
+                onClick={() => open(item)}
+                disabled={!item.threadId && ready.length === 0}
+                style={{ animationDelay: `${i * 50}ms` }}
+                className="rise-in group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:opacity-50"
+              >
+                <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4', item.kind === 'attention' && 'bg-warning/12 text-warning')}>
+                  {KIND_ICON[item.kind]}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium">{item.title}</span>
+                  <span className="block truncate text-[12.5px] text-muted-foreground">{item.detail}</span>
+                </span>
+                <ArrowRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+              </button>
+            ))}
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** A bot's chat before its first run: who it is, when it runs, and a button to run it now. */
+function BotIntro({ threadId }: { threadId: string }) {
+  const botId = useThreads((s) => s.threads[threadId]?.botId)
+  const bot = useBots((s) => (botId ? s.bots[botId] : undefined))
+  const setBotDialog = useApp((s) => s.setBotDialog)
+  if (!bot) return <EmptyState />
+  return (
+    <div className="scroll-thin flex h-full overflow-y-auto">
+      <div className="m-auto w-full max-w-[740px] px-8 pt-8 pb-[12vh]">
+        <div className="flex flex-col items-center text-center">
+          <BotTile bot={bot} size={72} />
+          <h1 className="mt-4 text-[28px] leading-tight font-semibold tracking-[-0.03em]">{bot.name}</h1>
+          <p className="mt-1.5 max-w-[520px] text-[14.5px] leading-relaxed text-muted-foreground">{bot.about || 'Your bot. Talk to it here, or let it run on its schedule.'}</p>
+          <div className="mt-3 flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <Clock className="size-3.5" /> {scheduleLabel(bot)}
+            <span>·</span>
+            <button className="font-medium text-foreground/80 hover:underline" onClick={() => setBotDialog({ id: bot.id })}>
+              Edit
+            </button>
+          </div>
+        </div>
+        <div className="mt-7">
+          <Composer autoFocus placeholder={`Message ${bot.name}`} />
+        </div>
+        {bot.task.trim() && (
+          <div className="mt-3.5 flex justify-center">
+            <button onClick={() => runBot(bot, { show: true })} className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-[13.5px] font-medium transition-colors hover:bg-accent">
+              <Play className="size-4" /> Run its task now
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** In a chat, the mascot sits beside the composer (where there's room) and reacts to its agent. */
+function ChatCompanion({ threadId }: { threadId: string }) {
+  const on = useApp((s) => s.settings?.proactive?.mascot !== false)
+  const mood = useAgentMood(threadId)
+  if (!on) return null
+  return (
+    <div className="pointer-events-none absolute right-full bottom-1 mr-4 hidden min-[1180px]:block">
+      <div className="pointer-events-auto relative">
+        {mood === 'waiting' && <MascotBubble text="I need your OK" className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 px-2.5 py-1 text-[12px] whitespace-nowrap" />}
+        <Mascot size={52} mood={mood} />
       </div>
     </div>
   )
@@ -133,6 +270,7 @@ export function ChatView() {
     return () => window.removeEventListener('keydown', onKey)
   }, [running])
 
+  if (thread?.botId && thread.messages.length === 0) return <BotIntro threadId={thread.id} />
   if (!thread || thread.messages.length === 0) return <EmptyState />
 
   return (
@@ -173,7 +311,8 @@ export function ChatView() {
 
       <div className="relative shrink-0 px-8 pb-6">
         <div className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-background to-transparent" />
-        <div className={cn('mx-auto w-full', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
+        <div className={cn('relative mx-auto w-full', wide ? 'max-w-[980px]' : 'max-w-[760px]')}>
+          <ChatCompanion threadId={thread.id} />
           <Composer runningId={running?.runId} />
         </div>
       </div>

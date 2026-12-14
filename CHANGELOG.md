@@ -2,6 +2,34 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.7.0
+
+### A new Worky
+- **A cleaner app, from the ground up.** A slim sidebar that folds into an icon rail, a calm home screen, and one rounded message box. Neutral greys, near-black dark mode, and less chrome everywhere.
+- **Meet Worky, the mascot.** It greets you, follows your pointer, blinks, and shows what your agents are doing: thinking, working, waiting for your OK, done or stuck. Poke it for tips. Turn it off in Settings → Preferences.
+- **Modes instead of pickers.** Auto, Fast, Expert or Heavy, plus which agent to use, all in one menu in the message box.
+- **Quick starts** under the box: Research, Browse, Build, Review code and Write.
+- **Private chat.** Turn on Private at the top of the home screen: the chat isn't saved, nothing is read from or written to memory, and it's gone when you leave it.
+
+### Bots: agents that stay
+- A chat is for one task; a **bot** keeps going. Each bot has a name and face, standing instructions, its agent and project, and one ongoing chat.
+- **Bots run on a schedule** while Worky is open: hourly, daily, on weekdays or weekly, at the time you pick. A run missed while Worky was closed catches up when you open it.
+- Start from a template (Morning brief, Code reviewer, Research scout, Inbox triage, Dependency watch) or make your own. Run any bot now from its card or its chat.
+- Your bots sit at the top of the sidebar and in search.
+
+### DeepSeek, built in
+- **DeepSeek runs inside Worky with an API key** (Settings → Agents). It reads, searches and edits files, runs commands, uses the Worky browser and every connected app through MCP, and asks before risky steps, like the other agents.
+- Auto sends quick everyday tasks to DeepSeek and harder coding work to your subscriptions. DeepSeek Reasoner is used for Expert and Heavy.
+- The key is encrypted with the system keychain and never shared with other agents.
+
+### Looks ahead for you
+- **For you** on the home screen: chats waiting for your OK, runs that stopped, uncommitted changes to review, and, with a DeepSeek key, a short daily brief from your memory and recent chats.
+
+### Removed
+- Starred chats and the project tree in the sidebar: chats are grouped by day, and projects open from Projects.
+- The separate model and effort pickers, replaced by the mode menu. Per-agent models stay in Settings → Agents.
+- The suggestion cards on the home screen, replaced by quick starts and For you.
+
 ## 0.6.1
 
 ### The composer, as one surface

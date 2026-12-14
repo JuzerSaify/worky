@@ -1,5 +1,6 @@
-import type { Attachment, HistoryEntry, ProviderId } from '@shared/types'
+import type { Attachment, EffortMode, HistoryEntry, ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
+import { useBots, type Bot } from '@/store/bots'
 import { useThreads, type Message } from '@/store/threads'
 
 /** The chat so far, condensed for an agent that joins it: recent turns first to fit, oldest first in order. */
@@ -26,7 +27,38 @@ export function historyFor(messages: Message[], budget = 16_000): HistoryEntry[]
 
 export function startNewTask() {
   useThreads.getState().setActive(null)
+  useApp.getState().setView('chat')
   requestAnimationFrame(() => document.getElementById('worky-composer')?.focus())
+}
+
+/** The bot's ongoing chat, made if it has none (or it was deleted). */
+export function botThread(bot: Bot, activate = true): string {
+  const store = useThreads.getState()
+  const existing = bot.threadId && store.threads[bot.threadId] ? bot.threadId : null
+  if (existing) {
+    if (activate) store.setActive(existing)
+    return existing
+  }
+  const prevActive = store.activeId
+  const settings = useApp.getState().settings
+  const id = store.create({ workspace: bot.workspace, mode: settings?.workMode ?? 'cowork', botId: bot.id, title: bot.name })
+  if (!activate) useThreads.getState().setActive(prevActive)
+  useBots.getState().edit(bot.id, { threadId: id })
+  return id
+}
+
+export function openBot(bot: Bot) {
+  botThread(bot)
+  useApp.getState().setView('chat')
+  requestAnimationFrame(() => document.getElementById('worky-composer')?.focus())
+}
+
+/** Runs a bot's task now, in its own chat. Scheduled runs don't take the screen. */
+export function runBot(bot: Bot, opts: { show?: boolean } = {}) {
+  const threadId = botThread(bot, Boolean(opts.show))
+  if (opts.show) useApp.getState().setView('chat')
+  useBots.getState().markRan(bot.id)
+  void sendPrompt(bot.task.trim() || 'Do your task now.', [], { threadId })
 }
 
 /** What the agent reads about attachments: images to look at, files for context. */
@@ -41,7 +73,7 @@ export function attachmentContext(atts: Attachment[], root?: string | null): str
 }
 
 /** Sends a prompt through the Worky super-agent, creating a task if none is open. */
-export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; provider?: ProviderId } = {}) {
+export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; provider?: ProviderId; effort?: EffortMode } = {}) {
   const typed = text.trim()
   const shown = typed || (attachments.some((a) => a.image) ? 'What’s in this image?' : attachments.length ? 'Take a look at these files.' : '')
   if (!shown) return
@@ -49,8 +81,11 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
   if (!settings) return
   const store = useThreads.getState()
   const target = opts.threadId ?? store.activeId
-  const threadId = target && store.threads[target] ? target : store.create({ workspace: settings.workspace, mode: settings.workMode })
+  const threadId =
+    target && store.threads[target] ? target : store.create({ workspace: settings.workspace, mode: settings.workMode, private: useApp.getState().privateMode })
   const thread = useThreads.getState().threads[threadId]
+  const bot = thread.botId ? useBots.getState().bots[thread.botId] : undefined
+  const provider = opts.provider ?? (bot && bot.provider !== 'auto' ? bot.provider : settings.defaultProvider)
   const { runId } = useThreads.getState().addTurn(threadId, shown, attachments)
   const prompt = shown + attachmentContext(attachments, thread.workspace ?? settings.workspace)
   const prev = [...thread.messages].reverse().find((m) => m.role === 'assistant' && m.plan)?.plan
@@ -59,17 +94,19 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       runId,
       threadId,
       prompt,
-      provider: opts.provider ?? settings.defaultProvider,
-      effort: settings.effort,
+      provider,
+      effort: opts.effort ?? settings.effort,
       autonomy: settings.autonomy,
       workMode: settings.workMode,
       cwd: thread.workspace,
       sessions: thread.sessions,
-      lastProvider: !opts.provider && settings.defaultProvider === 'auto' ? thread.lastProvider : undefined,
+      lastProvider: provider === 'auto' ? thread.lastProvider : undefined,
       lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools } : undefined,
       allowRules: thread.allowRules,
       history: historyFor(thread.messages),
-      images: attachments.filter((a) => a.image).map((a) => a.path)
+      images: attachments.filter((a) => a.image).map((a) => a.path),
+      botInstructions: bot?.instructions || undefined,
+      private: thread.private || undefined
     })
   } catch (err) {
     useThreads.getState().apply({ type: 'error', runId, message: String(err) })

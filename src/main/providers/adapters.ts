@@ -94,7 +94,7 @@ function safeJson(line: string): any | null {
   }
 }
 
-function toolTitle(name: string, input: any): string {
+export function toolTitle(name: string, input: any): string {
   const i = input ?? {}
   const short = (v: unknown) => clip(String(v ?? ''), 120).replace(/\s+/g, ' ')
   const n = name.replace(/^mcp__worky__/, '').replace(/^worky_(browser_)/, '$1')
@@ -245,7 +245,7 @@ function serverName(server: string): string {
 }
 
 
-function prettyToolName(name: string): string {
+export function prettyToolName(name: string): string {
   const bare = name.replace(/^mcp__worky__/, '')
   if (WORKY_NAMES[bare]) return WORKY_NAMES[bare]
   if (name.startsWith('mcp__')) {
@@ -871,4 +871,12 @@ const opencode: Adapter = {
   }
 }
 
-export const ADAPTERS: Record<ProviderId, Adapter> = { claude, codex, agy, opencode }
+/** DeepSeek has no CLI: Worky runs it in-process (agent/deepseek.ts). The adapter only exists for completeness. */
+const deepseek: Adapter = {
+  id: 'deepseek',
+  foldsContext: () => false,
+  build: () => ({ args: [] }),
+  parser: () => ({ line() {}, end() {}, hadOutput: () => false })
+}
+
+export const ADAPTERS: Record<ProviderId, Adapter> = { claude, codex, agy, opencode, deepseek }

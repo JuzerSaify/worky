@@ -1,0 +1,197 @@
+import { getSettings } from '../settings'
+import { getDeepSeekKey } from './key'
+
+/**
+ * A small client for DeepSeek's OpenAI-compatible Chat Completions API: streaming with tool
+ * calls and reasoning, a model list, and one-shot JSON answers for Worky's own features.
+ */
+
+export interface ToolCallOut {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+export type ChatMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCallOut[]; reasoning_content?: string }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+export interface ToolSpec {
+  type: 'function'
+  function: { name: string; description: string; parameters: Record<string, unknown> }
+}
+
+export interface StreamResult {
+  content: string
+  reasoning: string
+  toolCalls: ToolCallOut[]
+  finish: string | null
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number }
+}
+
+export class DeepSeekError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly kind: 'auth' | 'balance' | 'rate' | 'server' | 'bad_request' | 'network'
+  ) {
+    super(message)
+  }
+}
+
+export function baseUrl(): string {
+  return (getSettings().deepseek?.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '')
+}
+
+function headers(key: string): Record<string, string> {
+  return { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
+}
+
+function requireKey(): string {
+  const key = getDeepSeekKey()
+  if (!key) throw new DeepSeekError('No DeepSeek API key is saved. Add one in Settings → Agents.', 401, 'auth')
+  return key
+}
+
+async function failure(r: Response): Promise<DeepSeekError> {
+  let detail = ''
+  try {
+    const j = (await r.json()) as { error?: { message?: string } }
+    detail = j.error?.message ?? ''
+  } catch {
+    /* not JSON */
+  }
+  const msg = (base: string) => (detail ? `${base} (${detail})` : base)
+  switch (r.status) {
+    case 401:
+      return new DeepSeekError(msg('DeepSeek didn’t accept the API key. Check it in Settings → Agents.'), 401, 'auth')
+    case 402:
+      return new DeepSeekError(msg('Your DeepSeek balance is empty. Top up at platform.deepseek.com.'), 402, 'balance')
+    case 429:
+      return new DeepSeekError(msg('DeepSeek is rate limiting requests right now.'), 429, 'rate')
+    case 400:
+    case 422:
+      return new DeepSeekError(msg('DeepSeek rejected the request.'), r.status, 'bad_request')
+    default:
+      return new DeepSeekError(msg(`DeepSeek answered ${r.status}.`), r.status, 'server')
+  }
+}
+
+/** Models the account can use (GET /models). */
+export async function listDeepSeekModels(key = getDeepSeekKey()): Promise<string[]> {
+  if (!key) return []
+  const r = await fetch(`${baseUrl()}/models`, { headers: headers(key), signal: AbortSignal.timeout(10_000) })
+  if (!r.ok) throw await failure(r)
+  const j = (await r.json()) as { data?: Array<{ id?: string }> }
+  return (j.data ?? []).map((m) => String(m.id ?? '')).filter(Boolean)
+}
+
+/** Checks a key by listing models: resolves with the model count, or throws a DeepSeekError. */
+export async function verifyKey(key: string): Promise<number> {
+  try {
+    return (await listDeepSeekModels(key)).length
+  } catch (err) {
+    if (err instanceof DeepSeekError) throw err
+    throw new DeepSeekError(`Couldn’t reach DeepSeek: ${(err as Error).message}`, 0, 'network')
+  }
+}
+
+/**
+ * One streamed completion. Text and reasoning arrive through the callbacks as they stream;
+ * tool calls are assembled from their fragments and returned at the end.
+ */
+export async function streamChat(
+  body: { model: string; messages: ChatMessage[]; tools?: ToolSpec[]; tool_choice?: 'auto' | 'none'; temperature?: number; max_tokens?: number },
+  on: { text(delta: string): void; reasoning(delta: string): void },
+  signal: AbortSignal
+): Promise<StreamResult> {
+  const key = requireKey()
+  let r: Response
+  try {
+    r = await fetch(`${baseUrl()}/chat/completions`, {
+      method: 'POST',
+      headers: headers(key),
+      body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true }, ...(body.tools?.length ? {} : { tools: undefined }) }),
+      signal
+    })
+  } catch (err) {
+    if (signal.aborted) throw err
+    throw new DeepSeekError(`Couldn’t reach DeepSeek: ${(err as Error).message}`, 0, 'network')
+  }
+  if (!r.ok || !r.body) throw await failure(r)
+
+  const out: StreamResult = { content: '', reasoning: '', toolCalls: [], finish: null }
+  const calls: Array<{ id: string; name: string; args: string }> = []
+  const reader = r.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    let nl: number
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim()
+      buf = buf.slice(nl + 1)
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (!data || data === '[DONE]') continue
+      let chunk: any
+      try {
+        chunk = JSON.parse(data)
+      } catch {
+        continue
+      }
+      if (chunk.usage) out.usage = chunk.usage
+      const choice = chunk.choices?.[0]
+      if (!choice) continue
+      const d = choice.delta ?? {}
+      if (typeof d.reasoning_content === 'string' && d.reasoning_content) {
+        out.reasoning += d.reasoning_content
+        on.reasoning(d.reasoning_content)
+      }
+      if (typeof d.content === 'string' && d.content) {
+        out.content += d.content
+        on.text(d.content)
+      }
+      for (const tc of d.tool_calls ?? []) {
+        const i = typeof tc.index === 'number' ? tc.index : calls.length
+        calls[i] ??= { id: '', name: '', args: '' }
+        if (tc.id) calls[i].id = tc.id
+        if (tc.function?.name) calls[i].name += tc.function.name
+        if (tc.function?.arguments) calls[i].args += tc.function.arguments
+      }
+      if (choice.finish_reason) out.finish = choice.finish_reason
+    }
+  }
+  out.toolCalls = calls
+    .filter((c) => c && c.name)
+    .map((c, i) => ({ id: c.id || `call_${Date.now()}_${i}`, type: 'function' as const, function: { name: c.name, arguments: c.args || '{}' } }))
+  return out
+}
+
+/** A short, non-streamed answer parsed as JSON (Worky's proactive brief uses it). */
+export async function completeJson<T>(model: string, system: string, user: string, timeoutMs = 30_000): Promise<T> {
+  const key = requireKey()
+  const r = await fetch(`${baseUrl()}/chat/completions`, {
+    method: 'POST',
+    headers: headers(key),
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.7,
+      max_tokens: 900
+    }),
+    signal: AbortSignal.timeout(timeoutMs)
+  })
+  if (!r.ok) throw await failure(r)
+  const j = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> }
+  const text = j.choices?.[0]?.message?.content ?? '{}'
+  return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')) as T
+}
