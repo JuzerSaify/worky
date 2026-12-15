@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,8 +35,12 @@ jobs:
     name: Windows installer (.exe)
     needs: check
     runs-on: windows-latest
+    permissions:
+      contents: write # publishes the release on main and v* tags
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -59,12 +65,27 @@ jobs:
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       # main, or a pushed v* tag, publishes a release (for the package.json version); other branches
       # upload the installer as a build artifact. Versions with a suffix (0.2.0-alpha.1) are pre-releases.
-      - name: Release notes from CHANGELOG.md
+      # A release that's already out is left as it is: pushes that don't bump the version (docs,
+      # CI) don't rebuild and replace the installers people are downloading.
+      - name: Check whether this version is already released
+        id: released
         if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v${{ steps.version.outputs.version }} is already released; bump the version in package.json to publish a new one." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Release notes from CHANGELOG.md
+        if: steps.released.outputs.exists == 'false'
         shell: bash
         run: node scripts/release-notes.mjs
       - name: Publish GitHub release
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: steps.released.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}

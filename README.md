@@ -7,7 +7,11 @@
 **One desktop agent for code and everyday work, on DeepSeek.**
 It reads, writes, runs, browses and works in your desktop apps, and checks its answers against what it actually found.
 
-[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest) · [Build from source](#build-from-source)
+[![Latest release](https://img.shields.io/github/v/release/JuzerSaify/worky?label=release&color=111)](https://github.com/JuzerSaify/worky/releases/latest)
+[![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
+
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.1](CHANGELOG.md#091) · [Build from source](#build-from-source)
 
 </div>
 
@@ -19,7 +23,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 - **Thinks as hard as the task needs.** Auto answers simple questions fast with `deepseek-chat` and switches to `deepseek-reasoner` for hard bugs, architecture and multi-step work. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
 - **Grounded answers.** Before a reply is shown, Worky checks its claims against the evidence its tools returned, and corrects anything unsupported. A failed step is never reported as done. Repeated calls are stopped, and long tasks are summarised instead of running out of room.
 - **Computer use without screenshots.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), clicks and fills in controls by id, and sees what changed after every action. It asks once per chat, shows a glowing edge and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
-- **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats in a simple sidebar, and a work log whose steps open the file or page they touched.
+- **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats in a simple sidebar, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them.
 - **Bots that keep working.** A bot keeps a name, standing instructions, a project, one ongoing chat and an optional schedule. Start from a template like Morning brief or Code reviewer, or turn any chat into a bot.
 - **Connected apps.** Sign in to Linear, Notion, Jira, Sentry, GitHub, Vercel, Stripe and 50 more on their own pages. Tokens stay encrypted in your keychain, and Worky uses the apps' tools when a request names them.
 - **Every change can be undone.** Worky snapshots your folder before each run, so you can review or undo what it changed.
@@ -27,11 +31,11 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 <table>
 <tr>
-<td><img src="docs/screenshots/chat.png" alt="A chat where Worky used the computer" /></td>
-<td><img src="docs/screenshots/screen.png" alt="Screen tab" /></td>
+<td><img src="docs/screenshots/chat.png" alt="Worky finds and fixes a flaky test, with each step it took" /></td>
+<td><img src="docs/screenshots/screen.png" alt="Worky writes notes in Notepad, with the Overview panel open" /></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/onboarding.png" alt="Onboarding" /></td>
+<td><img src="docs/screenshots/onboarding.png" alt="Getting started" /></td>
 <td><img src="docs/screenshots/dark.png" alt="Dark mode" /></td>
 </tr>
 </table>
@@ -42,7 +46,20 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 2. Create a DeepSeek API key at [platform.deepseek.com](https://platform.deepseek.com/api_keys).
 3. Launch Worky and paste the key. That's all: there's nothing else to install or sign in to.
 
+Worky updates itself: when a new version is out, it offers to install it.
+
 > The Windows build isn’t code-signed yet, so SmartScreen may warn on first run: choose **More info → Run anyway**.
+
+**Requirements:** Windows 10 or 11 (64-bit) and a DeepSeek API key. DeepSeek bills your account by usage; Settings → Usage shows the tokens Worky used. macOS and Linux run from source (see below); computer use on Linux needs `python3-gi` and AT-SPI.
+
+## Privacy and security
+
+- Your API key and connected-app tokens are sealed with your system keychain and never shown to the agent.
+- Your messages and tool results go to the DeepSeek API. Web searches go to DuckDuckGo, update checks to GitHub. There's no telemetry.
+- Chats, memory and settings stay on your computer. Private chats aren't saved.
+- Every tool call goes through your permission setting, and every run can be undone.
+
+See [SECURITY.md](SECURITY.md) for details and how to report a problem privately.
 
 ## How it works
 
@@ -82,7 +99,11 @@ npm test           # agent loop, planner, screen and step tests
 npm run dist:win   # Windows installer + portable exe in release/
 ```
 
-Pushing a tag like `v0.1.0` runs the GitHub Actions workflow, which builds the Windows `.exe` files and attaches them to a GitHub Release.
+Every push and pull request is typechecked, tested and built by GitHub Actions. A push to `main` (or a `v*` tag) also builds the Windows installer and publishes a release for the version in `package.json`, with notes from `CHANGELOG.md`.
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, checks and where things live.
 
 ## Tech
 

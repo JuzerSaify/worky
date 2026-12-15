@@ -2,7 +2,7 @@
   "name": "worky",
   "productName": "Worky",
   "version": "0.9.1",
-  "description": "Worky — a desktop super-agent for coding and cowork, powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you already have.",
+  "description": "Worky: one desktop AI agent for code and everyday work, on DeepSeek. It edits files, runs commands, browses the web and works in your desktop apps.",
   "main": "./out/main/index.js",
   "author": "JuzerSaify",
   "license": "MIT",
