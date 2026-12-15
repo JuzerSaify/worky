@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { QuickAskPrefs } from './QuickAskPrefs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
@@ -190,6 +191,8 @@ function Preferences() {
           />
         </Field>
       </Group>
+
+      <QuickAskPrefs />
 
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Startup and system</h3>
       <Group>

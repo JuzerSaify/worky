@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, type WebContents } from 'electron'
+import { applyQuickAsk, disposeQuickAsk, initQuickAsk } from './quickask'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
@@ -188,6 +189,8 @@ function notifyFinished(req: RunRequest, status: string, agent: string) {
   n.show()
 }
 
+let quickStatus: { ok: boolean; error?: string } = { ok: true }
+
 function createWindow() {
   const settings = getSettings()
   const c = effectiveDark(settings.theme) ? CHROME.dark : CHROME.light
@@ -292,6 +295,7 @@ function registerIpc() {
     if (patch.theme) applyTheme(next.theme)
     if (patch.prefs) applyPrefs(next.prefs, patch.prefs)
     if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
+    if (patch.quickAsk) quickStatus = applyQuickAsk(next)
     return next
   })
   ipcMain.handle('settings:reset', () => {
@@ -541,6 +545,8 @@ if (!app.requestSingleInstanceLock()) {
         .catch(() => callback({}))
     })
     createWindow()
+    quickStatus = initQuickAsk(() => win, getSettings())
+    ipcMain.handle('quick:status', () => quickStatus)
     initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -549,6 +555,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     computer.dispose()
+    disposeQuickAsk()
     globalShortcut.unregisterAll()
     cancelAll()
     shutdownConnectors()

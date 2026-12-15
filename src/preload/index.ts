@@ -127,6 +127,17 @@ const api = {
     openPath: (p: string): Promise<string> => ipcRenderer.invoke('shell:openPath', p),
     showItem: (p: string): Promise<void> => ipcRenderer.invoke('shell:showItem', p)
   },
+  quick: {
+    /** Send what was typed in the quick-ask bar to a new chat in the main window. */
+    submit: (prompt: string): Promise<boolean> => ipcRenderer.invoke('quick:submit', prompt),
+    hide: (): Promise<void> => ipcRenderer.invoke('quick:hide'),
+    open: (): Promise<void> => ipcRenderer.invoke('quick:open'),
+    /** Whether the shortcut is registered, and why not. */
+    status: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('quick:status'),
+    onShown: (cb: () => void) => listen<void>('quick:shown', cb),
+    /** In the main window: a request from the quick-ask bar. */
+    onAsk: (cb: (prompt: string) => void) => listen<string>('quick:ask', cb)
+  },
   app: {
     info: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
     onShortcut: (cb: (action: string) => void) => listen<string>('app:shortcut', cb)

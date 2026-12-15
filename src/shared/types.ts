@@ -54,6 +54,8 @@ export interface Settings {
   deepseek: DeepSeekSettings
   /** Worky looks ahead: a home feed of next steps, and nudges when something needs you. */
   proactive: ProactiveSettings
+  /** The quick-ask bar: a global shortcut opens Worky over any app. */
+  quickAsk: { enabled: boolean; hotkey: string }
 }
 
 export interface Preferences {
@@ -83,6 +85,15 @@ export interface DeepSeekSettings {
   model: 'auto' | 'deepseek-flash' | 'deepseek-v4-pro'
   /** Check each final answer against what the tools actually returned, and correct it. */
   factCheck: boolean
+  /**
+   * Show the plan and wait for a yes before acting: 'auto' for tasks that change things on your
+   * computer or take many steps, 'always', or 'off'.
+   */
+  planFirst: 'auto' | 'always' | 'off'
+  /** The language Worky answers in: 'auto' follows your message, or a language name. */
+  language: string
+  /** A monthly spending limit in US dollars for the cost meter (0: none). */
+  monthlyBudget: number
 }
 
 export interface ProactiveSettings {
@@ -324,7 +335,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true },
-  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0 },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
   computerUse: { enabled: true, stepAside: true, confirmRisky: true },
@@ -334,7 +345,8 @@ export const DEFAULT_SETTINGS: Settings = {
   blockedSites: [],
   autoUpdate: true,
   silentUpdates: true,
-  updateChannel: 'stable'
+  updateChannel: 'stable',
+  quickAsk: { enabled: true, hotkey: 'CommandOrControl+Shift+Space' }
 }
 
 /** One step an agent took on the user's computer, for the Screen tab. */

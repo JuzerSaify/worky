@@ -725,3 +725,16 @@ svg.icon {
     0 0 0 4px color-mix(in oklab, var(--foreground) 5%, transparent),
     var(--composer-shadow);
 }
+
+/* The quick-ask bar: a floating card on a transparent window. */
+html.quick-window,
+html.quick-window body,
+html.quick-window #root {
+  background: transparent !important;
+}
+.quick-card {
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 24px 60px -12px rgb(0 0 0 / 0.28),
+    0 8px 20px -8px rgb(0 0 0 / 0.16);
+}

@@ -25,7 +25,8 @@ function merge(raw: Partial<Settings>): Settings {
     prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },
     // DeepSeek retired deepseek-chat and deepseek-reasoner: a saved pick of either reads as Auto.
     deepseek: { ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}), model: normalizeChoice((raw.deepseek as { model?: string } | undefined)?.model ?? DEFAULT_SETTINGS.deepseek.model) },
-    proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) }
+    proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) },
+    quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) }
   }
 }
 

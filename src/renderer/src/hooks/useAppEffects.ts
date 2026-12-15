@@ -4,7 +4,7 @@ import { sendQueued } from '@/lib/run'
 import type { AgentEvent, ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
-import { startNewTask } from '@/lib/run'
+import { sendPrompt, startNewTask } from '@/lib/run'
 import { followConnectors } from '@/store/connectors'
 import { followUsage } from '@/store/usage'
 
@@ -112,6 +112,13 @@ const KEYS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar'
 export function useShortcuts() {
   useEffect(() => {
     const off = window.worky.app.onShortcut(runShortcut)
+    // A request from the quick-ask bar: a new chat, started right away.
+    const offQuick = window.worky.quick.onAsk((prompt) => {
+      useApp.getState().setPalette(false)
+      useApp.getState().closeSettings?.()
+      startNewTask()
+      void sendPrompt(prompt)
+    })
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return
       const action = KEYS[e.key.toLowerCase()]
@@ -122,6 +129,7 @@ export function useShortcuts() {
     window.addEventListener('keydown', onKey)
     return () => {
       off()
+      offQuick()
       window.removeEventListener('keydown', onKey)
     }
   }, [])
