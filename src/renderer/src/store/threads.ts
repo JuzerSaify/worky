@@ -382,6 +382,13 @@ export const useThreads = create<ThreadState>()(
               case 'steer':
                 m.parts.push({ kind: 'steer', text: e.text })
                 break
+              case 'leftover': {
+                // Too late for this task: they go out as the next message instead of showing here.
+                m.parts = m.parts.filter((p) => !(p.kind === 'steer' && e.texts.includes(p.text)))
+                const words = e.texts.join('\n\n')
+                t.queued = t.queued ? { ...t.queued, text: `${t.queued.text}\n\n${words}`.trim() } : { text: words, attachments: [] }
+                break
+              }
               case 'artifact': {
                 const next = upsertArtifact(t.artifacts ?? {}, e.artifact, e.runId)
                 t.artifacts = next.artifacts

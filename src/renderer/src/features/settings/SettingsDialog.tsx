@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Settings2, BookMarked, Brain, Bug, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Monitor, Moon, Palette, Sun, User, X } from '@/components/icons'
+import { Settings2, BookMarked, Brain, Bug, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Mic, Monitor, Moon, Palette, Sun, User, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { QuickAskPrefs } from './QuickAskPrefs'
+import { VoiceSettings } from './VoiceSettings'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META, useSetEffort } from '@/components/pickers'
@@ -29,6 +30,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> =
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
   { id: 'browser', label: 'Browser', icon: <Globe /> },
   { id: 'computer', label: 'Computer use', icon: <Monitor /> },
+  { id: 'voice', label: 'Voice', icon: <Mic /> },
   { id: 'about', label: 'About', icon: <Info /> }
 ]
 
@@ -731,6 +733,7 @@ export function SettingsDialog() {
           {section === 'appearance' && <Appearance />}
           {section === 'browser' && <BrowserSettings />}
           {section === 'computer' && <ComputerSettings />}
+          {section === 'voice' && <VoiceSettings />}
           {section === 'about' && <About />}
         </div>
       </DialogContent>

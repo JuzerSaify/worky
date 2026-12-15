@@ -61,6 +61,21 @@ export interface Settings {
   proactive: ProactiveSettings
   /** The quick-ask bar: a global shortcut opens Worky over any app. */
   quickAsk: { enabled: boolean; hotkey: string }
+  /** Voice mode: a global shortcut to talk to Worky; standing rules for what you ask by voice. */
+  voice: VoiceSettings
+}
+
+/** ⌘⌥Space opens Finder search on a Mac, so the Mac default is ⌥⇧Space. */
+const IS_MAC =
+  (typeof process !== 'undefined' && process.platform === 'darwin') || (typeof navigator !== 'undefined' && /mac/i.test(navigator.platform ?? ''))
+export const VOICE_HOTKEY = IS_MAC ? 'Alt+Shift+Space' : 'CommandOrControl+Alt+Space'
+
+export interface VoiceSettings {
+  enabled: boolean
+  /** Starts and stops listening, from any app. */
+  hotkey: string
+  /** Standing rules for voice requests ("use Chrome", "never send without asking"). */
+  rules: string
 }
 
 export interface Preferences {
@@ -159,6 +174,8 @@ export interface RunRequest {
   prompt: string
   /** Overrides for this run; undefined = use settings. */
   effort?: EffortLevel
+  /** Spoken (voice mode): the transcript may have misheard words, and the standing voice rules apply. */
+  voice?: boolean
   autonomy?: Autonomy
   workMode?: WorkMode
   cwd?: string | null
@@ -296,6 +313,8 @@ export type AgentEvent =
   | { type: 'log'; runId: string; line: string }
   /** The person added something while the task ran (typed or spoken). */
   | { type: 'steer'; runId: string; text: string }
+  /** Words added too late for the task to take in: they go out as the next message. */
+  | { type: 'leftover'; runId: string; texts: string[] }
   | { type: 'error'; runId: string; message: string; code?: FailureCode }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
 
@@ -371,7 +390,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoUpdate: true,
   silentUpdates: true,
   updateChannel: 'stable',
-  quickAsk: { enabled: true, hotkey: 'CommandOrControl+Shift+Space' }
+  quickAsk: { enabled: true, hotkey: 'CommandOrControl+Shift+Space' },
+  voice: { enabled: true, hotkey: VOICE_HOTKEY, rules: '' }
 }
 
 /** One step an agent took on the user's computer, for the Screen tab. */

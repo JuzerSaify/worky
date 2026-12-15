@@ -1,6 +1,8 @@
 import { createElement, forwardRef, type SVGProps } from 'react'
 import {
   Add01Icon,
+  Mic01Icon,
+  MicOff01Icon,
   Alert02Icon,
   AlertCircleIcon,
   ArrowDown01Icon,
@@ -292,6 +294,8 @@ export const Sparkles = icon(SparklesIcon as IconNode, 'Sparkles')
 export const Calendar = icon(Calendar03Icon as IconNode, 'Calendar')
 export const Play = icon(PlayIcon as IconNode, 'Play')
 export const Pause = icon(PauseIcon as IconNode, 'Pause')
+export const Mic = icon(Mic01Icon as IconNode, 'Mic')
+export const MicOff = icon(MicOff01Icon as IconNode, 'MicOff')
 export const Library = icon(LibraryIcon as IconNode, 'Library')
 export const Robot = icon(Robot01Icon as IconNode, 'Robot')
 export const Lightbulb = icon(Idea01Icon as IconNode, 'Lightbulb')

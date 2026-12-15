@@ -1,5 +1,6 @@
 import { app, BrowserWindow, powerMonitor, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, clipboard, type WebContents } from 'electron'
 import { applyQuickAsk, disposeQuickAsk, initQuickAsk } from './quickask'
+import { applyVoice, disposeVoice, initVoice } from './voice'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
@@ -192,6 +193,7 @@ function notifyFinished(req: RunRequest, status: string, agent: string) {
 }
 
 let quickStatus: { ok: boolean; error?: string } = { ok: true }
+let voiceStatus: { ok: boolean; error?: string } = { ok: true }
 
 /** Set once Worky is really quitting, so closing the window no longer hides it. */
 let quitting = false
@@ -373,11 +375,14 @@ function registerIpc() {
     if (patch.prefs && 'onClose' in patch.prefs) syncTray()
     if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
     if (patch.quickAsk) quickStatus = applyQuickAsk(next)
+    if (patch.voice) voiceStatus = applyVoice(next)
     return next
   })
   ipcMain.handle('settings:reset', () => {
     const next = resetSettings()
     applyTheme(next.theme)
+    quickStatus = applyQuickAsk(next)
+    voiceStatus = applyVoice(next)
     return next
   })
 
@@ -679,6 +684,8 @@ if (!app.requestSingleInstanceLock()) {
     })
     quickStatus = initQuickAsk(() => win, getSettings())
     ipcMain.handle('quick:status', () => quickStatus)
+    voiceStatus = initVoice(() => win, getSettings(), (text) => computer.heard(text))
+    ipcMain.handle('voice:status', () => voiceStatus)
     initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
     // macOS Dock icon. (Counting windows isn't enough: the hidden quick-ask bar is one.)
     app.on('activate', () => {
@@ -691,6 +698,7 @@ if (!app.requestSingleInstanceLock()) {
     destroyTray()
     computer.dispose()
     disposeQuickAsk()
+    disposeVoice()
     globalShortcut.unregisterAll()
     cancelAll()
     shutdownConnectors()

@@ -261,6 +261,11 @@ export class ComputerController {
     this.changesSince = []
   }
 
+  /** What the person said (voice mode), shown by Worky's cursor while it works. */
+  heard(text: string) {
+    if (this.active && this.overlay.supported) void this.overlay.heard(text)
+  }
+
   /** The run finished (or was stopped): put everything back. */
   end(runId: string) {
     if (this.active !== runId) return

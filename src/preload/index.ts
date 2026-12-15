@@ -162,6 +162,19 @@ const api = {
     /** In the main window: a request from the quick-ask bar. */
     onAsk: (cb: (prompt: string) => void) => listen<string>('quick:ask', cb)
   },
+  voice: {
+    /** One spoken phrase (16-bit PCM WAV) to DeepSeek speech-to-text. */
+    transcribe: (wav: Uint8Array): Promise<{ ok: true; text: string; durationMs: number; tookMs: number } | { ok: false; error: string; status: number }> =>
+      ipcRenderer.invoke('voice:transcribe', wav),
+    /** Ask for the microphone where the OS needs it (macOS). */
+    permission: (): Promise<boolean> => ipcRenderer.invoke('voice:permission'),
+    /** Show what was heard next to Worky's cursor on screen. */
+    heard: (text: string): Promise<void> => ipcRenderer.invoke('voice:heard', text),
+    /** Whether the voice shortcut could be registered. */
+    status: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('voice:status'),
+    /** The voice shortcut was pressed (from any app). */
+    onToggle: (cb: () => void) => listen<void>('voice:toggle', cb)
+  },
   app: {
     info: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
     onShortcut: (cb: (action: string) => void) => listen<string>('app:shortcut', cb)

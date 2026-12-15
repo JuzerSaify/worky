@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useConnectors } from '@/store/connectors'
 import { AutonomyChip, ModePicker, WorkspaceMenu } from '@/components/pickers'
 import { ComposerTray } from './ComposerTray'
+import { MicButton, VoiceBar } from './VoiceBar'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
@@ -296,6 +297,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
 
   return (
     <div>
+    <VoiceBar />
     <div className="rounded-[28px] has-[>.tray-rows]:bg-muted/60 dark:has-[>.tray-rows]:bg-white/[0.04]">
       <ComposerTray
         running={Boolean(runningId)}
@@ -470,6 +472,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         </Tooltip>
         <ModePicker variant="footer" />
         <div className="flex-1" />
+        {!hasInput && <MicButton />}
 
         {runningId && hasInput && (
           <>

@@ -8,6 +8,7 @@ import { sendPrompt, startNewTask } from '@/lib/run'
 import { followConnectors } from '@/store/connectors'
 import { followUsage } from '@/store/usage'
 import { followedFile } from '@/lib/follow'
+import { useVoice } from '@/store/voice'
 
 export function useTheme(pref: ThemePref | undefined) {
   useEffect(() => {
@@ -129,6 +130,8 @@ export function useShortcuts() {
       startNewTask()
       void sendPrompt(prompt)
     })
+    // The voice shortcut, pressed in any app.
+    const offVoice = window.worky.voice.onToggle(() => useVoice.getState().toggle())
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return
       const action = KEYS[e.key.toLowerCase()]
@@ -140,6 +143,7 @@ export function useShortcuts() {
     return () => {
       off()
       offQuick()
+      offVoice()
       window.removeEventListener('keydown', onKey)
     }
   }, [])

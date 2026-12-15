@@ -6,7 +6,7 @@ import { toast as sonner } from 'sonner'
 import type { Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser' | 'screen'
-export type SettingsSection = 'general' | 'preferences' | 'agent' | 'connectors' | 'usage' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'about'
+export type SettingsSection = 'general' | 'preferences' | 'agent' | 'connectors' | 'usage' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'voice' | 'about'
 
 interface Toast {
   id: string

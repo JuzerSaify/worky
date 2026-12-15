@@ -477,6 +477,25 @@ svg.icon {
   background-position: 0 0, 0 9px, 9px -9px, -9px 0;
 }
 
+/* Voice mode: the mic button breathes while Worky listens. */
+@keyframes voice-live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--foreground) 22%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--foreground) 0%, transparent);
+  }
+}
+.voice-live {
+  animation: voice-live 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-live {
+    animation: none;
+  }
+}
+
 /* ── Motion: new content eases in; nothing moves for people who ask for less motion ── */
 @keyframes rise-in {
   from {

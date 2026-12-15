@@ -74,7 +74,7 @@ export function attachmentContext(atts: Attachment[], root?: string | null): str
 }
 
 /** Sends a prompt through the Worky super-agent, creating a task if none is open. */
-export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; effort?: EffortLevel } = {}) {
+export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; effort?: EffortLevel; voice?: boolean } = {}) {
   const typed = text.trim()
   const shown = typed || (attachments.some((a) => a.image) ? 'What’s in this image?' : attachments.length ? 'Take a look at these files.' : '')
   if (!shown) return
@@ -95,6 +95,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       threadId,
       prompt,
       effort: opts.effort ?? settings.effort,
+      voice: opts.voice || undefined,
       autonomy: settings.autonomy,
       workMode: settings.workMode,
       cwd: thread.workspace,

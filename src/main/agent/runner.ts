@@ -159,12 +159,27 @@ export function cwdForRun(runId: string): string {
   return runs.get(runId)?.cwd ?? getSettings().workspace ?? homedir()
 }
 
+/** Spoken requests: transcripts mishear, the person may keep talking, and their standing voice rules. */
+function voiceInstructions(settings: Settings): string {
+  const rules = settings.voice?.rules?.trim()
+  return [
+    'The user is talking to you (voice mode); their words reach you as a speech-to-text transcript.',
+    '- A word may be misheard. Go with the most sensible reading in context; ask only if two readings would lead to different actions.',
+    '- They may keep talking while you work: later phrases arrive as additions and corrections. Act on the first request right away; don\'t wait for them to finish.',
+    '- Keep replies short: they are watching the screen, not reading a long answer.',
+    rules ? `Their standing rules for voice requests (always follow these):\n${rules.slice(0, 3000)}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 /** The project's instructions, plus a bot's standing instructions and the private-chat rule. */
 function extraInstructions(req: RunRequest, settings: Settings): string | undefined {
   const parts = [
     req.cwd ? settings.projects?.[req.cwd]?.instructions?.trim() : undefined,
     req.botInstructions?.trim() ? `This chat belongs to a Worky bot. Its standing instructions from the user:\n${req.botInstructions.trim().slice(0, 4000)}` : undefined,
-    req.private ? 'This is a private chat: do not save anything to memory, and do not refer to past chats.' : undefined
+    req.private ? 'This is a private chat: do not save anything to memory, and do not refer to past chats.' : undefined,
+    req.voice ? voiceInstructions(settings) : undefined
   ].filter(Boolean)
   return parts.length ? parts.join('\n\n') : undefined
 }
@@ -303,6 +318,9 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       onState: (s) => keepState(req.threadId, s),
       inbox: () => run.inbox.splice(0)
     })
+    // Words that came in after the agent's last chance to take them in go out as the next message.
+    const left = run.inbox.splice(0)
+    if (left.length && !run.canceled) send({ type: 'leftover', runId: req.runId, texts: left })
     await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
   } catch (err: any) {
     send({ type: 'error', runId: req.runId, message: String(err?.message ?? err) })

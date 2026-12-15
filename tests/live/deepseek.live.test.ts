@@ -1,7 +1,7 @@
 /**
  * Live checks against the real DeepSeek API: the models Worky names still exist, streaming,
- * thinking with tools across turns, a whole run that writes a file, a multi-part task, and the
- * balance. They catch what the stubbed tests can't, like a retired model or a changed field.
+ * thinking with tools across turns, a whole run that writes a file, a multi-part task, the
+ * balance, and speech-to-text. They catch what the stubbed tests can't, like a retired model or a changed field.
  *
  * They run only with DEEPSEEK_API_KEY set (npm run test:live), and each call is kept small:
  * a full run costs well under one US cent.
@@ -212,6 +212,18 @@ describe.skipIf(!KEY)('DeepSeek, live', () => {
     for (const n of ['a', 'b', 'c']) expect(readFileSync(join(dir, 'notes', `${n}.txt`), 'utf8')).toBe(`note ${n}\n`)
     expect(readFileSync(join(dir, 'notes', 'index.md'), 'utf8')).toMatch(/a\.txt[\s\S]*b\.txt[\s\S]*c\.txt/)
     expect(events.some((e) => e.type === 'log' && /final check didn.t run/.test(e.line)), 'the check should parse').toBe(false)
+  })
+
+  it('speech-to-text accepts the WAV voice mode sends', async () => {
+    // Two seconds of a hummed tone: not words, so the transcript may be empty, but the request
+    // (multipart "file", 16 kHz 16-bit mono WAV, the chat key) must be accepted.
+    const { encodeWav } = await import('@shared/voice')
+    const { transcribe } = await import('../../src/main/deepseek/asr')
+    const tone = new Float32Array(32_000).map((_, i) => 0.2 * Math.sin((2 * Math.PI * 220 * i) / 16_000))
+    const out = await transcribe(encodeWav(tone), signal())
+    expect(typeof out.text).toBe('string')
+    expect(out.durationMs).toBeGreaterThan(1_500)
+    console.log(`speech-to-text answered in ${out.tookMs} ms for ${out.durationMs} ms of audio`)
   })
 })
 

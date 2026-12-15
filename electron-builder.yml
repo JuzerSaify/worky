@@ -37,6 +37,8 @@ portable:
 mac:
   icon: build/icon.png
   category: public.app-category.developer-tools
+  extendInfo:
+    NSMicrophoneUsageDescription: Worky listens when you turn on voice, so you can tell it what to do. Each phrase goes to DeepSeek to be written down; Worky doesn't keep the audio.
   target:
     - target: dmg
       arch: [arm64, x64]

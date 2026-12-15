@@ -33,7 +33,8 @@ function merge(raw: Partial<Settings>): Settings {
     effort: migrateEffort(raw.effort as string | undefined, (raw.deepseek as { model?: string } | undefined)?.model),
     deepseek: withoutKeys({ ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) }, ['model', 'planFirst']),
     proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) },
-    quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) }
+    quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) },
+    voice: { ...DEFAULT_SETTINGS.voice, ...(raw.voice ?? {}) }
   }
 }
 

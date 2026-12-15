@@ -19,7 +19,7 @@ export function prettyAccelerator(acc: string): string {
 }
 
 /** An Electron accelerator from a key press, or null while only modifiers are held. */
-function acceleratorFrom(e: KeyboardEvent): string | null {
+export function acceleratorFrom(e: KeyboardEvent): string | null {
   const mods: string[] = []
   if (e.ctrlKey || e.metaKey) mods.push('CommandOrControl')
   if (e.altKey) mods.push('Alt')
