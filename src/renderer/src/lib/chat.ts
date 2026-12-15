@@ -1,3 +1,4 @@
+import { titleFromPrompt } from '@shared/composer'
 import { useApp } from '@/store/app'
 import { agentOf, useThreads } from '@/store/threads'
 import { BOT_HUES, BOT_LOOKS, useBots } from '@/store/bots'
@@ -54,6 +55,41 @@ export function makeBotFromChat(threadId: string): string | null {
   })
   useBots.getState().edit(id, { threadId })
   useThreads.getState().attachBot(threadId, id)
+  useApp.getState().setBotDialog({ id })
+  return id
+}
+
+/**
+ * Saves the request behind a reply as a workflow: a bot whose task is that request, ready to
+ * run again with one click or on a schedule. The chat stays as it is; the bot gets its own.
+ */
+export function saveAsWorkflow(threadId: string, messageId: string): string | null {
+  const t = useThreads.getState().threads[threadId]
+  if (!t || t.private) return null
+  const at = t.messages.findIndex((m) => m.id === messageId)
+  const request = t.messages
+    .slice(0, at < 0 ? t.messages.length : at)
+    .reverse()
+    .find((m) => m.role === 'user')
+    ?.text.trim()
+  if (!request) return null
+  const bots = useBots.getState()
+  const n = Object.keys(bots.bots).length
+  const name = titleFromPrompt(request).slice(0, 40) || 'New workflow'
+  const id = bots.add({
+    name,
+    look: BOT_LOOKS[n % BOT_LOOKS.length],
+    hue: BOT_HUES[n % BOT_HUES.length],
+    about: 'Saved from a chat that worked.',
+    instructions: '',
+    provider: agentOf(t) ?? 'auto',
+    workspace: t.workspace,
+    schedule: 'off',
+    time: '09:00',
+    day: 1,
+    task: request,
+    pinned: true
+  })
   useApp.getState().setBotDialog({ id })
   return id
 }

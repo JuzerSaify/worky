@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Brain, Check, CircleAlert, Copy, ExternalLink, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert } from '@/components/icons'
+import { Ban, Brain, Check, CircleAlert, Copy, ExternalLink, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert, Workflow } from '@/components/icons'
 import { describeFailure, type FailureCode } from '@shared/failures'
 import { EFFORT_META, formatCost } from '@shared/models'
 import { useThreads, type Message, type Part } from '@/store/threads'
@@ -11,6 +11,7 @@ import { useApp } from '@/store/app'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast, sendPrompt } from '@/lib/run'
+import { saveAsWorkflow } from '@/lib/chat'
 import { SEP, WorkGroup } from './WorkGroup'
 import { ChangesBar } from './ChangesBar'
 import { ApprovalCard } from './ApprovalCard'
@@ -211,6 +212,8 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
   const blocks = toBlocks(message.parts)
   const [copied, setCopied] = useState(false)
   const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
+  const isBotThread = useThreads((s) => Boolean(s.threads[threadId]?.botId))
+  const isPrivate = useThreads((s) => Boolean(s.threads[threadId]?.private))
 
   const waitingForWords = running && blocks.every((b) => b.kind !== 'text')
   const agentName = plan ? modelName(plan.provider, plan.modelLabel, plan.model) : null
@@ -310,6 +313,11 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
                 {copied ? <Check /> : <Copy />}
               </IconAction>
               {isLast && <RegenerateMenu threadId={threadId} />}
+              {message.status === 'success' && !isBotThread && !isPrivate && message.parts.some((p) => p.kind === 'tool') && (
+                <IconAction label="Save as workflow: run it again any time, or on a schedule" onClick={() => saveAsWorkflow(threadId, message.id)}>
+                  <Workflow />
+                </IconAction>
+              )}
             </>
           )}
         </div>

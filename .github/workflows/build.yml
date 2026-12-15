@@ -47,10 +47,43 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Code signing turns on by itself once its secrets exist (see docs/code-signing.md), and only
+      # for builds that can publish (main and v* tags), so branch and pull request builds never
+      # touch the signing credentials. Without them the installer is built unsigned, as before.
       - name: Package Windows installer and portable exe
-        run: npx electron-builder --win --x64 --publish never
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGN_ENDPOINT: ${{ vars.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ vars.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ vars.AZURE_SIGN_PROFILE }}
+          AZURE_SIGN_PUBLISHER: ${{ vars.AZURE_SIGN_PUBLISHER }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          args=(--win --x64 --publish never)
+          publishing=false
+          if [ "$GITHUB_REF" = "refs/heads/main" ] || [[ "$GITHUB_REF" == refs/tags/v* ]]; then publishing=true; fi
+          if [ "$publishing" = true ] && [ -n "$AZURE_CLIENT_SECRET" ] && [ -n "$AZURE_SIGN_ACCOUNT" ]; then
+            echo "Signed with Azure Trusted Signing." >> "$GITHUB_STEP_SUMMARY"
+            unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
+            args+=(
+              "-c.win.azureSignOptions.endpoint=$AZURE_SIGN_ENDPOINT"
+              "-c.win.azureSignOptions.codeSigningAccountName=$AZURE_SIGN_ACCOUNT"
+              "-c.win.azureSignOptions.certificateProfileName=$AZURE_SIGN_PROFILE"
+              "-c.win.azureSignOptions.publisherName=$AZURE_SIGN_PUBLISHER"
+            )
+          elif [ "$publishing" = true ] && [ -n "$WIN_CSC_LINK" ]; then
+            echo "Signed with the certificate in WIN_CSC_LINK." >> "$GITHUB_STEP_SUMMARY"
+            unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
+          else
+            echo "Unsigned build (no signing secrets, or not a publishing build)." >> "$GITHUB_STEP_SUMMARY"
+            unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx electron-builder "${args[@]}"
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
