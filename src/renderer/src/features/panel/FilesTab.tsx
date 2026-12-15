@@ -33,6 +33,7 @@ import { langForFile } from '@/lib/highlight'
 import { CodeView } from '../artifacts/viewers'
 import { Markdown } from '@/components/markdown'
 import { documentMarkdown } from '@shared/documents'
+import { EmptyState } from '@/components/EmptyState'
 import { LineCounts, STATUS_LETTER, STATUS_TONE } from '../chat/ChangesBar'
 
 type Entry = { name: string; path: string; dir: boolean }
@@ -346,26 +347,24 @@ export function FilesTab() {
 
   if (!workspace) {
     return (
-      <div className="flex h-full flex-col items-center justify-center px-10 text-center">
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-muted">
-          <FolderOpen className="size-5 text-muted-foreground" />
-        </span>
-        <div className="mt-4 text-sm font-medium">{started ? 'This chat has no project' : 'No folder open'}</div>
-        <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">
-          {started ? 'Move it into a project folder to browse its files and see what Worky changes.' : 'Open a project folder to browse its files and see what Worky changes.'}
-        </p>
-        <Button
-          className="mt-5"
-          onClick={async () => {
-            const dir = await window.worky.dialog.pickFolder()
-            if (!dir) return
-            if (started && thread) move(thread.id, dir)
-            void update({ workspace: dir })
-          }}
-        >
-          <FolderOpen /> Open folder
-        </Button>
-      </div>
+      <EmptyState
+        icon={<FolderOpen />}
+        title={started ? 'This chat has no project' : 'No folder open'}
+        actions={
+          <Button
+            onClick={async () => {
+              const dir = await window.worky.dialog.pickFolder()
+              if (!dir) return
+              if (started && thread) move(thread.id, dir)
+              void update({ workspace: dir })
+            }}
+          >
+            <FolderOpen /> Open folder
+          </Button>
+        }
+      >
+        {started ? 'Move it into a project folder to browse its files and see what Worky changes.' : 'Open a project folder to browse its files and see what Worky changes.'}
+      </EmptyState>
     )
   }
 

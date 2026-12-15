@@ -36,12 +36,12 @@ Neutrals are pure greys (no tint), with a near-black dark mode.
 | `--accent` | `#eeeff1` | `#222325` | Hover and selected fills |
 | `--border` | Line `#e1e3e4` | white 9% | Hairlines |
 | `--bubble` | `#f3f3f3` | `#1e1e1e` | Your messages; Worky's replies are plain text |
-| `--ping` | `#1c7dee` | `#569fff` | Unread dots: the one accent in the chrome |
-| `--success` | `#0a7e3a` | `#61cb7c` | Added lines, allowed, passed |
-| `--warning` | `#ad5d00` | `#f2af48` | Waiting on the user, approvals |
-| `--destructive` | `#d02c2a` | `#fa6863` | Errors, deletions, deny |
+| `--ping` | `oklch(0.53 0.19 256)` | `#569fff` | Unread dots and "Live": the one accent in the chrome |
+| `--success` | `oklch(0.51 0.14 150)` | `#61cb7c` | Added lines, Applied, allowed, passed |
+| `--warning` | `oklch(0.535 0.14 62)` | `#f2af48` | Waiting on the user, approvals |
+| `--destructive` | `oklch(0.55 0.2 27)` | `#fa6863` | Errors, deletions, Skipped, deny |
 
-Contrast: ink on paper 18.5:1, secondary text 5.9:1 (light) and 7.0:1 (dark); every text pairing meets WCAG AA.
+Contrast is measured, not assumed: `tests/contrast.test.ts` reads `styles.css`, converts each colour from OKLCH and checks every text colour (foreground, muted text, success, warning, destructive, ping) on every surface (background, card, popover, sidebar, muted, accent, sidebar accent, bubble) in both themes. Each pair must reach WCAG AA, 4.5:1. In 0.9.4 that check found the light theme's status colours and blue just short on grey fills (3.5 to 4.4:1), so they were darkened. Text never uses a faded muted colour (`text-muted-foreground/80` drops below 4.5:1 on paper); fading is only for icons, which need 3:1.
 
 ## Typography
 
@@ -78,7 +78,7 @@ Hairline first, shadow second. Surfaces separate with a 1 px line; shadows are s
 
 ## Motion
 
-- Ease: `cubic-bezier(0.22, 1, 0.36, 1)`. Durations: 120 ms (hover, press), 200 ms (state changes), 320 ms (panels).
+- Ease: `--motion-ease`, `cubic-bezier(0.22, 1, 0.36, 1)`. Durations: 120 ms (hover, press), 200 ms (state changes), 320 ms (panels). Use the tokens (`--motion-ease`, `--dur-base`) rather than writing new curves.
 - New content rises 5 px and fades in over 240 ms. Live work uses a shimmer on its label, never a bouncing spinner in the text.
 - With reduced motion turned on, nothing moves.
 
@@ -92,15 +92,18 @@ Hugeicons "stroke rounded" (MIT): soft corners and a 1.5 stroke, the style curre
 |---|---|
 | Home | No decoration. One centred 30 px question ("What can I help with?"), a muted status line only when something needs you or Worky is busy (with a small mascot), the composer, a DeepSeek key card when no key is set, then one row of pill shortcuts (icon and label: Use my computer, Ask about my screen, Research, Browse, Build). Up to three "For you" rows below. Private mode changes the question and dashes the composer outline. |
 | Composer | A card: 28 px radius, hairline border, composer shadow and a soft ring on focus. Two rows: the text on top, then a toolbar with a grey + circle (files, ask about my screen, connectors, skills, bots) and the screen button on the left, and a solid ink send circle on the right. The model and mode live in the header, not here. The project and approval mode sit in a quiet line underneath. In a chat it floats over a gradient fade, never a border. |
-| Sidebar | 268 px. The mark and name at the top. Then nav rows, 36 px high with 17 px icons: New chat (shortcut on hover), Search chats, Bots, Screen ("Live" while Worky uses the computer), Connected apps and New chat in a project. Pinned bots, if any. Then a quiet "Chats" label and one line per chat or bot, title only (the last message shows on hover), with a blue unread dot, an amber waiting dot or a spinner on the right and "…" on hover. The profile row at the bottom shows the name, whether DeepSeek is connected and a settings gear. |
+| Sidebar | 268 px by default; drag its edge between 220 and 400 px (double-click resets, arrow keys work when the edge has focus). The mark and name at the top. Then nav rows, 36 px high with 17 px icons: New chat (shortcut on hover), Search chats, Bots, Screen ("Live" while Worky uses the computer), Connected apps. Then three sections under quiet labels: **Pinned** (pinned bots and chats), **Projects** (each folder as a row with an open/closed folder icon that folds; its chats nested under it, indented, five at a time with "Show N more"; on hover a new-chat button and "…" with instructions and open folder; a folded project with work going on shows a dot) and **Chats** (everything in no project). Each chat is one line, title only, with a blue unread dot, an amber waiting dot or a spinner on the right and "…" on hover. The profile row at the bottom shows the name, whether DeepSeek is connected and a settings gear. |
 | Chat header | On the left, hide sidebar and the **Worky** menu ("Worky" in 17 px, the current mode muted, a chevron): it picks how hard Worky thinks and which DeepSeek model it uses. In the middle, the chat title as plain muted text that opens the About panel. On the right, Private (an icon) on an empty chat, Run now for bots, and the workspace panel. |
 | Messages | Yours: a soft grey `--bubble` on the right, 22 px radius, max 80% wide, copy and edit beside it on hover. Worky's: plain markdown on the page, full column width, no bubble; under the last one, the model, time, tokens and cost, Copy and Regenerate. The column is 780 px (1000 px when wide). A centred muted time stamp starts the chat and any reply that comes an hour or more after the last. While Worky thinks: three typing dots and "DeepSeek is thinking". |
 | Bots | A roster of cards: tile, name, one line, schedule pill, status (next run, working, needs your OK) and Run. Templates below in the same card shape. |
 | Work log | No card: a muted line ("Edited 3 files and ran 2 commands", or the live step with a shimmer while working) with a chevron. It opens to the steps on a hairline rule at the left. Each step shows its icon, words and time; on hover, small buttons open the file in Files, open the page in the browser, or copy the result. Paths are relative to the workspace. |
 | Approval card | In the chat, on the left: a card with a 20 px radius, "Needs your OK", what the agent wants to do, the exact command after a `$`, and pill buttons: a solid Allow, then outline Always allow and Deny. Resolved cards collapse to one line. |
+| Review card | With "Review file changes first" on: a 640 px card with the file's name, path, "New file" when it is one and +/− counts, then the diff (`DiffLines`: old and new line numbers, a +/− gutter, green and red washes, hunk labels) up to 340 px tall, then Apply (solid), "Apply all changes in this chat", Skip, and a quiet "Skip and say why…" that opens a note for the agent. Answered, it folds to one line ("Applied" or "Skipped", the file, the counts) that opens the diff again, with your note under it. |
+| Empty state | `EmptyState`: a 48 px icon tile on `--muted` (or a small piece of art), a 14.5 px title, one or two muted lines saying what will appear here and how, and at most one row of actions. Every empty panel uses it. |
+| Keyboard shortcuts | Ctrl/⌘+/ (also in the profile menu and the command palette) opens one sheet listing every shortcut: anywhere, writing a message (which follows the Send key setting), lists and menus, and the quick-ask hotkey as set. |
 | Changes bar | "N files changed +A −D" with Review and Undo. Undo always confirms. |
 | Artifact card | Type tile in the type's tint, title, type and version, Open. |
-| Workspace panel | Tabs: About (always first), Browser, Files, Artifacts, Screen. Never squeezes the chat below 520 px. |
+| Workspace panel | Tabs: About (always first), Browser, Files, Artifacts, Screen. Never squeezes the chat below 520 px, whatever width the sidebar has been given. The Files tab has **Follow** (an eye, on by default): while it shows, each file the agent writes or edits opens there as it happens. Word, Excel and PDF files preview as their text (headings, lists, sheets as tables, a heading per page) under a line saying layout and images aren't shown. |
 | About panel | A contact profile: the face (a bot's live mascot at 96 px, a chat's model mark at 72 px), name, one line, a status pill, then up to four round actions with labels. Below, titled cards: What it does, Details (model with its mark and "via" the agent, project, approvals, schedule, started), Plan, Recent runs, Files changed, Apps it used, Usage. |
 | Chat faces | Only Worky and bots are the mascot. Chats have no face in the sidebar; where one is needed it is the DeepSeek mark. |
 | Menus | Card surface, 14 px radius, `shadow-md`, 8 px rounded rows at 13.5 px. Dialogs use an 18 px radius and never put focus on a control when they open. |

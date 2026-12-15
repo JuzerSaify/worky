@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, Lock, MousePointer2, RotateCw, X, Compass } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { EmptyState } from '@/components/EmptyState'
 import { AgentCursor } from './AgentCursor'
 
 type WebviewEl = HTMLElement & {
@@ -195,26 +196,22 @@ export function AgentBrowser() {
         />
         <AgentCursor width={size.w} height={size.h} />
         {blank && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background px-10 text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-muted">
-              <Compass className="size-5 text-muted-foreground" />
-            </span>
-            <div className="mt-4 text-sm font-medium">Agent browser</div>
-            <p className="mt-1 max-w-[280px] text-[13px] leading-relaxed text-muted-foreground">
-              Worky’s own browser. When a task needs the web, you’ll watch the agent’s cursor navigate, click and type here. Sign-ins you make here are remembered.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-1.5">
-              {QUICK.map((q) => (
-                <button
-                  key={q.url}
-                  onClick={() => go(q.url)}
-                  className="rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  {q.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <EmptyState
+            className="absolute inset-0 z-10 bg-background"
+            icon={<Compass />}
+            title="Agent browser"
+            actions={QUICK.map((q) => (
+              <button
+                key={q.url}
+                onClick={() => go(q.url)}
+                className="rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                {q.label}
+              </button>
+            ))}
+          >
+            Worky’s own browser. When a task needs the web, you’ll watch the agent’s cursor navigate, click and type here. Sign-ins you make here are remembered.
+          </EmptyState>
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FilePen, FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Pin, PinOff, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
+import { FilePen, Keyboard, FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Pin, PinOff, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { botList, useBots } from '@/store/bots'
@@ -124,6 +124,9 @@ export function CommandPalette() {
           </CommandItem>
           <CommandItem onSelect={run(() => void app.update({ theme: 'system' }))}>
             <Monitor /> System theme
+          </CommandItem>
+          <CommandItem onSelect={run(() => app.setShortcuts(true))}>
+            <Keyboard /> Keyboard shortcuts <CommandShortcut>{hotkey('/')}</CommandShortcut>
           </CommandItem>
           <CommandItem onSelect={run(() => app.openReport())}>
             <Bug /> Report a problem

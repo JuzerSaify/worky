@@ -8,6 +8,7 @@ import { ChatHeader } from '@/layout/ChatHeader'
 import { ChatView } from '@/features/chat/ChatView'
 import { AgentPanel } from '@/features/panel/AgentPanel'
 import { CommandPalette } from '@/features/palette/CommandPalette'
+import { ShortcutsDialog } from '@/features/shortcuts/ShortcutsDialog'
 import { ProjectDialog } from '@/features/projects/ProjectDialog'
 import { BotsView } from '@/features/bots/BotsView'
 import { BotDialog } from '@/features/bots/BotDialog'
@@ -129,6 +130,7 @@ function Shell() {
         <ReportDialog />
       </Later>
       <CommandPalette />
+      <ShortcutsDialog />
     </div>
   )
 }

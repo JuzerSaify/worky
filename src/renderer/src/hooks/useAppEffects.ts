@@ -110,9 +110,10 @@ function runShortcut(action: string) {
   } else if (action === 'sidebar') app.setSidebar(!app.sidebarOpen)
   else if (action === 'panel') app.setPanel(!app.panelOpen)
   else if (action === 'settings') app.openSettings()
+  else if (action === 'shortcuts') app.setShortcuts(!app.shortcutsOpen)
 }
 
-const KEYS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings' }
+const KEYS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings', '/': 'shortcuts' }
 
 /**
  * App shortcuts arrive from the main process (it sees keys Chromium reserves, like Ctrl/Cmd+N).

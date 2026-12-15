@@ -123,7 +123,7 @@ export function CsvView({ content }: { content: string }) {
           <tbody>
             {sorted.map((r, ri) => (
               <tr key={ri} className="hover:bg-muted/40">
-                <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono text-[11px] text-muted-foreground/70">{ri + 1}</td>
+                <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono text-[11px] text-muted-foreground">{ri + 1}</td>
                 {header.map((_, ci) => (
                   <td key={ci} className={cn('max-w-[320px] truncate border-b border-border/60 px-3 py-1.5', numericCols[ci] && 'text-right tabular-nums')} title={r[ci]}>
                     {r[ci]}

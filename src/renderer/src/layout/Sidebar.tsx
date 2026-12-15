@@ -894,8 +894,12 @@ function ProfileMenu({ full }: { full?: boolean }) {
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem onSelect={() => useApp.getState().setPalette(true)}>
-          <Keyboard /> Commands
+          <Search /> Commands
           <DropdownMenuShortcut>{hotkey('K')}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => useApp.getState().setShortcuts(true)}>
+          <Keyboard /> Keyboard shortcuts
+          <DropdownMenuShortcut>{hotkey('/')}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky')}>

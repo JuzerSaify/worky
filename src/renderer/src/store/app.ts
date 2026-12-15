@@ -59,6 +59,7 @@ interface AppState {
   settingsOpen: boolean
   settingsSection: SettingsSection
   paletteOpen: boolean
+  shortcutsOpen: boolean
   /** A file the agent asked to show in the Files panel. */
   preview: { path: string; nonce: number } | null
   /** A run's change to review in the Files panel. */
@@ -92,6 +93,7 @@ interface AppState {
   openSettings(section?: SettingsSection): void
   closeSettings(): void
   setPalette(open: boolean): void
+  setShortcuts(open: boolean): void
   showFile(path: string): void
   showDiff(runId: string, path: string): void
   setUpdateInfo(u: UpdateState): void
@@ -160,6 +162,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   settingsOpen: false,
   settingsSection: 'general',
+  shortcutsOpen: false,
   paletteOpen: false,
   preview: null,
   diff: null,
@@ -261,6 +264,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setPalette(open) {
     set({ paletteOpen: open })
+  },
+  setShortcuts(open) {
+    set({ shortcutsOpen: open, ...(open ? { paletteOpen: false } : {}) })
   },
   showDiff(runId, path) {
     set({ diff: { runId, path, nonce: Date.now() } })

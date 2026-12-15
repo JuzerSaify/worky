@@ -18,6 +18,7 @@ import { sendPrompt } from '@/lib/run'
 import { slug } from '@/lib/artifacts'
 import { cn, copyText } from '@/lib/utils'
 import { ARTIFACT_META, ArtifactIcon } from './meta'
+import { EmptyState } from '@/components/EmptyState'
 import { CodeView, CsvView, FrameView, MarkdownView, SvgView } from './viewers'
 
 const FRAME_TYPES: ArtifactType[] = ['html', 'react', 'mermaid']
@@ -45,17 +46,18 @@ function IconButton({ label, onClick, children, disabled }: { label: string; onC
 
 function Empty() {
   return (
-    <div className="flex h-full flex-col items-center justify-center px-10 text-center">
-      <div className="grid grid-cols-4 gap-2">
-        {(['html', 'react', 'mermaid', 'markdown', 'csv', 'svg', 'code'] as ArtifactType[]).map((t, i) => (
-          <ArtifactIcon key={t} type={t} className={cn('size-9 rounded-xl [&_svg]:size-[18px]', i === 6 && 'col-start-2')} />
-        ))}
-      </div>
-      <div className="mt-6 text-sm font-medium">Artifacts show up here</div>
-      <p className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-muted-foreground">
-        Ask for a web page, an interactive app, a diagram, a document or a table and the agent renders it live here, with every version kept.
-      </p>
-    </div>
+    <EmptyState
+      title="Artifacts show up here"
+      art={
+        <div className="grid grid-cols-4 gap-2">
+          {(['html', 'react', 'mermaid', 'markdown', 'csv', 'svg', 'code'] as ArtifactType[]).map((t, i) => (
+            <ArtifactIcon key={t} type={t} className={cn('size-9 rounded-xl [&_svg]:size-[18px]', i === 6 && 'col-start-2')} />
+          ))}
+        </div>
+      }
+    >
+      Ask for a web page, an interactive app, a diagram, a document or a table and the agent renders it live here, with every version kept.
+    </EmptyState>
   )
 }
 

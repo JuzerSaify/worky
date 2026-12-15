@@ -137,7 +137,7 @@ function PendingApproval({ request, agent }: { request: ApprovalRequest; agent: 
       ) : (
         <div className="selectable mt-0.5 line-clamp-3 text-[13.5px] break-words text-muted-foreground">{request.detail}</div>
       )}
-      {request.reason && <div className="mt-1 line-clamp-2 text-[12.5px] text-muted-foreground/80">{request.reason.replace(/[*`_]/g, '')}</div>}
+      {request.reason && <div className="mt-1 line-clamp-2 text-[12.5px] text-muted-foreground">{request.reason.replace(/[*`_]/g, '')}</div>}
       {handoff && <div className="mt-1 text-[12.5px] text-muted-foreground">Do it in the Browser tab, then press Continue.</div>}
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
         <Button size="sm" className="h-9 rounded-full px-4" disabled={busy} onClick={() => void answer(true)}>

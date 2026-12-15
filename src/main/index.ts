@@ -231,7 +231,7 @@ function createWindow() {
   })
 
   // App shortcuts are routed from main: Chromium reserves some (Ctrl/Cmd+N) before the page sees them.
-  const SHORTCUTS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings' }
+  const SHORTCUTS: Record<string, string> = { n: 'new-chat', k: 'palette', b: 'sidebar', j: 'panel', ',': 'settings', '/': 'shortcuts' }
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt || input.shift) return
     const action = SHORTCUTS[input.key.toLowerCase()]

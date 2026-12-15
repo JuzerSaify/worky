@@ -118,7 +118,7 @@ function StepText({ view, className }: { view: StepView; className?: string }) {
     <span className={cn('flex min-w-0 items-baseline gap-1.5', className)}>
       <span className="shrink-0 text-foreground/80">{view.verb}</span>
       {view.target && <span className={cn('min-w-0 truncate text-foreground/90', view.mono && 'font-mono text-[12px] text-foreground/75')}>{view.target}</span>}
-      {view.where && <span className="hidden min-w-0 shrink-[2] truncate text-[12px] text-muted-foreground/80 sm:inline">{view.where}</span>}
+      {view.where && <span className="hidden min-w-0 shrink-[2] truncate text-[12px] text-muted-foreground sm:inline">{view.where}</span>}
     </span>
   )
 }
@@ -199,7 +199,7 @@ function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
         {failed && <span className="shrink-0 text-[12px] text-destructive/85">Failed</span>}
         <span className="flex-1" />
         <StepActions tool={tool} root={root} />
-        {time && <span className="shrink-0 text-[11.5px] text-muted-foreground/70 tabular-nums">{time}</span>}
+        {time && <span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">{time}</span>}
         {detail && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />}
       </button>
       {open && plan.length > 0 && (

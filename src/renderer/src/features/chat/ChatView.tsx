@@ -157,7 +157,7 @@ function EmptyState() {
           <section className="mx-auto mt-10 max-w-[680px]">
             <div className="mb-2 flex items-baseline gap-2 px-1">
               <h2 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Try a ready task</h2>
-              <span className="text-[12px] text-muted-foreground/80">One click to start. You can stop it at any time</span>
+              <span className="text-[12px] text-muted-foreground">One click to start. You can stop it at any time</span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {READY_TASKS.map((t, i) => (

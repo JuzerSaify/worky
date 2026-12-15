@@ -14,6 +14,7 @@ import { AUTONOMY_CHIP } from '@/components/pickers'
 import { describeStep, plainToolName, stepTarget } from '@shared/steps'
 import { exportChat, makeBotFromChat } from '@/lib/chat'
 import { cancelRun, runBot } from '@/lib/run'
+import { EmptyState } from '@/components/EmptyState'
 import { cn, formatDuration } from '@/lib/utils'
 
 const folder = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p
@@ -216,13 +217,9 @@ export function AboutTab() {
 
   if (!thread || !facts) {
     return (
-      <div className="flex h-full flex-col items-center justify-center px-8 text-center">
-        <span className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground [&_svg]:size-5">
-          <Layers />
-        </span>
-        <h3 className="mt-3 text-[15px] font-medium">Nothing running yet</h3>
-        <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">Start a task and follow it here: its plan, each step, the files it changes and what it makes.</p>
-      </div>
+      <EmptyState icon={<Layers />} title="Nothing running yet">
+        Start a task and follow it here: its plan, each step, the files it changes and what it makes.
+      </EmptyState>
     )
   }
 
