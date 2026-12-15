@@ -228,6 +228,25 @@ function Preferences() {
         <Field label="Open Worky when you sign in" description="Starts with your computer, ready in the background.">
           <Switch checked={p.launchAtLogin} onCheckedChange={(v) => set({ launchAtLogin: v })} aria-label="Open Worky when you sign in" />
         </Field>
+        {!isMacUi && (
+          <Field
+            label="When you close the window"
+            description={
+              p.onClose === 'tray'
+                ? 'Worky keeps running by the clock, so scheduled bots and the quick-ask shortcut keep working. Click its tray icon to open it; right-click to quit.'
+                : 'Worky quits. If a task is still running, it asks first.'
+            }
+          >
+            <Segmented
+              value={p.onClose ?? 'quit'}
+              onChange={(v) => set({ onClose: v })}
+              options={[
+                { value: 'quit', label: 'Quit Worky' },
+                { value: 'tray', label: 'Keep in tray' }
+              ]}
+            />
+          </Field>
+        )}
         <Field label="Start with a new chat" description="Open on a fresh chat instead of the last one.">
           <Switch checked={p.newChatOnLaunch} onCheckedChange={(v) => set({ newChatOnLaunch: v })} aria-label="Start with a new chat" />
         </Field>

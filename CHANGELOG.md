@@ -4,6 +4,10 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 
 ## 0.9.4
 
+### Fixed: Worky stuck running with no window
+- **Clicking Worky's icon always brings it back.** Since 0.9.2, closing the window could leave Worky running unseen, and clicking its icon did nothing until it was ended in Task Manager. Now launching Worky again (icon, Start menu or shortcut) always shows and focuses its window, opening a new one if needed.
+- **Closing does one clear thing.** By default, closing the window quits Worky. If a task is still running, Worky asks first: **Quit and stop**, **Keep running in the tray** or **Cancel**. To keep Worky running so scheduled bots and the quick-ask shortcut keep working, set **Settings → Preferences → When you close the window** to **Keep in tray**. Its tray icon opens Worky on a click and has **Open Worky**, **New chat** and **Quit Worky** on right-click. On macOS, closing the window keeps Worky in the Dock, as Mac apps do.
+
 ### A more capable agent
 - **Edits that land.** When the text Worky means to replace differs from the file only in indentation or trailing spaces, and matches in exactly one place, the edit is made and indented to fit. When nothing matches, Worky is shown the closest lines with their numbers, so its next try is right without reading the file again. After an edit it sees the changed lines as they now read.
 - **Checks its work before saying it's done.** When code changed and nothing has run since, Worky runs the project's tests, type check or build (or the code itself), fixes what fails, and tells you what it ran.

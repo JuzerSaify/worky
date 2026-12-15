@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, clipboard, type WebContents } from 'electron'
+import { app, BrowserWindow, powerMonitor, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, clipboard, type WebContents } from 'electron'
 import { applyQuickAsk, disposeQuickAsk, initQuickAsk } from './quickask'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
@@ -28,6 +28,9 @@ import { gitBranch, searchFiles } from './files'
 import { homedir } from 'node:os'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
 import { isDocument, readDocument } from './agent/documents'
+import { ASK_BUTTONS, askAnswer, bringToFront, decideClose } from './lifecycle'
+import { destroyTray, showTray } from './tray'
+import appIcon from '../../build/icon.png?asset'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
@@ -183,18 +186,79 @@ function notifyFinished(req: RunRequest, status: string, agent: string) {
     body: task.length > 110 ? task.slice(0, 107) + '…' : task,
     silent: false
   })
-  n.on('click', () => {
-    if (!win || win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-  })
+  n.on('click', () => void showMain())
   n.show()
 }
 
 let quickStatus: { ok: boolean; error?: string } = { ok: true }
 
-function createWindow() {
+/** Set once Worky is really quitting, so closing the window no longer hides it. */
+let quitting = false
+
+/** Show and focus the main window, making a new one if it was closed. Every way back into Worky uses this. */
+function showMain(): BrowserWindow {
+  return bringToFront(win, () => createWindow())
+}
+
+const trayActions = {
+  open: () => void showMain(),
+  newChat: () => showMain().webContents.send('app:shortcut', 'new-chat'),
+  quit: () => app.quit()
+}
+
+/** The tray icon is there whenever closing keeps Worky running in it, so there's always a visible way back and a way to quit. */
+function syncTray() {
+  if (isMac) return
+  if (getSettings().prefs?.onClose === 'tray') showTray(trayActions)
+  else if (!win || win.isVisible()) destroyTray()
+}
+
+function hideToTray(w: BrowserWindow) {
+  showTray(trayActions)
+  w.hide()
+  // Say once where Worky went, so it doesn't look like it quit.
+  if (getSettings().prefs?.trayHintShown) return
+  updateSettings({ prefs: { ...getSettings().prefs, trayHintShown: true } })
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: 'Worky is still running', body: 'It’s in the tray by the clock. Click its icon to open Worky, or right-click it to quit.', silent: true })
+  n.on('click', () => void showMain())
+  n.show()
+}
+
+function onCloseRequest(e: Electron.Event, w: BrowserWindow) {
+  const decision = decideClose({ quitting, mac: isMac, mode: getSettings().prefs?.onClose, activeRuns: activeRunCount() })
+  if (decision === 'close') return
+  e.preventDefault()
+  if (decision === 'hide') {
+    // macOS: leave full screen first, or hiding leaves a black space behind.
+    if (w.isFullScreen()) {
+      w.once('leave-full-screen', () => w.hide())
+      w.setFullScreen(false)
+    } else w.hide()
+  } else if (decision === 'tray') hideToTray(w)
+  else if (decision === 'quit') app.quit()
+  else {
+    const n = activeRunCount()
+    void dialog
+      .showMessageBox(w, {
+        type: 'question',
+        buttons: [...ASK_BUTTONS],
+        defaultId: 1,
+        cancelId: 2,
+        noLink: true,
+        title: 'Worky',
+        message: n === 1 ? 'Worky is still working on a task' : `Worky is still working on ${n} tasks`,
+        detail: 'Quitting stops it now. Keep Worky running in the tray to let it finish; click the tray icon to come back.'
+      })
+      .then(({ response }) => {
+        const a = askAnswer(response)
+        if (a === 'quit') app.quit()
+        else if (a === 'tray' && !w.isDestroyed()) hideToTray(w)
+      })
+  }
+}
+
+function createWindow(startup = false): BrowserWindow {
   const settings = getSettings()
   const c = effectiveDark(settings.theme) ? CHROME.dark : CHROME.light
   win = new BrowserWindow({
@@ -209,7 +273,7 @@ function createWindow() {
     ...(isMac
       ? { trafficLightPosition: { x: 16, y: 17 } }
       : { titleBarOverlay: { color: c.bg, symbolColor: c.symbol, height: 48 } }),
-    ...(existsSync(join(__dirname, '../../build/icon.png')) ? { icon: join(__dirname, '../../build/icon.png') } : {}),
+    ...(isMac ? {} : { icon: appIcon }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -219,10 +283,16 @@ function createWindow() {
       spellcheck: true
     }
   })
-  watchWindow(win)
+  const w = win
+  watchWindow(w)
+  w.on('close', (e) => onCloseRequest(e, w))
+  // Windows is signing out or shutting down: quit instead of hiding.
+  w.on('session-end', () => {
+    quitting = true
+  })
 
   // After a quiet update, reopen the way Worky was left: minimized, or shown without taking focus.
-  const mode = startupWindowMode()
+  const mode = startup ? startupWindowMode() : 'normal'
   win.webContents.on('did-finish-load', () => applyPrefs(getSettings().prefs, {}))
   win.once('ready-to-show', () => {
     if (mode === 'minimized') win?.minimize()
@@ -239,8 +309,8 @@ function createWindow() {
     e.preventDefault()
     win?.webContents.send('app:shortcut', action)
   })
-  win.on('closed', () => {
-    win = null
+  w.on('closed', () => {
+    if (win === w) win = null
   })
 
   // External links from the app UI open in the user's default browser.
@@ -265,8 +335,9 @@ function createWindow() {
     params.partition = AGENT_PARTITION
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  if (process.env.ELECTRON_RENDERER_URL) w.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else w.loadFile(join(__dirname, '../renderer/index.html'))
+  return w
 }
 
 function guardWebview(contents: WebContents) {
@@ -298,6 +369,7 @@ function registerIpc() {
     const next = updateSettings(patch)
     if (patch.theme) applyTheme(next.theme)
     if (patch.prefs) applyPrefs(next.prefs, patch.prefs)
+    if (patch.prefs && 'onClose' in patch.prefs) syncTray()
     if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
     if (patch.quickAsk) quickStatus = applyQuickAsk(next)
     return next
@@ -563,10 +635,9 @@ registerArtifactScheme()
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  // Launching Worky again (its icon, the Start menu, a shortcut) always brings this one forward.
   app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
+    showMain()
   })
 
   app.whenReady().then(async () => {
@@ -596,22 +667,31 @@ if (!app.requestSingleInstanceLock()) {
         })
         .catch(() => callback({}))
     })
-    createWindow()
+    createWindow(true)
+    syncTray()
+    powerMonitor.on('shutdown', () => {
+      quitting = true
+      app.quit()
+    })
     quickStatus = initQuickAsk(() => win, getSettings())
     ipcMain.handle('quick:status', () => quickStatus)
     initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
+    // macOS Dock icon. (Counting windows isn't enough: the hidden quick-ask bar is one.)
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      showMain()
     })
   })
 
   app.on('before-quit', () => {
+    quitting = true
+    destroyTray()
     computer.dispose()
     disposeQuickAsk()
     globalShortcut.unregisterAll()
     cancelAll()
     shutdownConnectors()
   })
+  // Not reached while the hidden quick-ask bar exists; closing is decided in onCloseRequest.
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
   })

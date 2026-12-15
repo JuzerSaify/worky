@@ -72,6 +72,10 @@ export interface Preferences {
   /** Desktop notification when an agent finishes a long task. */
   notify: 'background' | 'always' | 'off'
   launchAtLogin: boolean
+  /** Closing the window quits Worky, or keeps it running in the tray (Windows and Linux; macOS keeps it in the Dock). */
+  onClose: 'quit' | 'tray'
+  /** The one-time "Worky is still running in the tray" notice was shown. */
+  trayHintShown?: boolean
   /** Open on a new chat instead of the last one. */
   newChatOnLaunch: boolean
   spellcheck: boolean
@@ -354,7 +358,7 @@ export const DEFAULT_SETTINGS: Settings = {
   projects: {},
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
-  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
+  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, onClose: 'quit', newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
   deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
