@@ -33,7 +33,7 @@
     "@tailwindcss/browser": "4.3.5",
     "@tailwindcss/vite": "^4.3.5",
     "@thesvg/icons": "^4.0.20",
-    "@types/node": "^22.10.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
