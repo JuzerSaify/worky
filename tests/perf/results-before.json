@@ -1,0 +1,55 @@
+{
+  "computer": {
+    "click → dialog opens (app reacts in 150 ms)": {
+      "ms": 893,
+      "sawDialog": true
+    },
+    "fill a field (app reacts in 50 ms)": {
+      "ms": 892,
+      "sawValue": true
+    },
+    "type into the editor (50 ms)": {
+      "ms": 411,
+      "sawText": true
+    },
+    "click on a control that does nothing": {
+      "ms": 2816,
+      "saidNoChange": true
+    },
+    "click → dialog in a slow app (900 ms)": {
+      "ms": 1552,
+      "sawDialog": true
+    },
+    "click a control that ignores mouse clicks": {
+      "ms": 2816,
+      "recovered": false,
+      "actions": "click Save"
+    },
+    "fill a field that ignores the value": {
+      "ms": 2815,
+      "noticed": false,
+      "fixed": false,
+      "report": "Filled field \"Search\" with \"hello\". | No visible change on screen, even after waiting 1.8 s more. The action may not have worked; check before going on, and try another way rather than repeating it."
+    }
+  },
+  "loopOverhead": {
+    "steps": 30,
+    "totalMs": 30,
+    "perStepMs": 1
+  },
+  "longTask": {
+    "steps": 150,
+    "totalMs": 245,
+    "lastRequestKChars": 312,
+    "largestRequestKChars": 322,
+    "goalInView": true,
+    "planInView": true,
+    "earlyFactInView": false,
+    "notedFactInView": true,
+    "part140InView": true
+  },
+  "unfinished": {
+    "finishedThePlan": false,
+    "modelCalls": 2
+  }
+}
