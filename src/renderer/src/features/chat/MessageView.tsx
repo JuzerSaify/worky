@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import { Ban, Brain, Check, CircleAlert, Copy, ExternalLink, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert } from '@/components/icons'
 import { describeFailure, type FailureCode } from '@shared/failures'
-import { EFFORT_META } from '@shared/models'
+import { EFFORT_META, formatCost } from '@shared/models'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
 import { ModelIcon, modelName } from '@/components/model-icon'
@@ -287,7 +287,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
                   <span className={cn('-ml-1.5 tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
                     {message.durationMs != null && `${SEP}${formatDuration(message.durationMs)}`}
                     {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
-                    {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}
+                    {message.usage?.costUsd ? `${SEP}${formatCost(message.usage.costUsd)}` : ''}
                   </span>
                 )}
               </span>
@@ -348,6 +348,10 @@ function FailureCard({ threadId, message, code }: { threadId: string; message: s
           ) : a === 'settings' ? (
             <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => openSettings('agent')}>
               Open agent settings
+            </Button>
+          ) : a === 'budget' ? (
+            <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => openSettings('usage')}>
+              Change the budget
             </Button>
           ) : (
             <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => void window.worky.shell.openExternal('https://platform.deepseek.com/top_up')}>

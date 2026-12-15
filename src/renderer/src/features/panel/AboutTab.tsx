@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { formatCost } from '@shared/models'
 import { ArrowDownToLine, CircleCheck, CircleX, FileText, Globe, Layers, Pause, Pencil, Pin, PinOff, Play, Robot, Square } from '@/components/icons'
 import { ModelIcon, modelName } from '@/components/model-icon'
 import { Spinner } from '@/components/form'
@@ -62,6 +63,7 @@ function useFacts(t: Thread | undefined) {
       tokens: replies.reduce((n, m) => n + (m.usage?.inputTokens ?? 0) + (m.usage?.outputTokens ?? 0), 0),
       cached: replies.reduce((n, m) => n + (m.usage?.cachedTokens ?? 0), 0),
       input: replies.reduce((n, m) => n + (m.usage?.inputTokens ?? 0), 0),
+      cost: replies.reduce((n, m) => n + (m.usage?.costUsd ?? 0), 0),
       artifacts: Object.values(t.artifacts ?? {}).sort((a, b) => b.updatedAt - a.updatedAt)
     }
   }, [t])
@@ -229,7 +231,6 @@ export function AboutTab() {
   const autonomy = settings ? AUTONOMY_CHIP[settings.autonomy] : undefined
   const done = facts.plan.filter((p) => p.status === 'done').length
   const history = facts.replies.slice(-5).reverse()
-  const cacheRate = facts.input ? Math.round((facts.cached / facts.input) * 100) : 0
 
   return (
     <div className="scroll-thin h-full overflow-y-auto">
@@ -336,7 +337,7 @@ export function AboutTab() {
               {[
                 ['Worked', facts.worked ? formatDuration(facts.worked) : '–'],
                 ['Tokens', facts.tokens ? tokens(facts.tokens) : '–'],
-                ['Cached', facts.input ? `${cacheRate}%` : '–']
+                ['Cost', facts.cost ? formatCost(facts.cost) : '–']
               ].map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-muted/50 px-3 py-2.5">
                   <dt className="text-[11.5px] text-muted-foreground">{k}</dt>

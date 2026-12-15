@@ -146,3 +146,19 @@ describe('agent loop helpers', () => {
     expect(evidenceLine('Bash', { command: 'npm test' }, 'boom', true)).toMatch(/fail|error/i)
   })
 })
+
+describe('spend this month', () => {
+  it('adds recorded costs and estimates older runs from their tokens', async () => {
+    const { monthCost, recordCost } = await import('@shared/usage')
+    const now = new Date(2026, 11, 15, 12).getTime()
+    const lastMonth = new Date(2026, 10, 30, 12).getTime()
+    const records = [
+      { at: now - 3600_000, ok: true, durationMs: 1, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 0.5 },
+      { at: lastMonth, ok: true, durationMs: 1, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 9 },
+      // No recorded cost: 1M fresh input on Flash on a Sunday (off-peak) is $0.15.
+      { at: new Date(2026, 11, 13, 12).getTime(), model: 'deepseek-flash', ok: true, durationMs: 1, inputTokens: 1_000_000, outputTokens: 0, cachedTokens: 0 }
+    ]
+    expect(recordCost(records[2])).toBeCloseTo(0.15)
+    expect(monthCost(records, now)).toBeCloseTo(0.65)
+  })
+})

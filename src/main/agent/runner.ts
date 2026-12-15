@@ -10,7 +10,7 @@ import type { RunStatus } from './types'
 import { historyMessages, historyTranscript, workyInstructions } from './prompts'
 import { activeConnectorDefs, connectorsForRun } from '../connectors'
 import { scopeConnectors } from '@shared/connectors'
-import { recordRun } from '../usage'
+import { recordRun, spentThisMonth } from '../usage'
 import { memoryForRun, remember } from '../memory'
 import { explicitMemory, memoryLines } from '@shared/memory'
 import { discoverSkills } from '../skills'
@@ -18,7 +18,7 @@ import { activeSkills } from '@shared/skills'
 import { environmentLine, projectFacts } from './context'
 import { runEngine, type Toolkit as EngineToolkit } from './engine'
 import { registerConnectors } from './naming'
-import { stepBudget } from '@shared/models'
+import { estimateCost, formatCost, stepBudget } from '@shared/models'
 import { hasDeepSeekKey } from '../deepseek/key'
 import type { Toolkit } from './toolkit'
 
@@ -141,11 +141,22 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     }
     send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - run.started })
   }
-  const used = { in: 0, out: 0, cached: 0 }
+  const used = { in: 0, out: 0, cached: 0, cost: 0 }
   let plan: RunPlan | undefined
   try {
     if (!hasDeepSeekKey()) {
       send({ type: 'error', runId: req.runId, message: 'Worky needs a DeepSeek API key to work. Add one in Settings → Agent (create it at platform.deepseek.com).', code: 'no_key' })
+      await finish('error')
+      return
+    }
+    const budget = settings.deepseek?.monthlyBudget ?? 0
+    if (budget > 0 && spentThisMonth() >= budget) {
+      send({
+        type: 'error',
+        runId: req.runId,
+        message: `This month’s DeepSeek spend (${formatCost(spentThisMonth())}) has reached your budget of ${formatCost(budget)}. Raise or remove the budget in Settings → Usage to keep going.`,
+        code: 'budget'
+      })
       await finish('error')
       return
     }
@@ -198,9 +209,13 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     }
     const relay: Send = (e) => {
       if (e.type === 'usage') {
+        // The engine reports each model call; the chat shows the run's running total and cost.
         used.in += e.inputTokens ?? 0
         used.out += e.outputTokens ?? 0
         used.cached += e.cachedTokens ?? 0
+        used.cost += estimateCost(plan?.model, { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }, Date.now())
+        send({ type: 'usage', runId: e.runId, inputTokens: used.in, outputTokens: used.out, cachedTokens: used.cached, costUsd: used.cost })
+        return
       }
       send(e)
     }
@@ -239,7 +254,8 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
         durationMs: Date.now() - run.started,
         inputTokens: used.in,
         outputTokens: used.out,
-        cachedTokens: used.cached
+        cachedTokens: used.cached,
+        costUsd: used.cost
       })
     }
     endApprovals(req.runId)

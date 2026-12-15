@@ -1,7 +1,7 @@
 /** Why a run failed, in words a person can act on. */
-export type FailureCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'server' | 'bad_request' | 'unknown'
+export type FailureCode = 'no_key' | 'budget' | 'auth' | 'balance' | 'rate' | 'network' | 'server' | 'bad_request' | 'unknown'
 
-export type FailureAction = 'retry' | 'settings' | 'topup'
+export type FailureAction = 'retry' | 'settings' | 'topup' | 'budget'
 
 export interface Failure {
   title: string
@@ -11,6 +11,7 @@ export interface Failure {
 
 const FAILURES: Record<FailureCode, Failure> = {
   no_key: { title: 'Worky needs a DeepSeek key', hint: 'Add your API key in Settings → Agent. You can create one at platform.deepseek.com.', actions: ['settings'] },
+  budget: { title: 'You’ve reached your monthly budget', hint: 'Worky stopped before starting so it stays within the limit you set. Raise or remove the budget to keep going.', actions: ['budget'] },
   auth: { title: 'DeepSeek didn’t accept your key', hint: 'The key may have been mistyped, revoked or expired. Paste it again in Settings → Agent.', actions: ['settings', 'retry'] },
   balance: { title: 'Your DeepSeek balance is empty', hint: 'Top up your DeepSeek account, then try again. Nothing was changed on your computer.', actions: ['topup', 'retry'] },
   rate: { title: 'DeepSeek is busy right now', hint: 'Worky retried a few times. Wait a minute, then try again.', actions: ['retry'] },
@@ -23,6 +24,7 @@ const FAILURES: Record<FailureCode, Failure> = {
 /** Guesses the code for errors stored before codes existed. */
 export function guessFailure(message: string): FailureCode {
   if (/needs a DeepSeek API key|No DeepSeek API key/i.test(message)) return 'no_key'
+  if (/reached your budget/i.test(message)) return 'budget'
   if (/didn’t accept the API key|didn't accept the API key|\b401\b/i.test(message)) return 'auth'
   if (/balance is empty|\b402\b/i.test(message)) return 'balance'
   if (/rate limit|\b429\b/i.test(message)) return 'rate'

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { RANGE_DAYS, summarize, type UsageRange, type UsageRecord, type UsageSnapshot } from '@shared/usage'
+import { monthCost, RANGE_DAYS, summarize, type UsageRange, type UsageRecord, type UsageSnapshot } from '@shared/usage'
 
 /** A ledger of every run Worky made (kept 90 days), for the Usage page. */
 
@@ -53,7 +53,13 @@ export function usageSnapshot(): UsageSnapshot {
   load()
   const ranges = {} as UsageSnapshot['ranges']
   for (const r of Object.keys(RANGE_DAYS) as UsageRange[]) ranges[r] = summarize(saved.records, RANGE_DAYS[r])
-  return { ranges }
+  return { ranges, monthCostUsd: monthCost(saved.records) }
+}
+
+/** This month's spend so far, for the budget check before a run. */
+export function spentThisMonth(): number {
+  load()
+  return monthCost(saved.records)
 }
 
 export function recordRun(r: UsageRecord) {

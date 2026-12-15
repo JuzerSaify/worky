@@ -2,6 +2,7 @@
  * Usage: Worky's own record of the runs it made with DeepSeek. Pure functions only (summaries
  * and formatting), so they're unit-tested without Electron.
  */
+import { estimateCost } from './models'
 
 /** One agent run, as Worky recorded it. */
 export interface UsageRecord {
@@ -15,6 +16,8 @@ export interface UsageRecord {
   outputTokens: number
   /** Input tokens served from DeepSeek's context cache (cheaper and faster). */
   cachedTokens: number
+  /** Estimated cost in US dollars (runs from before 0.9.2 are estimated when read). */
+  costUsd?: number
 }
 
 export interface UsageTotals {
@@ -24,6 +27,7 @@ export interface UsageTotals {
   inputTokens: number
   outputTokens: number
   cachedTokens: number
+  costUsd: number
 }
 
 export interface RangeUsage extends UsageTotals {
@@ -35,6 +39,8 @@ export interface RangeUsage extends UsageTotals {
 
 export interface UsageSnapshot {
   ranges: Record<UsageRange, RangeUsage>
+  /** Spend since the first of this month, for the monthly budget. */
+  monthCostUsd: number
 }
 
 export type UsageRange = '1d' | '7d' | '30d'
@@ -50,7 +56,7 @@ export function rangeStart(days: number, now = Date.now()): number {
 }
 
 export function emptyUsage(days: number): RangeUsage {
-  return { runs: 0, failed: 0, durationMs: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, daily: new Array(days).fill(0), models: {} }
+  return { runs: 0, failed: 0, durationMs: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 0, daily: new Array(days).fill(0), models: {} }
 }
 
 export function summarize(records: UsageRecord[], days: number, now = Date.now()): RangeUsage {
@@ -64,12 +70,25 @@ export function summarize(records: UsageRecord[], days: number, now = Date.now()
     u.inputTokens += r.inputTokens
     u.outputTokens += r.outputTokens
     u.cachedTokens += r.cachedTokens
+    u.costUsd += recordCost(r)
     const m = r.model || 'deepseek'
     u.models[m] = (u.models[m] ?? 0) + 1
     const day = Math.min(days - 1, Math.floor((r.at - since) / DAY))
     u.daily[day] += r.inputTokens + r.outputTokens
   }
   return u
+}
+
+/** A run's cost: as recorded, or estimated from its tokens for runs from before costs were kept. */
+export function recordCost(r: UsageRecord): number {
+  return r.costUsd ?? estimateCost(r.model, r, r.at)
+}
+
+/** Spend since the first of the month `now` falls in (local time). */
+export function monthCost(records: UsageRecord[], now = Date.now()): number {
+  const d = new Date(now)
+  const since = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+  return records.reduce((sum, r) => (r.at >= since && r.at <= now ? sum + recordCost(r) : sum), 0)
 }
 
 /** Share of input tokens served from cache, 0–100. */
