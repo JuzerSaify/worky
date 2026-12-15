@@ -100,6 +100,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       history: historyFor(thread.messages),
       images: attachments.filter((a) => a.image).map((a) => a.path),
       botInstructions: bot?.instructions || undefined,
+      fromBot: bot ? true : undefined,
       private: thread.private || undefined
     })
   } catch (err) {

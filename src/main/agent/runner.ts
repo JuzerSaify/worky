@@ -2,6 +2,7 @@ import { powerSaveBlocker } from 'electron'
 import { homedir } from 'node:os'
 import type { AgentEvent, ApprovalRequest, RunPlan, RunRequest, Settings } from '@shared/types'
 import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
+import { shouldPlanFirst } from '@shared/agent'
 import { getSettings } from '../settings'
 import { planTask } from './router'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
@@ -174,6 +175,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       cwd,
       plan,
       userName: settings.userName,
+      language: settings.deepseek?.language,
       connectors: connectors.map((c) => ({ id: c.id, name: c.name, tools: c.tools.length })),
       projectInstructions: extraInstructions(req, settings),
       otherConnectors: connected.filter((c) => !connectors.includes(c)).map((c) => c.name)
@@ -217,7 +219,12 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       factCheck: settings.deepseek?.factCheck !== false,
       signal: run.abort.signal,
       send: relay,
-      approve: (tool, input) => approveForRun(req.runId, tool, input)
+      approve: (tool, input) => approveForRun(req.runId, tool, input),
+      // Plan then run, when someone is there to approve: not for bots (saved tasks, often on a
+      // schedule) or Read only chats (which change nothing).
+      planFirst: !req.fromBot && autonomy !== 'readonly' && shouldPlanFirst(settings.deepseek?.planFirst, plan, plan.reason.startsWith('Continuing')),
+      confirmPlan: (p) =>
+        confirmAction(req.runId, { tool: 'plan', kind: 'plan', title: 'Here’s the plan', detail: p.summary, steps: p.steps }, send)
     })
     await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
   } catch (err: any) {

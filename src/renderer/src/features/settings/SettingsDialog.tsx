@@ -122,6 +122,35 @@ function General() {
 
 const isMacUi = navigator.platform.toLowerCase().includes('mac')
 
+/** Languages Worky can be set to answer in; Auto follows each message. Names as their speakers write them. */
+const REPLY_LANGUAGES: Array<{ value: string; label: string }> = [
+  { value: 'auto', label: 'The language I write in' },
+  ...[
+    ['English', 'English'],
+    ['Spanish', 'Español'],
+    ['Portuguese', 'Português'],
+    ['French', 'Français'],
+    ['German', 'Deutsch'],
+    ['Italian', 'Italiano'],
+    ['Dutch', 'Nederlands'],
+    ['Turkish', 'Türkçe'],
+    ['Russian', 'Русский'],
+    ['Ukrainian', 'Українська'],
+    ['Polish', 'Polski'],
+    ['Arabic', 'العربية'],
+    ['Urdu', 'اردو'],
+    ['Hindi', 'हिन्दी'],
+    ['Bengali', 'বাংলা'],
+    ['Indonesian', 'Bahasa Indonesia'],
+    ['Vietnamese', 'Tiếng Việt'],
+    ['Thai', 'ไทย'],
+    ['Chinese (Simplified)', '简体中文'],
+    ['Chinese (Traditional)', '繁體中文'],
+    ['Japanese', '日本語'],
+    ['Korean', '한국어']
+  ].map(([value, label]) => ({ value, label }))
+]
+
 /** How Worky looks and behaves day to day. Every option takes effect at once. */
 function Preferences() {
   const settings = useApp((s) => s.settings)!
@@ -273,6 +302,44 @@ function AgentSettings() {
           <OptionCard key={a} selected={settings.autonomy === a} onClick={() => void update({ autonomy: a })} icon={AUTONOMY_META[a].icon} title={AUTONOMY_META[a].label} description={AUTONOMY_META[a].description} />
         ))}
       </div>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Show the plan first</h3>
+      <div>
+        <Segmented<'auto' | 'always' | 'off'>
+          value={ds.planFirst ?? 'auto'}
+          onChange={(v) => setDs({ planFirst: v })}
+          options={[
+            { value: 'auto', label: 'Auto' },
+            { value: 'always', label: 'Always' },
+            { value: 'off', label: 'Off' }
+          ]}
+        />
+        <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
+          {(ds.planFirst ?? 'auto') === 'auto'
+            ? 'For tasks that work on your computer, its files or the web, and the hardest code work, Worky shows its steps and waits for your OK before it starts.'
+            : ds.planFirst === 'always'
+              ? 'Every task that does something waits for your OK on its plan. Questions and writing are answered straight away.'
+              : 'Worky starts right away. You can still stop it at any time.'}
+        </p>
+      </div>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Language</h3>
+      <Group>
+        <Field label="Answer in" description="Worky writes its replies, plans and notes in this language.">
+          <select
+            value={ds.language || 'auto'}
+            onChange={(e) => setDs({ language: e.target.value })}
+            aria-label="Answer in"
+            className="h-8 rounded-lg border bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            {REPLY_LANGUAGES.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </Group>
 
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Accuracy and safety</h3>
       <Group>

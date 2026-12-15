@@ -173,6 +173,33 @@ describe('agent loop', () => {
     expect(bodies[0].model).toBe('deepseek-flash')
   })
 
+  it('shows the plan first and starts only after a yes', async () => {
+    const plan = { act: true, summary: 'Tidy the notes.', steps: ['Read notes.txt', 'Rewrite it as a list', 'Check the result'] }
+    stubFetch(json(plan), () => sse([delta({ content: 'Done.' }, 'stop')]))
+    const confirmPlan = vi.fn(async () => 'allowed' as const)
+    const { events, done } = run({ planFirst: true, confirmPlan, factCheck: false })
+    expect(await done).toBe('ok')
+    expect(confirmPlan).toHaveBeenCalledWith({ summary: 'Tidy the notes.', steps: plan.steps })
+    // The plan shows as the to-do list, and the agent is told to follow it.
+    expect(events.some((e) => e.type === 'tool' && e.name === 'Update plan' && e.status === 'done')).toBe(true)
+    expect(bodies[1].messages.at(-1).content).toContain('1. Read notes.txt')
+  })
+
+  it('does nothing when the plan isn’t approved', async () => {
+    stubFetch(json({ act: true, summary: '', steps: ['Delete old files', 'Empty the bin'] }))
+    const { events, done } = run({ planFirst: true, confirmPlan: async () => 'denied', factCheck: false })
+    expect(await done).toBe('ok')
+    expect(bodies).toHaveLength(1)
+    expect(events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toMatch(/haven’t started/)
+  })
+
+  it('goes straight ahead when the planner says no plan is needed', async () => {
+    stubFetch(json({ act: false, steps: [] }), () => sse([delta({ content: 'Paris.' }, 'stop')]))
+    const confirmPlan = vi.fn(async () => 'allowed' as const)
+    expect(await run({ planFirst: true, confirmPlan, factCheck: false }).done).toBe('ok')
+    expect(confirmPlan).not.toHaveBeenCalled()
+  })
+
   it('edits files exactly once and refuses ambiguous edits', async () => {
     writeFileSync(join(dir, 'b.ts'), 'const a = 1\nconst b = 1\n')
     stubFetch(

@@ -85,10 +85,20 @@ export interface BriefOptions {
   canRemember?: boolean
   /** The user's skills, to read when a task matches. */
   skills?: SkillInfo[]
+  /** 'auto' (the user's own language) or a language name from Settings. */
+  language?: string
+}
+
+/** Which language to answer in: the user's own, or the one they set. Code and commands stay as they are. */
+export function languageLine(language?: string): string {
+  const set = language && language !== 'auto' ? language.trim().slice(0, 40) : ''
+  return set
+    ? `Language: write every reply, plan, question and summary in ${set}, whatever language the request is in. Keep code, commands, file names and quoted text as they are.`
+    : 'Language: reply in the language of the user\'s latest message (if they write in Spanish, answer in Spanish). Keep code, commands, file names and quoted text as they are.'
 }
 
 export function workyInstructions(opts: BriefOptions): string {
-  const { mode, cwd, plan, userName, connectors = [], otherConnectors = [], projectInstructions, environment, facts = [], memory, canRemember, skills = [] } = opts
+  const { mode, cwd, plan, userName, connectors = [], otherConnectors = [], projectInstructions, environment, facts = [], memory, canRemember, skills = [], language } = opts
   const lines = [
     CORE,
     '',
@@ -96,6 +106,7 @@ export function workyInstructions(opts: BriefOptions): string {
     `- Kind: ${mode === 'code' && ['code', 'debug', 'architecture'].includes(plan.category) ? 'software engineering in the workspace' : 'knowledge work: research, writing, documents, files, the web and apps'}.`,
     `- Workspace: ${cwd}`,
     userName ? `- The user's name is ${userName}.` : '',
+    `- ${languageLine(language)}`,
     environment ? `- ${environment}` : '',
     ...(facts.length ? ['- Project facts:', ...facts.map((f) => `  - ${f}`)] : []),
     ...playbook(plan),

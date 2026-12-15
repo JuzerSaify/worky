@@ -1,5 +1,5 @@
 import type { AgentEvent, Autonomy } from '@shared/types'
-import { callSignature, compact, evidenceLine, isParallelSafe, parseArgs, parseVerdict, worthChecking, type LoopMessage } from '@shared/agent'
+import { callSignature, compact, evidenceLine, isParallelSafe, parseArgs, parseProposedPlan, parseVerdict, worthChecking, type LoopMessage, type ProposedPlan } from '@shared/agent'
 import { DeepSeekError, complete, streamChat, type ToolCallOut, type ToolSpec } from '../deepseek/api'
 import { readRpc } from '../connectors/mcp'
 import { INIT_REQUEST } from '../connectors/oauth'
@@ -50,6 +50,9 @@ export interface EngineRun {
   signal: AbortSignal
   send: (e: AgentEvent) => void
   approve: (tool: string, input: Record<string, unknown>) => Promise<PromptResult>
+  /** Plan then run: propose the steps and wait for the person's yes before acting. */
+  planFirst?: boolean
+  confirmPlan?: (plan: ProposedPlan) => Promise<'allowed' | 'denied' | 'expired'>
 }
 
 /** DeepSeek's window is 128K tokens; leave room for the reply and the tools' schemas. */
@@ -171,6 +174,34 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let checks = 0
   let continuations = 0
   let wroteText = false
+
+  // ── plan then run: the steps first, and nothing happens until the person says yes ──
+  if (run.planFirst && run.confirmPlan && !signal.aborted) {
+    const proposed = await proposePlan(run, userRequest, tools).catch((e) => {
+      send({ type: 'log', runId, line: `Couldn't draft a plan first: ${(e as Error).message}` })
+      return null
+    })
+    if (proposed && !signal.aborted) {
+      const todos = proposed.plan.steps.map((content) => ({ content, status: 'pending' }))
+      const toolId = `plan-${Date.now().toString(36)}`
+      send({ type: 'tool', runId, toolId, name: prettyToolName('TodoWrite'), title: 'Plan', input: JSON.stringify({ todos }, null, 2), status: 'running' })
+      send({ type: 'tool', runId, toolId, name: prettyToolName('TodoWrite'), output: proposed.plan.steps.map((s) => `☐ ${s}`).join('\n'), status: 'done' })
+      if (proposed.usage) send({ type: 'usage', runId, inputTokens: proposed.usage.prompt_tokens, outputTokens: proposed.usage.completion_tokens, cachedTokens: proposed.usage.prompt_cache_hit_tokens })
+      const answer = await run.confirmPlan(proposed.plan)
+      if (signal.aborted) return 'error'
+      if (answer !== 'allowed') {
+        send({
+          type: 'text',
+          runId,
+          delta: answer === 'denied' ? 'Okay, I haven’t started. Tell me what to change in the plan, or say “go ahead” when it looks right.' : 'I haven’t started, since the plan wasn’t approved. Say “go ahead” when you’re ready.'
+        })
+        return 'ok'
+      }
+      const last = messages[messages.length - 1]
+      if (last?.role === 'user')
+        last.content += `\n\nYou proposed this plan and the user approved it. Follow it, keep your to-do list (TodoWrite) in step with it, and tell the user if you have to depart from it:\n${proposed.plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+    }
+  }
 
   for (;;) {
     if (signal.aborted) return 'error'
@@ -297,6 +328,32 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       return 'ok'
     }
   }
+}
+
+const PLAN_SYSTEM = `You plan a task for Worky, a desktop agent, before it starts. The user will see your plan and approve it before anything happens.
+Reply only with JSON: {"act": boolean, "summary": string, "steps": [string]}.
+- act: false when the request is a question to answer, chit-chat, or a single obvious step; then leave steps empty.
+- summary: one plain sentence on the approach.
+- steps: 2 to 7 short steps, in order, each starting with a verb and naming what is acted on (the file, folder, app or site). Include a final step that checks the result.
+- Write the summary and steps in the language of the request (or the one Worky's notes set for replies).
+- Say what will change on the user's computer (files moved, renamed or deleted, messages sent, forms submitted) so they can judge it. Never invent file names or facts you don't have; describe them ("the PDFs in Downloads").`
+
+async function proposePlan(run: EngineRun, request: string, tools: ToolSpec[]): Promise<{ plan: ProposedPlan; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number } } | null> {
+  const toolNames = tools.map((t) => t.function.name).join(', ')
+  const { text, usage } = await complete(
+    {
+      model: CHECK_MODEL,
+      json: true,
+      max_tokens: 700,
+      messages: [
+        { role: 'system', content: PLAN_SYSTEM },
+        { role: 'user', content: `What Worky knows about the user's setup:\n${run.system.slice(0, 5000)}\n\nTools Worky can use: ${toolNames.slice(0, 2500)}\n\nThe request:\n${request.slice(-6000)}` }
+      ]
+    },
+    run.signal
+  )
+  const plan = parseProposedPlan(text)
+  return plan ? { plan, usage } : null
 }
 
 /** An assistant turn as it goes back to DeepSeek: with its reasoning while thinking is on. */

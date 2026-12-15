@@ -167,6 +167,8 @@ export interface RunRequest {
   images?: string[]
   /** A bot's standing instructions, when the chat belongs to a bot. */
   botInstructions?: string
+  /** The chat belongs to a bot: a saved task the person already approved, often run on a schedule. */
+  fromBot?: boolean
   /** A private chat: nothing from it is read from or saved to memory. */
   private?: boolean
 }
@@ -210,13 +212,16 @@ export interface ApprovalRequest {
   /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
   tool: string
   /** 'handoff': the agent hands the browser to the person (a sign-in, a captcha, a choice) and waits. */
-  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'computer' | 'other'
+  /** 'plan': Worky's plan for the task, shown before it starts (plan then run). */
+  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'computer' | 'plan' | 'other'
   /** Short sentence: "Run a command", "Edit config.json". */
   title: string
   /** The command, path, URL or arguments, shown in a code box. */
   detail: string
   /** The agent's own explanation, when it gave one. */
   reason?: string
+  /** The plan's steps, for kind 'plan'. */
+  steps?: string[]
   /** Rule that "Always allow in this chat" would add, and how to describe it. */
   rule?: string
   ruleLabel?: string

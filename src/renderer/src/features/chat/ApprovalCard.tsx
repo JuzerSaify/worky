@@ -1,4 +1,4 @@
-import { Ban, Check, Clock, FilePen, Globe, Monitor, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from '@/components/icons'
+import { Ban, Check, Clock, FilePen, Globe, ListTodo, Monitor, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from '@/components/icons'
 import { useState } from 'react'
 import type { ApprovalRequest } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ const KIND_ICON: Record<ApprovalRequest['kind'], React.ReactNode> = {
   browser: <MousePointerClick />,
   handoff: <Globe />,
   computer: <Monitor />,
+  plan: <ListTodo />,
   other: <ShieldQuestion />
 }
 
@@ -27,6 +28,7 @@ export function ApprovalCard({ request, state, rule, agent }: { request: Approva
   const firstLine = request.detail.split('\n')[0]
 
   const handoff = request.kind === 'handoff'
+  if (request.kind === 'plan') return <PlanCard request={request} state={state} />
   if (state !== 'pending') {
     const r = handoff ? { ...RESOLVED[state], label: state === 'allowed' ? 'Done' : state === 'denied' ? 'Stopped' : RESOLVED[state].label } : RESOLVED[state]
     return (
@@ -43,6 +45,64 @@ export function ApprovalCard({ request, state, rule, agent }: { request: Approva
   }
 
   return <PendingApproval request={request} agent={agent ?? 'The agent'} />
+}
+
+/**
+ * Plan then run: the steps Worky means to take, and nothing happens until you say yes. Once
+ * answered it folds to one line; the steps stay in the work log and the Overview.
+ */
+function PlanCard({ request, state }: { request: ApprovalRequest; state: ApprovalState }) {
+  const [busy, setBusy] = useState(false)
+  const steps = request.steps ?? []
+  const answer = async (allow: boolean) => {
+    setBusy(true)
+    try {
+      await window.worky.agent.approve(request.id, { allow })
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (state !== 'pending') {
+    const label = state === 'allowed' ? 'Plan approved' : state === 'denied' ? 'Plan not approved' : 'No answer to the plan'
+    const tone = state === 'allowed' ? 'text-success' : 'text-muted-foreground'
+    return (
+      <div className="my-2 flex items-center gap-2 text-[13px] text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0">
+        <span className={cn('flex items-center gap-1.5 font-medium', tone)}>
+          {state === 'allowed' ? <Check /> : state === 'denied' ? <Ban /> : <Clock />}
+          {label}
+        </span>
+        <span className="shrink-0">·</span>
+        <span className="min-w-0 truncate">{steps.length} steps</span>
+      </div>
+    )
+  }
+  return (
+    <div className="rise-in w-full max-w-[560px] rounded-[20px] border bg-card p-4 shadow-xs" role="alertdialog" aria-label="Worky's plan, waiting for your OK">
+      <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground [&_svg]:size-3.5">
+        <ListTodo className="text-foreground/70" />
+        Plan · nothing happens until you say so
+      </div>
+      <div className="mt-1.5 text-[15px] font-semibold">{request.title}</div>
+      {request.detail && <div className="selectable mt-0.5 text-[13.5px] text-muted-foreground">{request.detail}</div>}
+      <ol className="mt-3 space-y-1.5">
+        {steps.map((s, i) => (
+          <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug">
+            <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground tabular-nums">{i + 1}</span>
+            <span className="selectable min-w-0">{s}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button size="sm" className="h-9 rounded-full px-4" disabled={busy} onClick={() => void answer(true)} autoFocus>
+          Run this plan
+        </Button>
+        <Button size="sm" variant="outline" className="h-9 rounded-full px-4" disabled={busy} onClick={() => void answer(false)}>
+          Not now
+        </Button>
+        <span className="ml-auto text-[12px] text-muted-foreground">To change it, choose Not now and say what to change.</span>
+      </div>
+    </div>
+  )
 }
 
 /**
