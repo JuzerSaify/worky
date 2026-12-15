@@ -104,7 +104,7 @@ export async function proactiveBrief(input: BriefInput): Promise<ProactiveBrief>
 
   try {
     const res = await completeJson<{ greeting?: string; items?: Array<{ title?: string; detail?: string; prompt?: string }> }>(
-      'deepseek-chat',
+      'deepseek-flash',
       `You are Worky, a friendly, proactive desktop assistant with a small mascot. Suggest what the person might want to do next, based only on the facts given.
 Return JSON: {"greeting": string, "items": [{"title": string, "detail": string, "prompt": string}]}.
 - greeting: one warm, specific sentence under 14 words (use their first name if given; no emoji, no exclamation marks).

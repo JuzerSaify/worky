@@ -8,6 +8,7 @@ import type { ToolDef, ToolResult } from '../browser/controller'
 import type { PromptResult } from './approvals'
 import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type NativeContext, type ToolOutput } from './native'
 import { prettyToolName, toolTitle } from './naming'
+import type { Thinking } from '@shared/models'
 
 /**
  * Worky's agent: one loop, run inside the app against DeepSeek. Each turn streams the model's
@@ -32,6 +33,8 @@ export interface Toolkit {
 export interface EngineRun {
   runId: string
   model: string
+  /** DeepSeek thinking: off, or how hard to reason before each step. */
+  thinking: Thinking
   cwd: string
   autonomy: Autonomy
   approvals: boolean
@@ -51,7 +54,7 @@ export interface EngineRun {
 
 /** DeepSeek's window is 128K tokens; leave room for the reply and the tools' schemas. */
 const CONTEXT_BUDGET = 96_000
-const CHECK_MODEL = 'deepseek-chat'
+const CHECK_MODEL = 'deepseek-flash'
 
 const fnName = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
 
@@ -162,8 +165,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   const native: NativeContext = { cwd: run.cwd, autonomy: run.autonomy, approvals: run.approvals, signal, approve: run.approve, readFiles: new Set() }
   const evidence: string[] = []
   const seen = new Map<string, number>()
-  const reasoningModel = /reason|think|r1/i.test(run.model)
-  let sendReasoningBack = true
+  // With tools, DeepSeek wants every earlier turn's reasoning sent back while thinking is on.
+  let thinking: Thinking = run.thinking
   let steps = 0
   let checks = 0
   let continuations = 0
@@ -180,7 +183,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       let streamed = false
       try {
         result = await streamChat(
-          { model: run.model, messages, tools, ...(reasoningModel ? {} : { temperature: 0.2 }) },
+          { model: run.model, messages, tools, thinking, temperature: 0.2 },
           {
             text: (d) => {
               streamed = true
@@ -199,10 +202,12 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       } catch (err) {
         if (signal.aborted) return 'error'
         if (err instanceof DeepSeekError) {
-          // Older reasoning models reject their own reasoning sent back: retry without it.
-          if (err.kind === 'bad_request' && sendReasoningBack && /reasoning/i.test(err.message)) {
-            sendReasoningBack = false
+          // If DeepSeek won't take the reasoning as sent, finish the run with thinking off
+          // (which needs no reasoning back) rather than failing it.
+          if (err.kind === 'bad_request' && thinking !== 'off' && /reasoning|thinking/i.test(err.message)) {
+            thinking = 'off'
             for (const m of messages) if (m.role === 'assistant') delete m.reasoning_content
+            send({ type: 'log', runId, line: 'DeepSeek rejected the thinking request; continuing with thinking off.' })
             continue
           }
           const transient = err.kind === 'network' || err.kind === 'server' || err.kind === 'rate'
@@ -233,7 +238,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     if (!result.toolCalls.length) {
       if (result.finish === 'length' && continuations < 2) {
         continuations++
-        messages.push({ role: 'assistant', content: result.content })
+        messages.push(withReasoning({ role: 'assistant', content: result.content }, result.reasoning, thinking))
         messages.push({ role: 'user', content: 'Your reply was cut off by the output limit. Continue exactly where it stopped, without repeating anything.' })
         continue
       }
@@ -248,7 +253,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         if (verdict && !verdict.ok) {
           send({ type: 'retract', runId })
           send({ type: 'notice', runId, level: 'info', message: `Worky double-checked its answer against what it actually found and is correcting ${verdict.problems.length === 1 ? 'a detail' : `${verdict.problems.length} details`}.` })
-          messages.push({ role: 'assistant', content: answer })
+          messages.push(withReasoning({ role: 'assistant', content: answer }, result.reasoning, thinking))
           messages.push({
             role: 'user',
             content: `A check of your answer against the tool results found these problems:\n${verdict.problems.map((p) => `- ${p}`).join('\n')}\n\nVerify with tools where needed and fix anything actually wrong. Then write the complete final answer again; the user will see only this new version. Claim only what the tool results support, and say plainly what you could not do or confirm.`
@@ -262,9 +267,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     }
 
     // ── tool calls ──
-    const assistant: LoopMessage = { role: 'assistant', content: result.content || null, tool_calls: result.toolCalls }
-    if (result.reasoning && sendReasoningBack) assistant.reasoning_content = result.reasoning
-    messages.push(assistant)
+    messages.push(withReasoning({ role: 'assistant', content: result.content || null, tool_calls: result.toolCalls }, result.reasoning, thinking))
     wroteText = false
 
     // Read-only calls side by side run together; anything that changes things runs in order.
@@ -287,13 +290,19 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       send({ type: 'notice', runId, level: 'warn', message: `Worky stopped after ${steps} steps (the limit in Settings → Agent). Say “continue” to let it go on.` })
       messages.push({ role: 'user', content: 'You have reached the step limit. Stop using tools now. Summarize what you did, what you verified, and exactly what is left.' })
       try {
-        await streamChat({ model: run.model, messages, tools, tool_choice: 'none' }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
+        await streamChat({ model: run.model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
       } catch {
         /* the summary is a courtesy */
       }
       return 'ok'
     }
   }
+}
+
+/** An assistant turn as it goes back to DeepSeek: with its reasoning while thinking is on. */
+function withReasoning<T extends LoopMessage & { role: 'assistant' }>(m: T, reasoning: string, thinking: Thinking): T {
+  if (thinking !== 'off') m.reasoning_content = reasoning ?? ''
+  return m
 }
 
 async function factCheck(request: string, evidence: string[], answer: string, signal: AbortSignal) {

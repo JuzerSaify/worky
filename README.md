@@ -20,7 +20,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 ## What it does
 
 - **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel.
-- **Thinks as hard as the task needs.** Auto answers simple questions fast with `deepseek-chat` and switches to `deepseek-reasoner` for hard bugs, architecture and multi-step work. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
+- **Thinks as hard as the task needs.** Auto runs on `deepseek-flash`: simple questions get a quick answer with thinking off, and hard bugs, architecture and multi-step work get DeepSeek's thinking mode. Heavy switches to `deepseek-v4-pro` at full reasoning. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
 - **Grounded answers.** Before a reply is shown, Worky checks its claims against the evidence its tools returned, and corrects anything unsupported. A failed step is never reported as done. Repeated calls are stopped, and long tasks are summarised instead of running out of room.
 - **Computer use without screenshots.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), clicks and fills in controls by id, and sees what changed after every action. It asks once per chat, shows a glowing edge and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
 - **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats in a simple sidebar, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them.
@@ -68,7 +68,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
                           │
                           ▼
                  agent loop (runEngine) ──► DeepSeek chat completions (stream, tools)
-                          │                 deepseek-chat / deepseek-reasoner
+                          │                 deepseek-flash / deepseek-v4-pro, thinking on or off
           ┌───────────────┼──────────────────────────────┐
           ▼               ▼                              ▼
    native tools     Worky toolkit                 connected apps

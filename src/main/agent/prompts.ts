@@ -187,3 +187,15 @@ export function historyMessages(history: HistoryEntry[] = [], budgetChars = 60_0
   if (merged.length && merged[merged.length - 1].role === 'user') merged.push({ role: 'assistant', content: '(No reply was recorded for that message.)' })
   return merged
 }
+
+/**
+ * The chat so far as one block of text, for a request with thinking on: DeepSeek then expects the
+ * reasoning of every earlier assistant turn sent back, which saved chats don't keep. A transcript
+ * in the new user message carries the same context without it.
+ */
+export function historyTranscript(history: HistoryEntry[] = [], budgetChars = 60_000): string {
+  const turns = historyMessages(history, budgetChars).filter((m) => m.content && m.content !== '(No reply was recorded for that message.)')
+  if (!turns.length) return ''
+  const lines = turns.map((m) => `${m.role === 'user' ? 'User' : 'Worky'}:\n${m.content}`)
+  return `Earlier in this chat (for context; the new request follows):\n\n${lines.join('\n\n')}`
+}

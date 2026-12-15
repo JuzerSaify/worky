@@ -6,7 +6,7 @@ import { getSettings } from '../settings'
 import { planTask } from './router'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
 import type { RunStatus } from './types'
-import { historyMessages, workyInstructions } from './prompts'
+import { historyMessages, historyTranscript, workyInstructions } from './prompts'
 import { activeConnectorDefs, connectorsForRun } from '../connectors'
 import { scopeConnectors } from '@shared/connectors'
 import { recordRun } from '../usage'
@@ -181,7 +181,10 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     const imageNote = req.images?.length
       ? `\n\n(Images attached: ${req.images.join(', ')}. You cannot see images. Say so if the answer depends on what they show, and ask the user to describe it; you can still read their file names and sizes.)`
       : ''
-    const messages = [...historyMessages(req.history), { role: 'user' as const, content: req.prompt + imageNote }]
+    const transcript = plan.thinking && plan.thinking !== 'off' ? historyTranscript(req.history) : ''
+    const messages = transcript
+      ? [{ role: 'user' as const, content: `${transcript}\n\n---\n\nThe new request:\n${req.prompt}${imageNote}` }]
+      : [...historyMessages(req.history), { role: 'user' as const, content: req.prompt + imageNote }]
 
     const autonomy = req.autonomy ?? settings.autonomy
     run.approvals = autonomy === 'balanced' && settings.approvals !== false
@@ -201,7 +204,8 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     }
     const outcome = await runEngine({
       runId: req.runId,
-      model: plan.model ?? 'deepseek-chat',
+      model: plan.model ?? 'deepseek-flash',
+      thinking: plan.thinking ?? 'off',
       cwd,
       autonomy,
       approvals: run.approvals,
@@ -223,7 +227,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     if (plan) {
       recordRun({
         at: run.started,
-        model: plan.model ?? 'deepseek-chat',
+        model: plan.model ?? 'deepseek-flash',
         ok: !run.canceled,
         durationMs: Date.now() - run.started,
         inputTokens: used.in,

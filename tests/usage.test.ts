@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CONNECTORS, scopeConnectors } from '@shared/connectors'
 import { cacheRate, compactNumber, summarize, type UsageRecord } from '@shared/usage'
-import { DEEPSEEK_MODELS, EFFORT_META, modelFor, modelLabel, stepBudget } from '@shared/models'
+import { DEEPSEEK_MODELS, EFFORT_META, apiModel, estimateCost, formatCost, isPeak, modelFor, modelLabel, normalizeChoice, stepBudget, thinkingFor } from '@shared/models'
 import { compact, estimateTokens, evidenceLine, isParallelSafe, parseArgs, parseVerdict, worthChecking, type LoopMessage } from '@shared/agent'
 
 describe('the usage ledger', () => {
@@ -46,16 +46,46 @@ describe('the usage ledger', () => {
 
 describe('models and effort', () => {
   it('thinks for hard work and answers fast for light work', () => {
-    expect(modelFor('low').id).toBe('deepseek-chat')
-    expect(modelFor('medium').id).toBe('deepseek-chat')
-    expect(modelFor('high').id).toBe('deepseek-reasoner')
-    expect(modelFor('max').id).toBe('deepseek-reasoner')
-    expect(modelFor('max', 'deepseek-chat').id).toBe('deepseek-chat')
-    expect(modelFor('low', 'deepseek-reasoner').id).toBe('deepseek-reasoner')
+    expect(modelFor('low').id).toBe('deepseek-flash')
+    expect(modelFor('high').id).toBe('deepseek-flash')
+    expect(modelFor('max').id).toBe('deepseek-v4-pro')
+    expect(modelFor('max', 'deepseek-flash').id).toBe('deepseek-flash')
+    expect(modelFor('low', 'deepseek-v4-pro').id).toBe('deepseek-v4-pro')
+    expect(['low', 'medium', 'high', 'xhigh', 'max'].map((e) => thinkingFor(e as 'low'))).toEqual(['off', 'low', 'high', 'high', 'max'])
+  })
+
+  it('reads retired model names as the current model', () => {
+    expect(normalizeChoice('deepseek-chat')).toBe('auto')
+    expect(normalizeChoice('deepseek-reasoner')).toBe('auto')
+    expect(normalizeChoice('deepseek-v4-pro')).toBe('deepseek-v4-pro')
+    expect(apiModel('deepseek-chat')).toBe('deepseek-flash')
+    expect(apiModel('deepseek-reasoner')).toBe('deepseek-flash')
+    expect(apiModel('deepseek-v4-pro')).toBe('deepseek-v4-pro')
+    expect(modelFor('max', 'deepseek-chat').id).toBe('deepseek-v4-pro')
+  })
+
+  it('estimates what a run cost, at peak and off-peak', () => {
+    const saturdayNoon = Date.UTC(2026, 11, 12, 12)
+    const mondayEight = Date.UTC(2026, 11, 14, 8)
+    expect(isPeak(saturdayNoon)).toBe(false)
+    expect(isPeak(mondayEight)).toBe(true)
+    expect(isPeak(Date.UTC(2026, 11, 14, 5))).toBe(false)
+    const usage = { inputTokens: 1_000_000, cachedTokens: 800_000, outputTokens: 100_000 }
+    // 0.8M × $0.003 + 0.2M × $0.15 + 0.1M × $0.60 = $0.0924
+    expect(estimateCost('deepseek-flash', usage, saturdayNoon)).toBeCloseTo(0.0924, 6)
+    expect(estimateCost('deepseek-flash', usage, mondayEight)).toBeCloseTo(0.1848, 6)
+    expect(estimateCost('deepseek-chat', usage, saturdayNoon)).toBeCloseTo(0.0924, 6)
+    expect(estimateCost('deepseek-v4-pro', { inputTokens: 1_000_000, outputTokens: 0 }, saturdayNoon)).toBeCloseTo(0.66, 6)
+    expect(formatCost(0)).toBe('$0')
+    expect(formatCost(0.0042)).toBe('$0.0042')
+    expect(formatCost(0.314)).toBe('$0.31')
+    expect(formatCost(12.44)).toBe('$12.4')
   })
 
   it('names models and efforts for people', () => {
     expect(modelLabel('deepseek-reasoner')).toBe('DeepSeek Thinking')
+    expect(modelLabel('deepseek-flash')).toBe('DeepSeek Flash')
+    expect(modelLabel('deepseek-v4-pro')).toBe('DeepSeek V4 Pro')
     expect(modelLabel('something-new')).toBe('DeepSeek')
     expect(DEEPSEEK_MODELS).toHaveLength(2)
     expect(Object.values(EFFORT_META).map((e) => e.label)).toEqual(['Fast', 'Standard', 'Thinking', 'Deep thinking', 'Heavy'])

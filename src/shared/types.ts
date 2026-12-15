@@ -79,8 +79,8 @@ export interface DeepSeekSettings {
   baseUrl: string
   /** Steps the agent may take in one turn before it stops and reports. */
   maxSteps: number
-  /** 'auto' thinks when the task needs it; or one model for everything. */
-  model: 'auto' | 'deepseek-chat' | 'deepseek-reasoner'
+  /** 'auto': Flash, and V4 Pro for Heavy; or one model for everything. */
+  model: 'auto' | 'deepseek-flash' | 'deepseek-v4-pro'
   /** Check each final answer against what the tools actually returned, and correct it. */
   factCheck: boolean
 }
@@ -121,8 +121,10 @@ export interface RunPlan {
   provider: ProviderId
   effort: EffortLevel
   model?: string
-  /** Human name of the model, e.g. "Opus 5.5". */
+  /** Human name of the model, e.g. "DeepSeek Flash". */
   modelLabel?: string
+  /** How hard the model reasons before answering (DeepSeek thinking mode). */
+  thinking?: 'off' | 'low' | 'high' | 'max'
   category: TaskCategory
   reason: string
   browserTools: boolean

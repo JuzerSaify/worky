@@ -66,7 +66,8 @@ function run(over: Partial<Parameters<typeof runEngine>[0]> = {}) {
   const approve = vi.fn(async () => ({ behavior: 'deny' as const, message: 'The user denied this action.' }))
   const done = runEngine({
     runId: 'r1',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
+    thinking: 'off',
     cwd: dir,
     autonomy: 'full',
     approvals: true,
@@ -98,18 +99,18 @@ describe('DeepSeek stream', () => {
     )
     const text: string[] = []
     const thinking: string[] = []
-    const out = await streamChat({ model: 'deepseek-chat', messages: [{ role: 'user', content: 'hi' }] }, { text: (d) => text.push(d), reasoning: (d) => thinking.push(d) }, new AbortController().signal)
+    const out = await streamChat({ model: 'deepseek-flash', messages: [{ role: 'user', content: 'hi' }] }, { text: (d) => text.push(d), reasoning: (d) => thinking.push(d) }, new AbortController().signal)
     expect(text.join('')).toBe('Hello there')
     expect(thinking.join('')).toBe('Let me think.')
     expect(out.toolCalls).toEqual([{ id: 'call_1', type: 'function', function: { name: 'Read', arguments: '{"file_path":"a.txt"}' } }])
     expect(out.finish).toBe('tool_calls')
     expect(out.usage?.prompt_cache_hit_tokens).toBe(64)
-    expect(bodies[0]).toMatchObject({ model: 'deepseek-chat', stream: true, stream_options: { include_usage: true } })
+    expect(bodies[0]).toMatchObject({ model: 'deepseek-flash', stream: true, stream_options: { include_usage: true } })
   })
 
   it('explains an empty balance in plain words', async () => {
     stubFetch(() => new Response(JSON.stringify({ error: { message: 'Insufficient Balance' } }), { status: 402 }))
-    await expect(streamChat({ model: 'deepseek-chat', messages: [] }, { text() {}, reasoning() {} }, new AbortController().signal)).rejects.toMatchObject({
+    await expect(streamChat({ model: 'deepseek-flash', messages: [] }, { text() {}, reasoning() {} }, new AbortController().signal)).rejects.toMatchObject({
       kind: 'balance'
     })
   })
@@ -134,6 +135,42 @@ describe('agent loop', () => {
     expect(second.at(-2)).toMatchObject({ role: 'assistant', tool_calls: [{ id: 'call_1' }] })
     expect(second.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'call_1' })
     expect(second.at(-1).content).toContain('the secret is 42')
+  })
+
+  it('turns thinking off with a temperature, or on with an effort and no temperature', async () => {
+    stubFetch(() => sse([delta({ content: 'ok' }, 'stop')]), () => sse([delta({ content: 'ok' }, 'stop')]))
+    await run({ thinking: 'off' }).done
+    expect(bodies[0]).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' }, temperature: 0.2 })
+    await run({ thinking: 'high', factCheck: false }).done
+    expect(bodies[1]).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'high' })
+    expect(bodies[1].temperature).toBeUndefined()
+  })
+
+  it('sends the reasoning back with each tool turn while thinking', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'forty-two\n')
+    stubFetch(
+      () => sse([delta({ reasoning_content: 'I should read the file.' }), ...toolCall('call_1', 'Read', { file_path: 'a.txt' })]),
+      () => sse([delta({ content: 'It says forty-two.' }, 'stop')])
+    )
+    expect(await run({ thinking: 'high', factCheck: false }).done).toBe('ok')
+    expect(bodies[1].messages.at(-2)).toMatchObject({ role: 'assistant', reasoning_content: 'I should read the file.', tool_calls: [{ id: 'call_1' }] })
+  })
+
+  it('finishes with thinking off when DeepSeek rejects the reasoning', async () => {
+    stubFetch(
+      () => new Response(JSON.stringify({ error: { message: 'Missing reasoning_content in assistant message' } }), { status: 400 }),
+      () => sse([delta({ content: 'Done anyway.' }, 'stop')])
+    )
+    const { events, done } = run({ thinking: 'high', factCheck: false })
+    expect(await done).toBe('ok')
+    expect(bodies[1]).toMatchObject({ thinking: { type: 'disabled' } })
+    expect(events.some((e) => e.type === 'error')).toBe(false)
+  })
+
+  it('calls retired model names by their replacement', async () => {
+    stubFetch(() => sse([delta({ content: 'ok' }, 'stop')]))
+    await run({ model: 'deepseek-reasoner' }).done
+    expect(bodies[0].model).toBe('deepseek-flash')
   })
 
   it('edits files exactly once and refuses ambiguous edits', async () => {

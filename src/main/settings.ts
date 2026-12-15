@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
+import { normalizeChoice } from '@shared/models'
 
 let cache: Settings | null = null
 
@@ -22,7 +23,8 @@ function merge(raw: Partial<Settings>): Settings {
     computerUse: { ...DEFAULT_SETTINGS.computerUse, ...(raw.computerUse ?? {}) },
     skills: { ...DEFAULT_SETTINGS.skills, ...(raw.skills ?? {}) },
     prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },
-    deepseek: { ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) },
+    // DeepSeek retired deepseek-chat and deepseek-reasoner: a saved pick of either reads as Auto.
+    deepseek: { ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}), model: normalizeChoice((raw.deepseek as { model?: string } | undefined)?.model ?? DEFAULT_SETTINGS.deepseek.model) },
     proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) }
   }
 }

@@ -1,5 +1,5 @@
 import { wantsComputer } from '@shared/computer'
-import { EFFORT_META, modelFor } from '@shared/models'
+import { EFFORT_META, modelFor, thinkingFor } from '@shared/models'
 import type { EffortLevel, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
 
 /**
@@ -171,6 +171,7 @@ export function planTask(req: RunRequest, settings: Settings): RunPlan {
     effort,
     model: model.id,
     modelLabel: model.label,
+    thinking: thinkingFor(effort),
     category: cls.category,
     browserTools,
     ...(computerUse ? { computerUse } : {}),

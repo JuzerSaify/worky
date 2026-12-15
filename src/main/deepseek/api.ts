@@ -1,5 +1,6 @@
 import { getSettings } from '../settings'
 import { getDeepSeekKey } from './key'
+import { apiModel, type Thinking } from '@shared/models'
 
 /**
  * A small client for DeepSeek's OpenAI-compatible Chat Completions API: streaming with tool
@@ -45,13 +46,22 @@ export function baseUrl(): string {
   return (getSettings().deepseek?.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '')
 }
 
+/**
+ * DeepSeek's thinking switch (thinking mode is on by default, at high effort). Thinking ignores
+ * temperature, so it's only sent with thinking off.
+ */
+export function thinkingParams(thinking: Thinking | undefined, temperature?: number): Record<string, unknown> {
+  if (!thinking || thinking === 'off') return { thinking: { type: 'disabled' }, ...(temperature !== undefined ? { temperature } : {}) }
+  return { thinking: { type: 'enabled' }, reasoning_effort: thinking }
+}
+
 function headers(key: string): Record<string, string> {
   return { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
 }
 
 function requireKey(): string {
   const key = getDeepSeekKey()
-  if (!key) throw new DeepSeekError('No DeepSeek API key is saved. Add one in Settings → Agents.', 401, 'auth')
+  if (!key) throw new DeepSeekError('No DeepSeek API key is saved. Add one in Settings → Agent.', 401, 'auth')
   return key
 }
 
@@ -66,7 +76,7 @@ async function failure(r: Response): Promise<DeepSeekError> {
   const msg = (base: string) => (detail ? `${base} (${detail})` : base)
   switch (r.status) {
     case 401:
-      return new DeepSeekError(msg('DeepSeek didn’t accept the API key. Check it in Settings → Agents.'), 401, 'auth')
+      return new DeepSeekError(msg('DeepSeek didn’t accept the API key. Check it in Settings → Agent.'), 401, 'auth')
     case 402:
       return new DeepSeekError(msg('Your DeepSeek balance is empty. Top up at platform.deepseek.com.'), 402, 'balance')
     case 429:
@@ -103,7 +113,7 @@ export async function verifyKey(key: string): Promise<number> {
  * tool calls are assembled from their fragments and returned at the end.
  */
 export async function streamChat(
-  body: { model: string; messages: ChatMessage[]; tools?: ToolSpec[]; tool_choice?: 'auto' | 'none'; temperature?: number; max_tokens?: number },
+  body: { model: string; messages: ChatMessage[]; tools?: ToolSpec[]; tool_choice?: 'auto' | 'none'; temperature?: number; max_tokens?: number; thinking?: Thinking },
   on: { text(delta: string): void; reasoning(delta: string): void },
   signal: AbortSignal
 ): Promise<StreamResult> {
@@ -113,7 +123,15 @@ export async function streamChat(
     r = await fetch(`${baseUrl()}/chat/completions`, {
       method: 'POST',
       headers: headers(key),
-      body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true }, ...(body.tools?.length ? {} : { tools: undefined }) }),
+      body: JSON.stringify({
+        model: apiModel(body.model),
+        messages: body.messages,
+        ...(body.tools?.length ? { tools: body.tools, ...(body.tool_choice ? { tool_choice: body.tool_choice } : {}) } : {}),
+        ...(body.max_tokens ? { max_tokens: body.max_tokens } : {}),
+        ...thinkingParams(body.thinking, body.temperature),
+        stream: true,
+        stream_options: { include_usage: true }
+      }),
       signal
     })
   } catch (err) {
@@ -179,13 +197,13 @@ export async function completeJson<T>(model: string, system: string, user: strin
     method: 'POST',
     headers: headers(key),
     body: JSON.stringify({
-      model,
+      model: apiModel(model),
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.7,
+      ...thinkingParams('off', 0.7),
       max_tokens: 900
     }),
     signal: AbortSignal.timeout(timeoutMs)
@@ -208,9 +226,9 @@ export async function complete(
       method: 'POST',
       headers: headers(key),
       body: JSON.stringify({
-        model: body.model,
+        model: apiModel(body.model),
         messages: body.messages,
-        temperature: body.temperature ?? 0,
+        ...thinkingParams('off', body.temperature ?? 0),
         max_tokens: body.max_tokens ?? 800,
         ...(body.json ? { response_format: { type: 'json_object' } } : {})
       }),

@@ -1,7 +1,7 @@
 import { ProviderIcon } from '@/components/brand'
 import { modelLabel } from '@shared/models'
 
-/** A model's name as people know it: "DeepSeek", "DeepSeek Thinking". */
+/** A model's name as people know it: "DeepSeek Flash", "DeepSeek V4 Pro". */
 export function modelName(_provider?: string, label?: string, model?: string): string {
   const l = (label ?? '').trim()
   if (l && !/^default$/i.test(l)) return l

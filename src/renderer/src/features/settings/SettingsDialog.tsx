@@ -244,7 +244,7 @@ function AgentSettings() {
 
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Model</h3>
       <div className="space-y-2">
-        <OptionCard selected={ds.model === 'auto'} onClick={() => setDs({ model: 'auto' })} icon={<Logo size={18} />} title="Auto" description="Fast for simple asks, step-by-step thinking when the task needs it" badge={<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Recommended</span>} />
+        <OptionCard selected={ds.model === 'auto'} onClick={() => setDs({ model: 'auto' })} icon={<Logo size={18} />} title="Auto" description="DeepSeek Flash, thinking as hard as each task needs; V4 Pro for Heavy" badge={<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Recommended</span>} />
         {DEEPSEEK_MODELS.map((m) => (
           <OptionCard key={m.id} selected={ds.model === m.id} onClick={() => setDs({ model: m.id as typeof ds.model })} icon={<ProviderIcon size={18} />} title={m.label} description={m.description} />
         ))}

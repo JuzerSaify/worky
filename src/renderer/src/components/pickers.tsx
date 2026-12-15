@@ -144,14 +144,14 @@ export const MODES: { id: EffortMode; label: string; detail: string; icon: React
   { id: 'auto', label: 'Auto', detail: 'Thinks as hard as each task needs', icon: <Sparkles /> },
   { id: 'low', label: 'Fast', detail: 'Quick answers, fewest steps', icon: <Zap /> },
   { id: 'high', label: 'Thinking', detail: 'Reasons through tough problems first', icon: <Brain /> },
-  { id: 'max', label: 'Heavy', detail: 'Deep reasoning and twice the steps', icon: <Rocket /> }
+  { id: 'max', label: 'Heavy', detail: 'V4 Pro at full reasoning, twice the steps', icon: <Rocket /> }
 ]
 const MODE_LABEL: Record<EffortMode, string> = { auto: 'Auto', low: 'Fast', medium: 'Standard', high: 'Thinking', xhigh: 'Deep thinking', max: 'Heavy' }
 
 const MODEL_CHOICES: { id: ModelChoice; label: string; detail: string }[] = [
-  { id: 'auto', label: 'Auto', detail: 'DeepSeek, thinking on the hard tasks' },
-  { id: 'deepseek-chat', label: 'DeepSeek', detail: 'Fast for everything' },
-  { id: 'deepseek-reasoner', label: 'DeepSeek Thinking', detail: 'Reasons before every answer' }
+  { id: 'auto', label: 'Auto', detail: 'Flash for most work, V4 Pro for Heavy' },
+  { id: 'deepseek-flash', label: 'DeepSeek Flash', detail: 'Fast and very low cost' },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', detail: 'Strongest, about 4× the price' }
 ]
 
 /** One control for how hard Worky thinks and, below, which DeepSeek model it uses. */
@@ -163,7 +163,7 @@ export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'h
   const mode = MODE_LABEL[settings.effort] ?? 'Auto'
   const pinned = model !== 'auto' ? MODEL_CHOICES.find((m) => m.id === model)?.label : undefined
   const label = pinned ? (settings.effort === 'auto' ? pinned : `${mode} · ${pinned}`) : mode
-  const footerLabel = `${pinned ?? 'DeepSeek'} · ${mode}`
+  const footerLabel = `${pinned ? pinned.replace(/^DeepSeek /, '') : 'DeepSeek'} · ${mode}`
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

@@ -36,17 +36,20 @@ describe('planning a task', () => {
   it('answers quick questions fast and thinks hard about architecture', () => {
     const quick = planTask(req('What does HTTP 418 mean?', { workMode: 'cowork' }), settings())
     expect(quick.provider).toBe('deepseek')
-    expect(quick.model).toBe('deepseek-chat')
+    expect(quick.model).toBe('deepseek-flash')
+    expect(quick.thinking).toBe('off')
     const arch = planTask(req('Migrate the entire codebase to a monorepo, carefully. Then update CI. Finally add tests.'), settings())
-    expect(arch.model).toBe('deepseek-reasoner')
+    expect(arch.model).toBe('deepseek-flash')
+    expect(arch.thinking).toBe('high')
     expect(['high', 'xhigh']).toContain(arch.effort)
   })
 
   it('honours the effort and model the person set', () => {
     expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).effort).toBe('max')
-    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).model).toBe('deepseek-reasoner')
-    const pinned = settings({ deepseek: { ...DEFAULT_SETTINGS.deepseek, model: 'deepseek-chat' } })
-    expect(planTask(req('Migrate the entire codebase to a monorepo, carefully'), pinned).model).toBe('deepseek-chat')
+    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).model).toBe('deepseek-v4-pro')
+    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).thinking).toBe('max')
+    const pinned = settings({ deepseek: { ...DEFAULT_SETTINGS.deepseek, model: 'deepseek-flash' } })
+    expect(planTask(req('Migrate the entire codebase to a monorepo, carefully'), settings({ effort: 'max', deepseek: pinned.deepseek })).model).toBe('deepseek-flash')
   })
 
   it('says why, in plain words', () => {
