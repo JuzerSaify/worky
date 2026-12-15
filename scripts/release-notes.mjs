@@ -19,7 +19,7 @@ const download = `## Download
 - **Worky-Setup-${version}.exe** — installer (recommended). Adds Start menu and desktop shortcuts, and updates itself.
 - **Worky-${version}-Portable.exe** — runs without installing.
 
-Worky drives the agent CLIs you already use. Install at least one of Claude Code, Codex, Antigravity (\`agy\`) or OpenCode and sign in once in a terminal — onboarding walks you through it.
+Worky runs on DeepSeek with your own API key. There's no other app or command-line tool to install or sign in to: setup walks you through creating a key at [platform.deepseek.com](https://platform.deepseek.com/api_keys), and DeepSeek bills your account by usage.
 
 > This build is not code-signed yet, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**.`
 

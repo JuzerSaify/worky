@@ -60,7 +60,7 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - **Its own tool pack.** Worky reads, searches and edits files, runs commands, searches and reads the web, drives its browser, works in your desktop apps, keeps a plan, saves to memory and uses your connected apps. All of it runs inside Worky itself. Independent reads run in parallel.
 
 ### A cleaner workspace
-- **Model and thinking in the message box.** The model chip sits beside + and Ask about my screen, like the Codex and ChatGPT desktop apps. Project and approval mode stay just below.
+- **Model and thinking in the message box.** The model chip sits beside + and Ask about my screen. Project and approval mode stay just below.
 - **A simpler header.** The chat's name sits at the top left; click it for the chat's overview.
 - **A new Overview panel.** The right panel opens on what's happening now: the current step with a live timer and Stop, the plan's progress, the latest steps (click one to open its file or page), changed files, what was made, usage and details.
 - **Tabs you open and close.** The active tab shows its name; the others sit as icons with live badges (a spinner while working, a dot while Worky is on your screen, counts of changes). Add any tab back with +.
