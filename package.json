@@ -1,7 +1,7 @@
 {
   "name": "worky",
   "productName": "Worky",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Worky: one desktop AI agent for code and everyday work, on DeepSeek. It edits files, runs commands, browses the web and works in your desktop apps.",
   "main": "./out/main/index.js",
   "author": "JuzerSaify",

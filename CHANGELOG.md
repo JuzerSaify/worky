@@ -2,6 +2,46 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.5
+
+### Talk to Worky
+- **Voice mode.** Press **Ctrl+Alt+Space** (⌥⇧Space on a Mac) in any app, or the mic in the message box, and say what you want done. Worky starts on your first sentence while you keep talking. Whatever you say next goes into the task: *"…and save it to my Desktop"*, *"no, the other folder"*. Say **"stop"** to stop it. What Worky heard shows by its cursor on screen and above the message box. Worky doesn't talk back.
+- **Same DeepSeek key.** DeepSeek's speech-to-text writes down what you say. It picks up the language by itself, from 21 including Hindi, Arabic and Chinese. Urdu isn't one of them yet.
+- **Standing rules for voice.** In **Settings → Voice**, write rules Worky always follows when you ask by voice, like *"use Chrome for anything on the web"*.
+
+### Add to a task while it runs
+- **Type while Worky works.** Press Enter and your words go into the running task before its next step, shown as **Added while working**. Nothing restarts. The clock button still holds a message until the task is done.
+
+### Computer use that checks every step
+- **Faster.** Worky reports as soon as an app has reacted, instead of waiting a fixed time. In Worky’s timing tests, a click that opens a dialog is reported in about half the time.
+- **Recovers by itself.** A button that ignores a mouse click is pressed through accessibility instead. A field that didn't take the text gets it typed in, and every fill is checked. A control that moved is found again by its name.
+- **Keeps watching.** Between steps Worky keeps reading the screen and knows what popped up while it was deciding.
+- **You stay in charge.** Move the mouse or type and Worky pauses until you stop, then carries on from what's on screen. Press **Esc twice** to stop it.
+- **Pauses before what can't be undone.** Before Worky clicks Send or Delete, or presses Enter in a message box, it shows what it's about to do for 4 seconds with **Stop** and **Go now**. Paying or placing an order always waits for your OK.
+- **Sees windows accessibility can't read.** A game, a drawing or a remote desktop is sent to DeepSeek Flash as one small, low-detail picture.
+- **Mouse speed.** Choose how fast Worky's pointer moves, in **Settings → Computer use**.
+
+### One effort control
+- **Low, Medium, High, Extra high, Max.** This one control replaces Auto, Fast, Thinking, Heavy and the model picker. Each level says what it sends to DeepSeek:
+
+  | Level | Model | Thinking |
+  |---|---|---|
+  | Low | Flash | off |
+  | Medium | Flash | low |
+  | High | Flash | high |
+  | Extra high | V4 Pro | high |
+  | Max | V4 Pro | max |
+
+  DeepSeek has three thinking levels plus off, and two models. Computer use always runs on Flash, which DeepSeek trained for it.
+- **Change it mid-task.** Switching effort while Worky works applies from its next step, in the same conversation. Nothing restarts.
+
+### An agent that finishes the job
+- **No fixed plans.** Worky decides each next step from the goal and what it sees, and rewrites its to-do list when it finds a better way. The "show the plan first" step is gone.
+- **Doesn't stop halfway.** If the reply comes while its own to-do list still has open items, or a final check finds part of the request undone, Worky carries on. It waits and retries through dropped connections and busy servers instead of giving up. A task that is still making progress gets more steps.
+- **Never loses the thread on long tasks.** The goal, the to-do list with each item's status, and notes Worky saves along the way stay in view on every step. Older steps are folded into a summary instead of being dropped. Say "continue" after a stop and it picks up the same plan.
+
+See [docs/voice.md](docs/voice.md) for how voice works and where it differs from OpenAI's Skydive, and [docs/perf.md](docs/perf.md) for step timings before and after.
+
 ## 0.9.4
 
 ### Fixed: Worky stuck running with no window

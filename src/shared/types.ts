@@ -237,7 +237,7 @@ export interface ApprovalRequest {
   /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
   tool: string
   /** 'handoff': the agent hands the browser to the person (a sign-in, a captcha, a choice) and waits. */
-  /** 'plan': Worky's plan for the task, shown before it starts (plan then run). */
+  /** 'plan': only in chats saved before 0.9.5, when Worky asked before running its plan. */
   kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'computer' | 'plan' | 'other'
   /** Short sentence: "Run a command", "Edit config.json". */
   title: string
@@ -245,7 +245,7 @@ export interface ApprovalRequest {
   detail: string
   /** The agent's own explanation, when it gave one. */
   reason?: string
-  /** The plan's steps, for kind 'plan'. */
+  /** The plan's steps, for kind 'plan' (chats saved before 0.9.5). */
   steps?: string[]
   /** Review before apply: the change as a unified diff, and its size. */
   diff?: string

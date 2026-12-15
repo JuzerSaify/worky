@@ -11,7 +11,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 [![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.4](CHANGELOG.md#094) · [Build from source](#build-from-source)
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.5](CHANGELOG.md#095) · [Build from source](#build-from-source)
 
 </div>
 
@@ -20,14 +20,16 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 ## What it does
 
 - **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel.
-- **Thinks as hard as the task needs.** Auto runs on `deepseek-flash`: simple questions get a quick answer with thinking off, and hard bugs, architecture and multi-step work get DeepSeek's thinking mode. Heavy switches to `deepseek-v4-pro` at full reasoning. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
+- **One effort control.** Low, Medium, High, Extra high or Max, under the message box. Each level is a real DeepSeek setting: Low to High run `deepseek-flash` with thinking off, low or high; Extra high and Max run `deepseek-v4-pro` with thinking high or max. Change it mid-task and it applies from the next step, in the same conversation.
+- **Talk to it.** Press Ctrl+Alt+Space (⌥⇧Space on a Mac) in any app, or the mic, and say what you want. Worky starts on your first sentence while you keep talking, takes what you say next into the task, and stops when you say "stop". DeepSeek's speech-to-text uses the same key. See [docs/voice.md](docs/voice.md).
+- **Add to a task while it runs.** Press Enter while Worky works and your words go into the task before its next step. Nothing restarts.
 - **Checks its own work.** In a code project Worky starts from a map of its folders, makes edits that survive small differences in spacing, and before it says it's done it runs the tests, type check or build and fixes what fails.
 - **Review changes before they're made.** With **Review file changes first** on, each file change appears as a diff in the chat and is written only when you choose **Apply**. Skip one and say why, and Worky does that instead.
-- **Plan first, then run.** For work on your files, apps and websites, Worky shows a short plan and waits for **Run this plan** before it changes anything.
+- **Finishes the job.** Worky decides each step from the goal and what it sees, and keeps its own to-do list. The goal, the list and its notes stay in view on every step, and older steps are folded into a summary, so long tasks don't lose the thread. If open items remain or a final check finds part of the request undone, it carries on instead of stopping.
 - **Ask from anywhere.** Press Ctrl+Shift+Space in any app to open a quick-ask bar; Enter starts the task in Worky.
 - **Office files.** Worky reads PDF, Word and Excel files, and writes Word documents, Excel workbooks (with formulas) and CSV files, offline.
 - **Grounded answers.** Before a reply is shown, Worky checks its claims against the evidence its tools returned, and corrects anything unsupported. A failed step is never reported as done. Repeated calls are stopped, and long tasks are summarised instead of running out of room.
-- **Computer use without screenshots.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), clicks and fills in controls by id, and sees what changed after every action. It asks once per chat, shows a glowing edge and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
+- **Computer use that checks every step.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux) and clicks and fills in controls by id. After each action it waits only until the app reacts, checks the result, and tries another way if it didn't work. It keeps watching between steps. Only a window accessibility can't read (a game, a drawing, a remote desktop) is sent as a small, low-detail picture. Move the mouse or type and it pauses; press Esc twice (or Ctrl+Alt+Esc, ⌘⇧Esc on macOS) to stop it. Before Send or Delete it shows what it's about to do for 4 seconds, and paying or ordering always waits for your OK.
 - **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats grouped by project in a sidebar you can resize and pin chats to, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them; with **Follow** on, the Files tab opens each file as Worky changes it, and previews Word, Excel and PDF files. Every shortcut is one **Ctrl+/** away.
 - **Bots and workflows.** A bot keeps a name, standing instructions, a project, one ongoing chat and an optional schedule. Start from a template like Morning brief or Code reviewer, turn any chat into a bot, or save a task that worked as a workflow and run it again on a schedule.
 - **Connected apps.** Sign in to Linear, Notion, Jira, Sentry, GitHub, Vercel, Stripe and 50 more on their own pages. Tokens stay encrypted in your keychain, and Worky uses the apps' tools when a request names them.
@@ -39,15 +41,15 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 <table>
 <tr>
+<td><img src="docs/screenshots/voice.png" alt="Voice mode: a spoken correction added to the running task" /></td>
 <td><img src="docs/screenshots/chat.png" alt="Worky finds and fixes a flaky test, with each step it took" /></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/screen.png" alt="Worky writes notes in Notepad, with the Overview panel open" /></td>
-</tr>
-<tr>
 <td><img src="docs/screenshots/review.png" alt="A file change shown as a diff, waiting for Apply or Skip" /></td>
-<td><img src="docs/screenshots/projects.png" alt="Chats grouped by project, with a pinned chat" /></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/onboarding.png" alt="Getting started" /></td>
+<td><img src="docs/screenshots/projects.png" alt="Chats grouped by project, with a pinned chat" /></td>
 <td><img src="docs/screenshots/dark.png" alt="Dark mode" /></td>
 </tr>
 </table>
@@ -81,7 +83,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
                           │
                           ▼
                  agent loop (runEngine) ──► DeepSeek chat completions (stream, tools)
-                          │                 deepseek-flash / deepseek-v4-pro, thinking on or off
+                          │                 deepseek-flash / deepseek-v4-pro, by effort level
           ┌───────────────┼──────────────────────────────┐
           ▼               ▼                              ▼
    native tools     Worky toolkit                 connected apps
@@ -93,10 +95,12 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
      evidence log ─► fact check ─► reply (or a correction) ─► chat UI
 ```
 
-- **Planner** (`src/main/agent/router.ts`) — classifies the task, scores its difficulty, picks the effort and which tool groups it needs (browser, computer, connected apps).
+- **Planner** (`src/main/agent/router.ts`, `src/shared/models.ts`) — classifies the task and picks which tool groups it needs (browser, computer, connected apps); the effort level you chose maps to a DeepSeek model and thinking setting.
+- **Task state** (`src/main/agent/taskstate.ts`) — the goal, the agent's to-do list, its notes and a summary of folded steps, shown with the newest message on every step; the final check that sends it back to work.
 - **Agent loop** (`src/main/agent/engine.ts`, `src/shared/agent.ts`) — streams from DeepSeek, runs tool calls (read-only ones in parallel), repairs malformed JSON arguments, stops repeated calls, continues cut-off replies, compacts old steps past a token budget, retries busy responses, and fact-checks the final answer against an evidence log.
 - **Tools** (`src/main/agent/native.ts`, `src/main/agent/toolkit.ts`) — files, shell, search and web tools built in, plus Worky's browser, computer and app tools. Step names for the work log come from `src/main/agent/naming.ts`.
-- **Computer use** (`src/main/computer`, `src/shared/screen.ts`) — accessibility readers per platform (a C# UI Automation helper on Windows, JXA on macOS, a python3-gi AT-SPI script on Linux), stable element ids, and a screen diff after every action.
+- **Computer use** (`src/main/computer`, `src/shared/screen.ts`, `src/shared/live.ts`) — accessibility readers per platform (a C# UI Automation helper on Windows, JXA on macOS, a python3-gi AT-SPI script on Linux), stable element ids, a screen diff after every action, polling until the screen settles, recovery (press instead of click, type instead of set value, find a moved control), a watcher between steps, the pause when you use the mouse or keyboard, and the pause before Send or Delete.
+- **Voice** (`src/main/voice.ts`, `src/shared/voice.ts`, `src/main/deepseek/asr.ts`, `src/renderer/src/lib/mic.ts`) — the microphone in 20 ms frames, a local voice detector that cuts each phrase at a pause, 16 kHz WAV to DeepSeek speech-to-text, and each phrase started as a task or added to the running one.
 - **Artifacts** (`src/main/artifacts`, `src/artifact-runtime`) — the `worky_artifact` tool, a `worky-artifact://` protocol serving composed pages with a strict CSP, and a bundled runtime built by `npm run build:runtime`.
 - **Checkpoints** (`src/main/checkpoints.ts`) — a git tree snapshot before and after each run, diffed for the change list; undo restores from the before snapshot.
 - **Connectors** (`src/main/connectors`, `src/shared/connectors.ts`) — MCP authorization (discovery, dynamic client registration, PKCE, refresh), tokens sealed with Electron `safeStorage`.

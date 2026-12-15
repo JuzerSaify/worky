@@ -270,9 +270,11 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
   const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool')
   const hasTools = tools.length > 0
   const keepOpen = useApp((s) => s.settings?.prefs?.expandWork === true)
-  const [open, setOpen] = useState(hasTools && (running || keepOpen))
+  // While it works the list opens, unless the one step so far is already the title.
+  const several = steps.length > 1
+  const [open, setOpen] = useState(hasTools && ((running && several) || keepOpen))
   const [all, setAll] = useState(false)
-  useEffect(() => setOpen(hasTools && (running || keepOpen)), [running, hasTools, keepOpen])
+  useEffect(() => setOpen(hasTools && ((running && several) || keepOpen)), [running, hasTools, keepOpen, several])
   const custom = useConnectors((s) => s.custom)
 
   const apps = [...new Set(tools.map((s) => s.tool.connector).filter((c): c is string => Boolean(c)))]
