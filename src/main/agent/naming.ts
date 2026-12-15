@@ -1,46 +1,11 @@
 import { CONNECTORS } from '@shared/connectors'
-import { TOOL_NAMES, humanTool } from '@shared/steps'
+import { TOOL_NAMES, WORKY_NAMES, humanTool } from '@shared/steps'
 
 /**
  * How the agent's tool calls read in the work log: a plain name per tool ("Click on screen",
  * "Linear · Create issue") and a short title for what it acted on (a path, a command, a query).
  */
 
-const WORKY_NAMES: Record<string, string> = {
-  computer_observe: 'Read the screen',
-  computer_find: 'Find on screen',
-  computer_read: 'Read text on screen',
-  computer_click: 'Click on screen',
-  computer_set_value: 'Fill in',
-  computer_type: 'Type on screen',
-  computer_key: 'Press keys',
-  computer_scroll: 'Scroll on screen',
-  computer_open: 'Open',
-  computer_focus: 'Switch window',
-  computer_wait: 'Wait',
-  browser_search: 'Search the web',
-  browser_navigate: 'Open page',
-  browser_snapshot: 'Inspect page',
-  browser_read: 'Read page',
-  browser_find: 'Find on page',
-  browser_click: 'Click',
-  browser_type: 'Type',
-  browser_fill_form: 'Fill form',
-  browser_select_option: 'Choose option',
-  browser_hover: 'Hover',
-  browser_press: 'Press key',
-  browser_scroll: 'Scroll',
-  browser_wait_for: 'Wait for page',
-  browser_screenshot: 'Screenshot',
-  browser_back: 'Go back',
-  browser_forward: 'Go forward',
-  browser_reload: 'Reload page',
-  browser_ask_user: 'Handed you the browser',
-  worky_open_file: 'Show file',
-  worky_notify: 'Notify',
-  worky_artifact: 'Publish artifact',
-  worky_remember: 'Saved to memory'
-}
 
 /** Names of the connectors a run can use (catalog and custom). */
 const connectorNames = new Map<string, string>(CONNECTORS.map((c) => [c.id, c.name]))

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen, RotateCw } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS } from '@shared/types'
-import { SKILL_SOURCE_LABEL, nativeAgents, skillPath, type SkillInfo } from '@shared/skills'
+import { SKILL_SOURCE_LABEL, skillPath, type SkillInfo } from '@shared/skills'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
@@ -10,23 +8,8 @@ import { Switch } from '@/components/ui/switch'
 import { Field } from '@/components/form'
 import { cn, folderName, shortPath } from '@/lib/utils'
 
-/** "Codex, OpenCode and Antigravity". */
-function names(list: string[]): string {
-  return list.length <= 1 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
-}
-
 function SkillRow({ s, share, off, onToggle }: { s: SkillInfo; share: boolean; off: boolean; onToggle: (on: boolean) => void }) {
-  const native = nativeAgents(s.source)
-  const others = PROVIDER_IDS.filter((p) => !native.includes(p)).map((p) => PROVIDERS[p].name)
-  const reach = !share
-    ? native.length
-      ? `${names(native.map((p) => PROVIDERS[p].name))} only`
-      : 'No agent loads this folder by itself'
-    : off
-      ? native.length
-        ? `Not shared · ${names(native.map((p) => PROVIDERS[p].name))} still loads it`
-        : 'Not shared'
-      : 'All agents'
+  const reach = !share ? 'Not shared with Worky' : off ? 'Turned off' : 'Worky uses it when a task matches'
   return (
     <div className="flex items-start gap-4 py-3">
       <div className="min-w-0 flex-1">
@@ -48,7 +31,6 @@ function SkillRow({ s, share, off, onToggle }: { s: SkillInfo; share: boolean; o
           checked={!off}
           onCheckedChange={onToggle}
           aria-label={`Share ${s.name}`}
-          title={others.length ? `Tell ${names(others)} about this skill` : undefined}
           className="mt-0.5"
         />
       )}
@@ -92,7 +74,7 @@ export function SkillsSettings() {
         <div>
           <h2 className="text-[19px] font-medium tracking-[-0.015em]">Skills</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Playbooks you wrote for any agent (a folder with a SKILL.md). Worky tells every agent about them, so a skill made for one works in all.
+            Playbooks in a folder with a SKILL.md. Worky reads a skill when a task matches it, wherever you keep it: its own folder or another tool’s.
           </p>
         </div>
         <Button size="sm" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => void load(true)} disabled={loading}>
@@ -101,8 +83,8 @@ export function SkillsSettings() {
       </div>
       <div className="mt-6 space-y-8">
         <div className="divide-y rounded-xl border bg-card px-5">
-          <Field label="Share skills across agents" description="Each agent still loads its own folder. With this on, the others read a skill when a task matches it.">
-            <Switch checked={cfg.share} onCheckedChange={(v) => void update({ skills: { ...cfg, share: v } })} aria-label="Share skills across agents" />
+          <Field label="Use skills from other tools" description="Also read skills kept in other assistants’ folders, like ~/.claude/skills and ~/.codex/skills.">
+            <Switch checked={cfg.share} onCheckedChange={(v) => void update({ skills: { ...cfg, share: v } })} aria-label="Use skills from other tools" />
           </Field>
         </div>
 

@@ -1,15 +1,13 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Check, CircleAlert, Copy, FileText, Info, Pencil, RotateCw, TriangleAlert } from '@/components/icons'
-import { EFFORT_META, PROVIDERS } from '@shared/providers'
+import { Ban, Brain, Check, CircleAlert, Copy, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert } from '@/components/icons'
+import { EFFORT_META } from '@shared/models'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
-import { ProviderIcon } from '@/components/brand'
 import { ModelIcon, modelName } from '@/components/model-icon'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useApp } from '@/store/app'
-import { PROVIDER_IDS, type ProviderId } from '@shared/types'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { copyText, cn, formatDuration, formatTokens } from '@/lib/utils'
 import { retryLast, sendPrompt } from '@/lib/run'
 import { SEP, WorkGroup } from './WorkGroup'
@@ -105,7 +103,7 @@ export const UserMessage = memo(function UserMessage({ message, threadId, canEdi
               </IconAction>
             )}
           </div>
-          <div className="selectable min-w-0 rounded-[20px] bg-foreground px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-background selection:bg-background/30">{message.text}</div>
+          <div className="selectable min-w-0 rounded-[22px] bg-bubble px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-foreground">{message.text}</div>
         </div>
       )}
     </div>
@@ -162,11 +160,8 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums">{formatDuration(Math.max(0, now - since))}</span>
 }
 
-/** Ask again: with the same agent, or a second opinion from another one. */
-function RegenerateMenu({ threadId, current }: { threadId: string; current?: ProviderId }) {
-  const providers = useApp((s) => s.providers)
-  const settings = useApp((s) => s.settings)
-  const others = PROVIDER_IDS.filter((id) => id !== current && providers[id]?.installed && settings?.providers[id].enabled)
+/** Ask again: the same way, or thinking harder this time. */
+function RegenerateMenu({ threadId }: { threadId: string }) {
   return (
     <DropdownMenu>
       <Tooltip>
@@ -180,16 +175,16 @@ function RegenerateMenu({ threadId, current }: { threadId: string; current?: Pro
         <TooltipContent>Regenerate</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="start" side="top" className="w-64 rounded-xl p-1.5">
-        <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, current)}>
-          <RotateCw /> Try again{current ? ` with ${PROVIDERS[current].name}` : ''}
+        <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId)}>
+          <RotateCw /> Try again
         </DropdownMenuItem>
-        {others.length > 0 && <DropdownMenuSeparator />}
-        {others.length > 0 && <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Ask another agent</DropdownMenuLabel>}
-        {others.map((id) => (
-          <DropdownMenuItem key={id} className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, id, { keep: true })}>
-            <ProviderIcon id={id} size={16} /> {PROVIDERS[id].name}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, { effort: 'high' })}>
+          <Brain /> Think it through
+        </DropdownMenuItem>
+        <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, { effort: 'max' })}>
+          <Rocket /> Heavy: deep reasoning
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -218,13 +213,13 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
   const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
 
   const waitingForWords = running && blocks.every((b) => b.kind !== 'text')
-  const agentName = plan ? (plan.local ? (plan.modelLabel ?? 'Local model') : modelName(plan.provider, plan.modelLabel)) : null
+  const agentName = plan ? modelName(plan.provider, plan.modelLabel, plan.model) : null
   return (
     <div className="group/msg flex flex-col items-start gap-1.5">
       {blocks.map((b, i) =>
         b.kind === 'text' ? (
-          <div key={i} className="rise-in max-w-[80%] min-w-0 rounded-[20px] bg-bubble px-4 py-2.5">
-            <Markdown text={b.text} className="bubble-md" />
+          <div key={i} className="rise-in w-full min-w-0 py-0.5">
+            <Markdown text={b.text} className="bubble-md answer-md" />
           </div>
         ) : b.kind === 'work' ? (
           <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} root={workspace} />
@@ -247,12 +242,12 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
       {/* Before the first words: the agent is "typing", or Worky is still picking one. */}
       {waitingForWords && blocks.length === 0 && (
         <div className="rise-in flex items-center gap-2.5">
-          <div className="typing flex h-10 items-center gap-1 rounded-[20px] bg-bubble px-4 text-muted-foreground" aria-hidden>
+          <div className="typing flex h-8 items-center gap-1 text-muted-foreground" aria-hidden>
             <span />
             <span />
             <span />
           </div>
-          <span className="text-[12.5px] text-muted-foreground">{agentName ? `${agentName} is thinking` : 'Choosing the best agent…'}</span>
+          <span className="text-[12.5px] text-muted-foreground">{agentName ? `${agentName} is thinking` : 'Getting started…'}</span>
         </div>
       )}
 
@@ -268,8 +263,8 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => retryLast(threadId)}>
               <RotateCw /> Try again
             </Button>
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => openSettings('agents')}>
-              Check agents
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => openSettings('agent')}>
+              Agent settings
             </Button>
           </div>
         </div>
@@ -287,7 +282,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
         </div>
       )}
 
-      {/* Who answered, and what you can do with it. Hover the name for why Worky picked that agent. */}
+      {/* Who answered, and what you can do with it. Hover the name for how Worky approached the task. */}
       {plan && (!running || blocks.some((b) => b.kind === 'text')) && (
         <div
           className={cn(
@@ -315,9 +310,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
-              {plan.local ? 'On this computer' : `Via ${PROVIDERS[plan.provider].name}${SEP}${EFFORT_META[plan.effort].label} effort`}
-              {plan.autoModel ? `${SEP}Auto picked this model` : ''}
-              {plan.reason ? `. ${plan.reason}` : ''}
+              {plan.reason || `${EFFORT_META[plan.effort]?.label ?? 'Standard'}`}
             </TooltipContent>
           </Tooltip>
           {!running && message.text && (
@@ -333,7 +326,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               >
                 {copied ? <Check /> : <Copy />}
               </IconAction>
-              {isLast && <RegenerateMenu threadId={threadId} current={message.plan?.provider} />}
+              {isLast && <RegenerateMenu threadId={threadId} />}
             </>
           )}
         </div>

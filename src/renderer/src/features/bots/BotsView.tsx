@@ -1,5 +1,4 @@
 import { Clock, Ellipsis, Pause, Pencil, Pin, PinOff, Play, Plus, Trash2 } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
 import { useApp } from '@/store/app'
 import { BOT_TEMPLATES, botList, nextRun, scheduleLabel, useBots, whenLabel, type Bot } from '@/store/bots'
 import { activeRunFor, useThreads, waitingOnUser } from '@/store/threads'
@@ -24,8 +23,8 @@ export function BotsView() {
       <div className="mx-auto w-full max-w-[920px] px-6 pt-8 pb-16">
         <div className="flex items-end gap-4">
           <div className="min-w-0 flex-1">
-            <h1 className="text-[28px] font-semibold tracking-[-0.025em]">Bots</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">Agents that stay. Each keeps its own chat and instructions, and can work on a schedule.</p>
+            <h1 className="text-[26px] font-medium tracking-[-0.02em]">Bots</h1>
+            <p className="mt-1 text-[14px] text-muted-foreground">Your own assistants. Each keeps its own chat and instructions, and can work on a schedule.</p>
           </div>
           <Button className="h-9 rounded-full px-4" onClick={() => setDialog({})}>
             <Plus /> New bot
@@ -37,7 +36,7 @@ export function BotsView() {
             {mascot && <Mascot size={72} mood="hello" />}
             <h2 className="mt-4 text-[17px] font-semibold tracking-[-0.01em]">Your first bot works while you don’t</h2>
             <p className="mt-1.5 max-w-[440px] text-[13.5px] leading-relaxed text-muted-foreground">
-              Give it a job, like a morning brief or a code review, and a time. It runs with your agents, your apps and your memory, and leaves the result in its chat.
+              Give it a job, like a morning brief or a code review, and a time. Worky runs it with your apps and your memory, and leaves the result in its chat.
             </p>
           </div>
         ) : (
@@ -123,7 +122,6 @@ function BotCard({ bot }: { bot: Bot }) {
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
           <Clock className="size-3" /> {scheduleLabel(bot)}
         </span>
-        {bot.provider !== 'auto' && <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{PROVIDERS[bot.provider].name}</span>}
         {bot.workspace && <span className="max-w-[140px] truncate rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{bot.workspace.split(/[\\/]/).filter(Boolean).pop()}</span>}
       </div>
 

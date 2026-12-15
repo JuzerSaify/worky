@@ -1,10 +1,10 @@
 import { create } from 'zustand'
 import { useThreads } from './threads'
 import { toast as sonner } from 'sonner'
-import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
+import type { Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser' | 'screen'
-export type SettingsSection = 'general' | 'preferences' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'about'
+export type SettingsSection = 'general' | 'preferences' | 'agent' | 'connectors' | 'usage' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'about'
 
 interface Toast {
   id: string
@@ -15,15 +15,8 @@ interface Toast {
 
 interface AppState {
   settings: Settings | null
-  providers: Partial<Record<ProviderId, ProviderStatus>>
-  scanning: boolean
-  /** Agent doctor results and the sign-in tests in flight. */
-  doctor: Partial<Record<ProviderId, DoctorReport>>
-  checking: boolean
-  /** Models each installed agent offers, with their supported efforts. */
-  models: Partial<Record<ProviderId, ProviderModels>>
-  loadingModels: boolean
-  signinTesting: Partial<Record<ProviderId, boolean>>
+  /** Whether a DeepSeek key is saved (null until known), and its last characters. */
+  deepseek: { hasKey: boolean; hint: string | null } | null
   sidebarOpen: boolean
   /** The main view: a chat (or the home screen), or the bots roster. */
   view: 'chat' | 'bots'
@@ -59,11 +52,8 @@ interface AppState {
 
   load(): Promise<void>
   update(patch: Partial<Settings>): Promise<Settings>
-  scan(): Promise<void>
-  setProviders(list: ProviderStatus[]): void
-  loadModels(force?: boolean): Promise<void>
-  runDoctor(): Promise<void>
-  testSignIn(id: ProviderId): Promise<void>
+  refreshKey(): Promise<void>
+  setKeyState(s: { hasKey: boolean; hint: string | null }): void
   setSidebar(open: boolean): void
   setView(view: 'chat' | 'bots'): void
   setPrivateMode(on: boolean): void
@@ -74,6 +64,9 @@ interface AppState {
   setProjectDialog(path: string | null): void
   setUpdateDialog(d: 'offer' | 'whatsnew' | null): void
   setPanelWidth(w: number): void
+  /** Open a page in Worky's browser panel. */
+  openInBrowser(url: string): void
+  browseTo: { url: string; nonce: number } | null
   openSettings(section?: SettingsSection): void
   closeSettings(): void
   setPalette(open: boolean): void
@@ -116,13 +109,7 @@ function saveLayout(s: Pick<AppState, 'sidebarOpen' | 'panelOpen' | 'panelWidth'
 
 export const useApp = create<AppState>((set, get) => ({
   settings: null,
-  providers: {},
-  scanning: false,
-  doctor: {},
-  checking: false,
-  models: {},
-  loadingModels: false,
-  signinTesting: {},
+  deepseek: null,
   ...readLayout(),
   view: 'chat',
   privateMode: false,
@@ -153,65 +140,18 @@ export const useApp = create<AppState>((set, get) => ({
       else useThreads.persist.onFinishHydration(fresh)
     }
     void window.worky.updater.state().then((u) => get().setUpdateInfo(u))
-    void get().scan().then(() => get().loadModels())
+    void get().refreshKey()
   },
   async update(patch) {
     const settings = await window.worky.settings.update(patch)
     set({ settings })
     return settings
   },
-  async loadModels(force) {
-    set({ loadingModels: true })
-    try {
-      const list = await window.worky.providers.models(force)
-      const models: Partial<Record<ProviderId, ProviderModels>> = {}
-      for (const m of list) models[m.provider] = m
-      set({ models })
-    } finally {
-      set({ loadingModels: false })
-    }
+  async refreshKey() {
+    set({ deepseek: await window.worky.deepseek.status() })
   },
-  setProviders(list) {
-    const providers: Partial<Record<ProviderId, ProviderStatus>> = {}
-    for (const s of list) providers[s.id] = s
-    set({ providers })
-  },
-  async runDoctor() {
-    set({ checking: true })
-    try {
-      const reports = await window.worky.providers.doctor()
-      const doctor: Partial<Record<ProviderId, DoctorReport>> = {}
-      for (const r of reports) {
-        // Keep a sign-in result the user already ran; the cheap checks never redo it.
-        const prev = get().doctor[r.id]?.checks.find((c) => c.id === 'signin' && c.status !== 'skip')
-        doctor[r.id] = prev ? { ...r, checks: r.checks.map((c) => (c.id === 'signin' ? prev : c)) } : r
-      }
-      set({ doctor })
-      await get().scan()
-    } finally {
-      set({ checking: false })
-    }
-  },
-  async testSignIn(id) {
-    set({ signinTesting: { ...get().signinTesting, [id]: true } })
-    try {
-      const check = await window.worky.providers.testSignIn(id)
-      const report = get().doctor[id]
-      if (report) set({ doctor: { ...get().doctor, [id]: { ...report, checks: report.checks.map((c) => (c.id === 'signin' ? check : c)) } } })
-    } finally {
-      set({ signinTesting: { ...get().signinTesting, [id]: false } })
-    }
-  },
-  async scan() {
-    set({ scanning: true })
-    try {
-      const list = await window.worky.providers.detect()
-      const providers: Partial<Record<ProviderId, ProviderStatus>> = {}
-      for (const s of list) providers[s.id] = s
-      set({ providers })
-    } finally {
-      set({ scanning: false })
-    }
+  setKeyState(deepseek) {
+    set({ deepseek })
   },
   setSidebar(open) {
     set({ sidebarOpen: open })
@@ -250,6 +190,11 @@ export const useApp = create<AppState>((set, get) => ({
     set({ panelTabs: next, panelTab: active, panelOpen: next.length > 0 && get().panelOpen })
     saveLayout(get())
   },
+  browseTo: null,
+  openInBrowser(url) {
+    set({ browseTo: { url, nonce: Date.now() } })
+    get().setPanel(true, 'browser')
+  },
   setPanelWidth(w) {
     set({ panelWidth: Math.round(w) })
     saveLayout(get())
@@ -257,6 +202,8 @@ export const useApp = create<AppState>((set, get) => ({
   openSettings(section) {
     // Connectors have their own dialog now; older links into Settings land there.
     if (section === 'connectors') return set({ connectorsOpen: true, settingsOpen: false })
+    // Older links to the agents and models pages land on the Agent page.
+    if ((section as string) === 'agents' || (section as string) === 'models' || (section as string) === 'local') section = 'agent'
     set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) })
   },
   closeSettings() {
@@ -300,17 +247,3 @@ export const useApp = create<AppState>((set, get) => ({
     set({ toasts: get().toasts.filter((t) => t.id !== id) })
   }
 }))
-
-export function installedProviders(providers: AppState['providers'], settings: Settings | null): ProviderId[] {
-  return (Object.values(providers) as ProviderStatus[])
-    .filter((p) => p?.installed && (settings?.providers[p.id].enabled ?? true))
-    .map((p) => p.id)
-}
-
-/** The model the user picked for an agent (or its default entry). */
-export function selectedModel(state: Pick<AppState, 'models' | 'settings'>, provider: ProviderId): ModelOption | undefined {
-  const list = state.models[provider]?.models
-  if (!list) return undefined
-  const id = state.settings?.providers[provider].model ?? ''
-  return list.find((m) => m.id === id) ?? list.find((m) => m.isDefault)
-}

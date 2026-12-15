@@ -66,7 +66,7 @@ export function useAgentEvents() {
       useApp.getState().toast({ title: `Blocked ${site}`, description: 'It’s on your blocked sites list in Settings → Browser.' })
     )
     const offFile = window.worky.browser.onOpenFile((path) => useApp.getState().showFile(path))
-    const offStatus = window.worky.providers.onStatus((list) => useApp.getState().setProviders(list))
+    const offStatus = window.worky.deepseek.onChange((s) => useApp.getState().setKeyState(s))
     const offUpdate = window.worky.updater.onState((u) => useApp.getState().setUpdateInfo(u))
     // Computer use: a run that takes the screen opens the Screen tab, so its steps are there to review.
     const offComputer = window.worky.computer.onState((st) => {

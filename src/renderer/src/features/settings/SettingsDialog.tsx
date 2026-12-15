@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Settings2, BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Laptop, Monitor, Moon, Palette, Sun, User, SlidersHorizontal, X } from '@/components/icons'
+import { Settings2, BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Monitor, Moon, Palette, Sun, User, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
-import { LocalSettings } from '../local/LocalSettings'
-import { EFFORT_META, PROVIDERS } from '@shared/providers'
-import { EFFORT_LEVELS, PROVIDER_IDS, type AppInfo, type Autonomy, type EffortMode, type ProviderId, type ThemePref, type UpdateState } from '@shared/types'
+import { DEEPSEEK_MODELS, EFFORT_META } from '@shared/models'
+import { EFFORT_LEVELS, type AppInfo, type Autonomy, type EffortMode, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
 import { progressText } from '@shared/update'
 import { useThreads } from '@/store/threads'
@@ -16,17 +15,15 @@ import { Switch } from '@/components/ui/switch'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
-import { ProviderCard } from '@/components/providers'
+import { DeepSeekKey } from '@/components/providers'
 import { Logo, ProviderIcon } from '@/components/brand'
 import { cn, shortPath } from '@/lib/utils'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: 'general', label: 'General', icon: <User /> },
   { id: 'preferences', label: 'Preferences', icon: <Settings2 /> },
-  { id: 'agents', label: 'Agents', icon: <Cpu /> },
+  { id: 'agent', label: 'Agent', icon: <Cpu /> },
   { id: 'usage', label: 'Usage', icon: <Gauge /> },
-  { id: 'models', label: 'Models & effort', icon: <SlidersHorizontal /> },
-  { id: 'local', label: 'Local models', icon: <Laptop /> },
   { id: 'memory', label: 'Memory', icon: <Brain /> },
   { id: 'skills', label: 'Skills', icon: <BookMarked /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
@@ -93,12 +90,12 @@ function General() {
   const update = useApp((s) => s.update)
   const [name, setName] = useState(settings.userName)
   return (
-    <Section title="General" description="Your profile and where agents work.">
+    <Section title="General" description="Your profile and where Worky works.">
       <Group>
         <Field label="Name" description="Shown on your profile and in greetings.">
           <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => void update({ userName: name.trim() })} className="w-56" placeholder="Your name" />
         </Field>
-        <Field label="Workspace folder" description={settings.workspace ? shortPath(settings.workspace, 56) : 'Agents work in your home folder.'}>
+        <Field label="Workspace folder" description={settings.workspace ? shortPath(settings.workspace, 56) : 'Worky works in your home folder.'}>
           <div className="flex gap-2">
             {settings.workspace && (
               <Button size="sm" variant="ghost" onClick={() => void update({ workspace: null })}>
@@ -181,7 +178,7 @@ function Preferences() {
 
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Notifications</h3>
       <Group>
-        <Field label="When an agent finishes a long task" description="A desktop notification for tasks that ran longer than 20 seconds.">
+        <Field label="When Worky finishes a long task" description="A desktop notification for tasks that ran longer than 20 seconds.">
           <Segmented
             value={p.notify}
             onChange={(v) => set({ notify: v })}
@@ -227,7 +224,7 @@ function ProactivePrefs() {
       <Field label="Daily brief from DeepSeek" description="With a DeepSeek key, Worky writes a short brief from your memory and recent chats. Uses a few cents of API credit a month.">
         <Switch checked={pro.brief} disabled={!pro.enabled} onCheckedChange={(v) => set({ brief: v })} aria-label="Daily brief from DeepSeek" />
       </Field>
-      <Field label="Show Worky the mascot" description="Greets you on the home screen and reacts while agents think, work, wait for you and finish.">
+      <Field label="Show Worky the mascot" description="Greets you on the home screen and reacts while Worky thinks, works, waits for you and finishes.">
         <Switch checked={pro.mascot} onCheckedChange={(v) => set({ mascot: v })} aria-label="Show the mascot" />
       </Field>
     </Group>
@@ -235,144 +232,88 @@ function ProactivePrefs() {
   )
 }
 
-function Agents() {
+/** The one agent: its DeepSeek connection, how it thinks and what it may do. */
+function AgentSettings() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
-  const scan = useApp((s) => s.scan)
-  const runDoctor = useApp((s) => s.runDoctor)
-  const checking = useApp((s) => s.checking)
-  useEffect(() => {
-    void runDoctor()
-  }, [runDoctor])
-  const setProvider = (id: ProviderId, patch: Partial<(typeof settings.providers)[ProviderId]>) =>
-    update({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...patch } } })
+  const ds = settings.deepseek
+  const setDs = (patch: Partial<typeof ds>) => void update({ deepseek: { ...ds, ...patch } })
   return (
-    <Section title="Agents" description="Worky drives the coding agents you already subscribe to, each with its own sign-in, and DeepSeek with your API key.">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-[13px] text-muted-foreground">Checks run locally. “Test” sends one short prompt to confirm the agent is signed in and has usage left.</p>
-        <Button size="sm" variant="outline" onClick={() => void runDoctor()} disabled={checking}>
-          {checking ? 'Checking…' : 'Run checks'}
-        </Button>
-      </div>
-      <div className="space-y-3">
-        {PROVIDER_IDS.map((id) => (
-          <div key={id}>
-            <ProviderCard id={id} />
-            <Collapsible>
-              <CollapsibleTrigger className="mt-1.5 ml-1 text-xs font-medium text-muted-foreground hover:text-foreground">Advanced options</CollapsibleTrigger>
-              <CollapsibleContent>
-                {id === 'deepseek' ? (
-                  <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
-                    <label className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">API address</span>
-                      <Input
-                        defaultValue={settings.deepseek.baseUrl}
-                        placeholder="https://api.deepseek.com"
-                        onBlur={(e) => void update({ deepseek: { ...settings.deepseek, baseUrl: e.target.value.trim() || 'https://api.deepseek.com' } })}
-                        className="font-mono text-xs"
-                      />
-                    </label>
-                    <label className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">Steps per turn</span>
-                      <Input
-                        type="number"
-                        min={5}
-                        max={200}
-                        defaultValue={settings.deepseek.maxSteps}
-                        onBlur={(e) => void update({ deepseek: { ...settings.deepseek, maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 40)) } })}
-                        className="font-mono text-xs"
-                      />
-                    </label>
-                  </div>
-                ) : (
-                <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
-                  <label className="space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">Model override</span>
-                    <Input defaultValue={settings.providers[id].model} placeholder="CLI default" onBlur={(e) => void setProvider(id, { model: e.target.value.trim() })} className="font-mono text-xs" />
-                  </label>
-                  <label className="space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">Binary path</span>
-                    <Input
-                      defaultValue={settings.providers[id].binPath}
-                      placeholder={`Auto-detect “${PROVIDERS[id].command}”`}
-                      onBlur={async (e) => {
-                        await setProvider(id, { binPath: e.target.value.trim() })
-                        void scan()
-                      }}
-                      className="font-mono text-xs"
-                    />
-                  </label>
-                </div>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
+    <Section title="Agent" description="Worky is one agent on DeepSeek, with its own tools for files, the terminal, the web, the browser and your desktop apps.">
+      <DeepSeekKey />
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Model</h3>
+      <div className="space-y-2">
+        <OptionCard selected={ds.model === 'auto'} onClick={() => setDs({ model: 'auto' })} icon={<Logo size={18} />} title="Auto" description="Fast for simple asks, step-by-step thinking when the task needs it" badge={<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Recommended</span>} />
+        {DEEPSEEK_MODELS.map((m) => (
+          <OptionCard key={m.id} selected={ds.model === m.id} onClick={() => setDs({ model: m.id as typeof ds.model })} icon={<ProviderIcon size={18} />} title={m.label} description={m.description} />
         ))}
       </div>
-    </Section>
-  )
-}
 
-function Models() {
-  const settings = useApp((s) => s.settings)!
-  const update = useApp((s) => s.update)
-  const providers = useApp((s) => s.providers)
-  return (
-    <Section title="Models & effort" description="How the Worky super-agent routes work and how hard agents think.">
-      <div className="space-y-8">
-        <div>
-          <div className="mb-3 text-sm font-medium">Default model</div>
-          <div className="grid grid-cols-2 gap-2">
-            <OptionCard selected={settings.defaultProvider === 'auto'} onClick={() => void update({ defaultProvider: 'auto' })} icon={<Logo size={20} />} title="Auto" description="Best agent per task" />
-            {PROVIDER_IDS.map((id) => (
-              <OptionCard
-                key={id}
-                selected={settings.defaultProvider === id}
-                disabled={!providers[id]?.installed}
-                onClick={() => void update({ defaultProvider: id })}
-                icon={<ProviderIcon id={id} size={18} />}
-                title={PROVIDERS[id].name}
-                description={providers[id]?.installed ? PROVIDERS[id].strengths[0] : 'Not installed'}
-              />
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="mb-3 text-sm font-medium">Effort</div>
-          <Segmented<EffortMode>
-            value={settings.effort}
-            onChange={(v) => void update({ effort: v })}
-            options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].short }))]}
-          />
-          <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-            {settings.effort === 'auto'
-              ? 'Auto scores every task: quick questions get low effort, architecture and hard bugs get extra high. It never spends Max unless you choose it.'
-              : EFFORT_META[settings.effort].description}
-          </p>
-        </div>
-        <div>
-          <div className="mb-3 text-sm font-medium">Permissions</div>
-          <div className="space-y-2">
-            {(Object.keys(AUTONOMY_META) as Autonomy[]).map((a) => (
-              <OptionCard key={a} selected={settings.autonomy === a} onClick={() => void update({ autonomy: a })} icon={AUTONOMY_META[a].icon} title={AUTONOMY_META[a].label} description={AUTONOMY_META[a].description} />
-            ))}
-          </div>
-        </div>
-        <Group>
-          <Field label="Automatic fallback" description="If an agent can’t start, retry with the next best one.">
-            <Switch checked={settings.autoFallback} onCheckedChange={(v) => void update({ autoFallback: v })} />
-          </Field>
-          <Field label="Browser tools" description="Let agents control the Worky browser when a task needs the web.">
-            <Switch checked={settings.browserTools} onCheckedChange={(v) => void update({ browserTools: v })} />
-          </Field>
-          <Field label="Ask before other actions" description="In Balanced mode, Claude Code asks you in the chat before running anything outside the safe list, instead of skipping it.">
-            <Switch checked={settings.approvals !== false} onCheckedChange={(v) => void update({ approvals: v })} />
-          </Field>
-          <Field label="Checkpoints" description="Snapshot the folder before each run so you can review and undo what the agent changed. Needs git.">
-            <Switch checked={settings.checkpoints !== false} onCheckedChange={(v) => void update({ checkpoints: v })} />
-          </Field>
-        </Group>
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Effort</h3>
+      <div>
+        <Segmented<EffortMode>
+          value={settings.effort}
+          onChange={(v) => void update({ effort: v })}
+          options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].label }))]}
+        />
+        <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
+          {settings.effort === 'auto'
+            ? 'Auto scores every task: quick questions get a fast answer, hard bugs and architecture get deep thinking. It never uses Heavy unless you choose it.'
+            : EFFORT_META[settings.effort].description}
+        </p>
       </div>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Permissions</h3>
+      <div className="space-y-2">
+        {(Object.keys(AUTONOMY_META) as Autonomy[]).map((a) => (
+          <OptionCard key={a} selected={settings.autonomy === a} onClick={() => void update({ autonomy: a })} icon={AUTONOMY_META[a].icon} title={AUTONOMY_META[a].label} description={AUTONOMY_META[a].description} />
+        ))}
+      </div>
+
+      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Accuracy and safety</h3>
+      <Group>
+        <Field label="Check answers against the evidence" description="Before a reply is shown, Worky checks its claims against what the tools actually returned and corrects anything unsupported.">
+          <Switch checked={ds.factCheck !== false} onCheckedChange={(v) => setDs({ factCheck: v })} aria-label="Check answers against the evidence" />
+        </Field>
+        <Field label="Ask before other actions" description="In Ask me first mode, Worky asks in the chat before running commands or changing files outside the safe list.">
+          <Switch checked={settings.approvals !== false} onCheckedChange={(v) => void update({ approvals: v })} aria-label="Ask before other actions" />
+        </Field>
+        <Field label="Checkpoints" description="Snapshot the folder before each run so you can review and undo what changed. Needs git.">
+          <Switch checked={settings.checkpoints !== false} onCheckedChange={(v) => void update({ checkpoints: v })} aria-label="Checkpoints" />
+        </Field>
+        <Field label="Browser tools" description="Let Worky use its browser when a task needs the web.">
+          <Switch checked={settings.browserTools} onCheckedChange={(v) => void update({ browserTools: v })} aria-label="Browser tools" />
+        </Field>
+      </Group>
+
+      <Collapsible>
+        <CollapsibleTrigger className="ml-1 text-xs font-medium text-muted-foreground hover:text-foreground">Advanced</CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border p-4">
+            <label className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">API address</span>
+              <Input
+                defaultValue={ds.baseUrl}
+                placeholder="https://api.deepseek.com"
+                onBlur={(e) => setDs({ baseUrl: e.target.value.trim() || 'https://api.deepseek.com' })}
+                className="font-mono text-xs"
+              />
+            </label>
+            <label className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Steps per task</span>
+              <Input
+                type="number"
+                min={5}
+                max={300}
+                defaultValue={ds.maxSteps}
+                onBlur={(e) => setDs({ maxSteps: Math.max(5, Math.min(300, Number(e.target.value) || 60)) })}
+                className="font-mono text-xs"
+              />
+            </label>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </Section>
   )
 }
@@ -413,7 +354,7 @@ function BlockedSites() {
   return (
     <div className="py-4">
       <div className="text-sm font-medium">Blocked sites</div>
-      <p className="mt-0.5 text-[13px] text-muted-foreground">Agents can’t open these sites or their subdomains in the Worky browser.</p>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">Worky can’t open these sites or their subdomains in the Worky browser.</p>
       <form
         className="mt-3 flex gap-2"
         onSubmit={(e) => {
@@ -457,15 +398,15 @@ function ComputerSettings() {
   }, [])
   const hotkey = window.worky.platform === 'darwin' ? '⌘⇧Esc' : 'Ctrl+Alt+Esc'
   return (
-    <Section title="Computer use" description="Agents can see your screen and use the mouse and keyboard to work in your desktop apps. Each chat asks before it starts, and you can take back control at any moment.">
+    <Section title="Computer use" description="Worky can read the apps on your screen and use the mouse and keyboard to work in them. Each chat asks before it starts, and you can take back control at any moment.">
       {status && !status.ok && (
         <div className="rounded-xl border border-warning/30 bg-warning/8 px-4 py-3 text-[13px] leading-relaxed text-warning">{status.reason}</div>
       )}
       <Group>
-        <Field label="Let agents use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Claude Code, Codex and OpenCode can do it.">
+        <Field label="Let Worky use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Worky reads the screen as text through accessibility, so nothing is sent as pictures.">
           <Switch checked={cu.enabled} onCheckedChange={(v) => set({ enabled: v })} />
         </Field>
-        <Field label="Step aside while an agent works" description="Worky minimizes itself so the agent sees and clicks your apps, and comes back when it’s done.">
+        <Field label="Step aside while Worky works" description="Worky minimizes itself so it can work in your apps, and comes back when it’s done.">
           <Switch checked={cu.stepAside} disabled={!cu.enabled} onCheckedChange={(v) => set({ stepAside: v })} />
         </Field>
         <Field label="Confirm before anything that can’t be undone" description="Clicks on buttons that send, buy, delete or shut down wait for your OK.">
@@ -473,7 +414,7 @@ function ComputerSettings() {
         </Field>
       </Group>
       <Group>
-        <Field label="Take back control" description="While an agent uses your computer, a blue edge and a Stop button show at the top of the screen.">
+        <Field label="Take back control" description="While Worky uses your computer, a blue edge and a Stop button show at the top of the screen.">
           <kbd className="rounded-md border bg-muted px-2 py-1 font-mono text-[12px]">{hotkey}</kbd>
         </Field>
       </Group>
@@ -486,15 +427,15 @@ function BrowserSettings() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   return (
-    <Section title="Browser" description="The agent browser uses its own isolated profile, separate from your everyday browser.">
+    <Section title="Browser" description="Worky’s browser uses its own isolated profile, separate from your everyday browser.">
       <Group>
-        <Field label="Confirm before buying, sending or deleting" description="When an agent is about to place an order, pay, send a message or delete something, it waits for your OK.">
+        <Field label="Confirm before buying, sending or deleting" description="When Worky is about to place an order, pay, send a message or delete something, it waits for your OK.">
           <Switch checked={settings.browserConfirm !== false} onCheckedChange={(v) => void update({ browserConfirm: v })} />
         </Field>
         <BlockedSites />
       </Group>
       <Group>
-        <Field label="Clear browsing data" description="Signs the agent browser out of every site and clears cookies, cache and storage.">
+        <Field label="Clear browsing data" description="Signs Worky’s browser out of every site and clears cookies, cache and storage.">
           <Button
             size="sm"
             variant="outline"
@@ -522,7 +463,7 @@ function updateText(u: UpdateState, current?: string, silent = true): string {
     case 'downloading':
       return `Downloading ${u.version ?? 'the update'}… ${progressText(u.transferred, u.total, u.bytesPerSecond) || `${u.percent ?? 0}%`}`
     case 'ready':
-      if (u.waiting) return `Version ${u.version} installs as soon as your agents finish.`
+      if (u.waiting) return `Version ${u.version} installs as soon as Worky finishes its tasks.`
       return u.kind === 'small' && silent
         ? `Fix release ${u.version} is downloaded. It installs quietly while you’re away, or when you quit.`
         : `Version ${u.version} is ready. Restart to finish updating, or it installs when you quit.`
@@ -576,7 +517,7 @@ function Updates({ version }: { version?: string }) {
           <Field label="Download updates automatically" description="New versions download in the background, only the parts that changed.">
             <Switch checked={settings.autoUpdate !== false} onCheckedChange={(v) => void update({ autoUpdate: v })} aria-label="Download updates automatically" />
           </Field>
-          <Field label="Install fixes silently" description="Small fix releases (like 0.6.1) install while you’re away or when you quit, never while an agent is working. Bigger updates always ask first.">
+          <Field label="Install fixes silently" description="Small fix releases (like 0.6.1) install while you’re away or when you quit, never while Worky is working. Bigger updates always ask first.">
             <Switch checked={settings.silentUpdates !== false} onCheckedChange={(v) => void update({ silentUpdates: v })} aria-label="Install fixes silently" />
           </Field>
           <Field label="Update channel" description={settings.updateChannel === 'beta' ? 'Beta gets new features first. It may be less stable.' : 'Stable releases only.'}>
@@ -610,7 +551,7 @@ function About() {
     void window.worky.app.info().then(setInfo)
   }, [])
   return (
-    <Section title="About Worky" description="A desktop super-agent for code and everyday work.">
+    <Section title="About Worky" description="A desktop agent on DeepSeek for code and everyday work.">
       <Group>
         <Field label="Version">
           <span className="font-mono text-xs text-muted-foreground">{info ? `${info.version} · Electron ${info.electron} · ${info.platform}-${info.arch}` : '…'}</span>
@@ -687,10 +628,8 @@ export function SettingsDialog() {
         <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-10 py-9">
           {section === 'general' && <General />}
           {section === 'preferences' && <Preferences />}
-          {section === 'agents' && <Agents />}
+          {section === 'agent' && <AgentSettings />}
           {section === 'usage' && <UsageSettings />}
-          {section === 'models' && <Models />}
-          {section === 'local' && <LocalSettings />}
           {section === 'memory' && <MemorySettings />}
           {section === 'skills' && <SkillsSettings />}
           {section === 'appearance' && <Appearance />}

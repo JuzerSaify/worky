@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react'
-import { PROVIDERS } from '@shared/providers'
-import { PROVIDER_IDS, type ProviderId } from '@shared/types'
 import { useApp } from '@/store/app'
 import { BOT_HUES, BOT_LOOKS, BOT_TEMPLATES, EMPTY_BOT, nextRun, scheduleLabel, useBots, whenLabel, type BotDraft, type BotSchedule } from '@/store/bots'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -27,7 +25,6 @@ const control = 'h-9 rounded-lg border border-input bg-background px-3 text-[13.
 export function BotDialog() {
   const target = useApp((s) => s.botDialog)
   const setTarget = useApp((s) => s.setBotDialog)
-  const providers = useApp((s) => s.providers)
   const settings = useApp((s) => s.settings)
   const toast = useApp((s) => s.toast)
   const bots = useBots((s) => s.bots)
@@ -54,7 +51,6 @@ export function BotDialog() {
   }, [target])
 
   const set = <K extends keyof BotDraft>(k: K, v: BotDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const agents = PROVIDER_IDS.filter((id) => providers[id]?.installed && settings?.providers[id]?.enabled)
   const valid = draft.name.trim().length > 0 && (draft.schedule === 'off' || draft.task.trim().length > 0)
   const next = nextRun(draft)
   const close = () => setTarget(null)
@@ -129,20 +125,7 @@ export function BotDialog() {
           </Label>
           <Textarea id="bot-instructions" value={draft.instructions} onChange={(e) => set('instructions', e.target.value)} placeholder="You are my… Always… Never…" className="mt-2 min-h-[92px] resize-y text-[13.5px] leading-relaxed" maxLength={4000} />
 
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="bot-agent" className="mt-0">
-                Agent
-              </Label>
-              <select id="bot-agent" value={draft.provider} onChange={(e) => set('provider', e.target.value as ProviderId | 'auto')} className={cn(control, 'mt-2 w-full')}>
-                <option value="auto">Auto: best agent per task</option>
-                {agents.map((id) => (
-                  <option key={id} value={id}>
-                    {PROVIDERS[id].name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="mt-5">
             <div>
               <Label className="mt-0">Project</Label>
               <div className="mt-2 flex h-9 items-center gap-1 rounded-lg border border-input bg-background pr-1 pl-3 text-[13.5px]">

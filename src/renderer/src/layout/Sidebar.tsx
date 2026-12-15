@@ -27,14 +27,13 @@ import {
   Cpu,
   Palette
 } from '@/components/icons'
-import { PROVIDER_IDS, type ProviderId, type ThemePref } from '@shared/types'
+import type { ThemePref } from '@shared/types'
 import { useComputer } from '@/store/computer'
 import { useApp } from '@/store/app'
 import { activeRunFor, agentOf, lastPlanOf, useThreads, waitingOnUser, type Thread } from '@/store/threads'
 import { botList, scheduleLabel, useBots, type Bot } from '@/store/bots'
 import { exportChat, makeBotFromChat } from '@/lib/chat'
 import { Logo, UserAvatar } from '@/components/brand'
-import { ChatAvatar } from '@/components/chat-avatar'
 import { Mascot } from '@/features/mascot/Mascot'
 import { useAgentMood } from '@/features/mascot/mood'
 import { BotTile } from '@/features/bots/BotTile'
@@ -79,7 +78,7 @@ function previewOf(t: Thread | undefined): string {
 }
 
 type Row =
-  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null; agent: ProviderId | null; model: string; label: string }
+  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null; agent: string | null; model: string; label: string }
   | { kind: 'bot'; bot: Bot; at: number }
 
 /**
@@ -132,7 +131,7 @@ function useRows(): Row[] {
         running: running === '1',
         waiting: waiting === '1',
         workspace: workspace || null,
-        agent: (agent || null) as ProviderId | null,
+        agent: agent || null,
         model,
         label
       })
@@ -147,51 +146,49 @@ function FullSidebar() {
   const view = useApp((s) => s.view)
   const pinned = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
   const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
-  const home = view === 'chat' && !activeId
   const setPalette = useApp((s) => s.setPalette)
   const computerLive = useComputer((s) => s.state.active)
 
   return (
-    <aside className="sidebar-in flex w-[300px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
-      <div className={cn('drag flex h-14 shrink-0 items-center gap-2 pr-3', isMac ? 'pl-[84px]' : 'pl-4')}>
+    <aside className="sidebar-in flex w-[268px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <div className={cn('drag flex h-14 shrink-0 items-center gap-2 pr-2', isMac ? 'pl-[84px]' : 'pl-4')}>
         {!isMac && (
-          <span className="flex items-center gap-2 pl-0.5">
+          <button onClick={startNewTask} className="no-drag flex items-center gap-2 rounded-lg pl-0.5" aria-label="Worky home">
             <Logo size={22} />
-            <span className="text-[16.5px] font-semibold tracking-[-0.02em]">Worky</span>
-          </span>
+            <span className="text-[16px] font-semibold tracking-[-0.02em]">Worky</span>
+          </button>
         )}
-        <div className="flex-1" />
-        <RoundButton label="Search" kbd={hotkey('K')} onClick={() => setPalette(true)}>
-          <Search />
-        </RoundButton>
-        <NewMenu>
-          <RoundButton label="New">
-            <Plus />
-          </RoundButton>
-        </NewMenu>
       </div>
 
-      <div className="grid shrink-0 grid-cols-3 gap-1 px-3 pt-1 pb-2">
-        <PinTile label="Worky" active={home} onClick={startNewTask}>
-          <WorkyFace />
-        </PinTile>
-        {pinned.map((b) => (
-          <PinnedBot key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
-        ))}
-      </div>
-
-      <nav className="shrink-0 space-y-px px-3 pb-2" aria-label="Places">
+      <nav className="shrink-0 space-y-px px-2 pb-3" aria-label="Places">
+        <NavRow icon={<SquarePen />} label="New chat" kbd={hotkey('N')} onClick={startNewTask} />
+        <NavRow icon={<Search />} label="Search chats" kbd={hotkey('K')} onClick={() => setPalette(true)} />
         <NavRow icon={<Robot />} label="Bots" active={view === 'bots'} onClick={() => useApp.getState().setView('bots')} />
         <NavRow icon={<Monitor />} label="Screen" hint={computerLive ? 'Live' : undefined} onClick={() => useApp.getState().setPanel(true, 'screen')} />
         <NavRow icon={<Plug />} label="Connected apps" onClick={() => useApp.getState().setConnectorsOpen(true)} />
+        <NewMenu>
+          <button className="flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&_svg]:size-[17px] [&_svg]:text-muted-foreground">
+            <Folder />
+            <span className="flex-1 truncate">New chat in a project</span>
+          </button>
+        </NewMenu>
       </nav>
 
-      <div className="scroll-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-        {rows.length > 0 && <h2 className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Recent</h2>}
+      {pinned.length > 0 && (
+        <div className="shrink-0 px-2 pb-2">
+          <h2 className="px-2.5 pt-1 pb-1 text-[12.5px] text-muted-foreground">Pinned</h2>
+          {pinned.map((b) => (
+            <PinnedBot key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
+          ))}
+        </div>
+      )}
+
+      <div className="scroll-thin min-h-0 flex-1 space-y-px overflow-y-auto px-2 pb-4">
+        {rows.length > 0 && <h2 className="px-2.5 pt-1 pb-1 text-[12.5px] text-muted-foreground">Chats</h2>}
         {rows.length === 0 && (
           <div className="mx-1 mt-2 rounded-2xl border border-dashed px-4 py-5 text-center">
             <p className="text-[13px] font-medium">No chats yet</p>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">Your chats and bots show up here. Start with a task on the right.</p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">Your chats and bots show up here.</p>
           </div>
         )}
         {rows.map((r) =>
@@ -199,7 +196,7 @@ function FullSidebar() {
         )}
       </div>
 
-      <div className="p-3 pt-1">
+      <div className="border-t border-sidebar-border/60 p-2">
         <UpdateRow />
         <ProfileMenu full />
       </div>
@@ -369,29 +366,7 @@ function NewMenu({ children, side = 'bottom' }: { children: React.ReactElement; 
   )
 }
 
-/** A big face in the pinned row, with its name under it. */
-function PinTile({ label, active, unread, onClick, children }: { label: string; active: boolean; unread?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-label={unread ? `${label}, new reply` : label}
-      aria-current={active ? 'page' : undefined}
-      className={cn('relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 pt-2.5 pb-2 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
-    >
-      <span className="flex size-[60px] items-center justify-center">{children}</span>
-      <span className="w-full truncate text-center text-[12.5px] text-foreground/85">{label}</span>
-      {unread && <span className="absolute top-2.5 right-3 size-2 rounded-full bg-ping" />}
-    </button>
-  )
-}
 
-/** Worky itself: the general chat, and where a new one starts. */
-function WorkyFace() {
-  const on = useApp((s) => s.settings?.proactive?.mascot !== false)
-  const mood = useAgentMood()
-  if (!on) return <Logo size={40} />
-  return <Mascot size={58} mood={mood} />
-}
 
 /** A pinned bot: click to open its chat, right-click for its options. */
 function PinnedBot({ bot, active }: { bot: Bot; active: boolean }) {
@@ -401,9 +376,15 @@ function PinnedBot({ bot, active }: { bot: Bot; active: boolean }) {
   const [menu, setMenu] = useState(false)
   return (
     <div className="relative" onContextMenu={(e) => (e.preventDefault(), setMenu(true))}>
-      <PinTile label={bot.name} active={active || menu} unread={unread} onClick={() => openBot(bot)}>
-        <BotTile bot={bot} size={58} tile={false} live mood={mood} />
-      </PinTile>
+      <button
+        onClick={() => openBot(bot)}
+        aria-current={active ? 'page' : undefined}
+        className={cn('flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[14px] transition-colors', active || menu ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
+      >
+        <BotTile bot={bot} size={22} tile={false} mood={mood} />
+        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        {unread && <span className="size-2 rounded-full bg-ping" />}
+      </button>
       <DropdownMenu open={menu} onOpenChange={setMenu}>
         <DropdownMenuTrigger asChild>
           <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0" aria-hidden />
@@ -442,7 +423,7 @@ function BotRow({ bot, active }: { bot: Bot; active: boolean }) {
     <ListRow
       active={active || menuOpen}
       onOpen={() => openBot(bot)}
-      face={<BotTile bot={bot} size={38} tile={false} mood={waiting ? 'waiting' : running ? 'working' : 'idle'} />}
+      face={<BotTile bot={bot} size={20} tile={false} mood={waiting ? 'waiting' : running ? 'working' : 'idle'} />}
       title={bot.name}
       preview={bot.paused ? 'Paused' : preview || bot.about || scheduleLabel(bot)}
       unread={unread}
@@ -485,7 +466,7 @@ function ListRow({
   active: boolean
   onOpen: () => void
   onRename?: () => void
-  face: React.ReactNode
+  face?: React.ReactNode
   title: string
   preview: string
   unread?: boolean
@@ -503,12 +484,11 @@ function ListRow({
       onKeyDown={(e) => e.key === 'Enter' && onOpen()}
       title={hint ?? title}
       aria-current={active ? 'page' : undefined}
-      className={cn('group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
+      className={cn('group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center">{face}</span>
-      <span className="min-w-0 flex-1 leading-tight">
-        <span className={cn('block truncate text-[14.5px] font-semibold', !unread && 'text-foreground/90')}>{title}</span>
-        <span className={cn('mt-0.5 block truncate text-[13px]', unread ? 'text-foreground/80' : 'text-muted-foreground')}>{preview}</span>
+      {face && <span className="flex size-5 shrink-0 items-center justify-center">{face}</span>}
+      <span className={cn('min-w-0 flex-1 truncate text-[14px]', unread ? 'font-medium text-foreground' : 'text-foreground/85')} title={preview ? `${title}\n${preview}` : title}>
+        {title}
       </span>
       <span className="flex shrink-0 items-center group-hover:hidden has-[*]:ml-1">
         {waiting ? <span className="size-2 rounded-full bg-warning" title="Waiting for your OK" /> : running ? <Spinner className="size-3.5 text-muted-foreground" /> : unread ? <span className="size-2 rounded-full bg-ping" title="New reply" /> : null}
@@ -577,7 +557,7 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
             setEditing(false)
           }
         }}
-        className="my-1 h-11 w-full rounded-2xl border border-ring bg-background px-3 text-[14px] outline-none"
+        className="h-9 w-full rounded-lg border border-ring bg-background px-2.5 text-[14px] outline-none"
       />
     )
   }
@@ -587,7 +567,6 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
       active={active || menuOpen}
       onOpen={open}
       onRename={() => setEditing(true)}
-      face={<ChatAvatar agent={row.agent} model={row.model} label={row.label} size={38} />}
       title={row.title}
       preview={row.preview}
       waiting={row.waiting}
@@ -659,17 +638,18 @@ function UpdateRow() {
 }
 
 /** A place in the app: Bots, the Screen, connected apps. */
-function NavRow({ icon, label, hint, active, onClick }: { icon: React.ReactNode; label: string; hint?: string; active?: boolean; onClick: () => void }) {
+function NavRow({ icon, label, hint, kbd, active, onClick }: { icon: React.ReactNode; label: string; hint?: string; kbd?: string; active?: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
       className={cn(
-        'flex h-9 w-full items-center gap-3 rounded-xl px-2.5 text-left text-[13.5px] text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&_svg]:size-[17px] [&_svg]:text-muted-foreground',
+        'group/nav flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&_svg]:size-[17px] [&_svg]:text-foreground/70',
         active && 'bg-sidebar-accent font-medium text-sidebar-foreground'
       )}
     >
       {icon}
       <span className="flex-1 truncate">{label}</span>
+      {kbd && <span className="text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover/nav:opacity-100">{kbd}</span>}
       {hint && (
         <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-ping">
           <span className="size-1.5 animate-pulse rounded-full bg-ping" />
@@ -682,13 +662,12 @@ function NavRow({ icon, label, hint, active, onClick }: { icon: React.ReactNode;
 
 function ProfileMenu({ full }: { full?: boolean }) {
   const settings = useApp((s) => s.settings)!
-  const providers = useApp((s) => s.providers)
+  const key = useApp((s) => s.deepseek)
   const update = useApp((s) => s.update)
   const openSettings = useApp((s) => s.openSettings)
   const setConnectors = useApp((s) => s.setConnectorsOpen)
   const name = settings.userName || 'You'
-  const connected = PROVIDER_IDS.filter((id) => providers[id]?.installed && settings.providers[id].enabled).length
-  const agents = `${connected} agent${connected === 1 ? '' : 's'} connected`
+  const agents = key?.hasKey === false ? 'DeepSeek not connected' : 'Worky on DeepSeek'
 
   return (
     <DropdownMenu>
@@ -724,8 +703,8 @@ function ProfileMenu({ full }: { full?: boolean }) {
           <Settings /> Settings
           <DropdownMenuShortcut>{hotkey(',')}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openSettings('agents')}>
-          <Cpu /> Agents & subscriptions
+        <DropdownMenuItem onSelect={() => openSettings('agent')}>
+          <Cpu /> Agent & model
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setConnectors(true)}>
           <Plug /> Connected apps

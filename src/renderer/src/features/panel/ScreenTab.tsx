@@ -59,7 +59,7 @@ export function ScreenTab() {
   const withThumb = steps.filter((s) => s.thumb)
   const shown = picked !== null ? steps[picked] : withThumb[withThumb.length - 1]
   const share = () =>
-    void shareScreen('What’s on my screen? ').catch((e) => toast({ title: 'Couldn’t capture your screen', description: String(e?.message ?? e), tone: 'danger' }))
+    void shareScreen('Look at my screen and ').catch((e) => toast({ title: 'Couldn’t capture your screen', description: String(e?.message ?? e), tone: 'danger' }))
 
   return (
     <div className="flex h-full flex-col">
@@ -85,7 +85,7 @@ export function ScreenTab() {
             <Monitor className="size-4 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] font-medium">Your screen</div>
-              <div className="truncate text-[12px] text-muted-foreground">{steps.length ? `Last session: ${steps.length} steps` : 'Agents show their work here when they use your computer'}</div>
+              <div className="truncate text-[12px] text-muted-foreground">{steps.length ? `Last session: ${steps.length} steps` : 'Worky shows each step here when it works in your apps'}</div>
             </div>
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setLive((v) => !v)}>
               {live ? <Square className="size-3 fill-current" /> : <Play className="size-3.5" />}
@@ -124,7 +124,7 @@ export function ScreenTab() {
               <div className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
                 <MousePointerClick className="size-5" />
               </div>
-              <p className="max-w-[300px] text-[13px] leading-relaxed text-muted-foreground">Ask an agent to do something in your apps, like “open Notepad and draft a to-do list”, and watch it here.</p>
+              <p className="max-w-[300px] text-[13px] leading-relaxed text-muted-foreground">Ask Worky to do something in your apps, like “open Notepad and draft a to-do list”, and watch it here.</p>
             </div>
           )}
         </div>

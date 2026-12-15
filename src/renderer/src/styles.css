@@ -54,7 +54,7 @@
   --brand: oklch(0.17 0 0);
   --brand-foreground: oklch(0.99 0 0);
   --brand-soft: oklch(0.955 0 0);
-  --bubble: oklch(0.958 0 0); /* the agents' messages; yours are solid ink */
+  --bubble: oklch(0.962 0 0); /* your messages; Worky answers in plain text */
   --ping: oklch(0.6 0.19 256); /* unread dots and mentions: the one accent */
   --success: oklch(0.52 0.14 150);
   --warning: oklch(0.56 0.14 62);

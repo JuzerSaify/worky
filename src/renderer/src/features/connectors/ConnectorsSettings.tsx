@@ -21,7 +21,7 @@ function useConnectorActions(def: ConnectorDef) {
   const [checking, setChecking] = useState(false)
   const connect = async () => {
     const r = await window.worky.connectors.connect(def.id)
-    if (r.ok) toast({ title: `${def.name} is connected`, description: `${r.ok.tools?.length ?? 0} tools are ready for your agents.`, tone: 'success' })
+    if (r.ok) toast({ title: `${def.name} is connected`, description: `${r.ok.tools?.length ?? 0} tools are ready for Worky.`, tone: 'success' })
   }
   const check = async () => {
     setChecking(true)
@@ -52,7 +52,7 @@ function ConnectorTile({ def, state, onOpen }: { def: ConnectorDef; state?: Conn
             <Check className="size-3.5" /> Connected
           </span>
         ) : status === 'connected' ? (
-          <span className="text-[11.5px] text-muted-foreground">Off for agents</span>
+          <span className="text-[11.5px] text-muted-foreground">Off for Worky</span>
         ) : status === 'expired' ? (
           <span className="text-[11.5px] text-warning">Sign in again</span>
         ) : status === 'connecting' ? (
@@ -135,10 +135,10 @@ function ConnectorDetail({ def, state, onBack }: { def: ConnectorDef; state?: Co
         <div className="mt-5 divide-y rounded-xl border px-4">
           <div className="flex items-center justify-between gap-4 py-3">
             <div>
-              <div className="text-[13.5px] font-medium">Let agents use {def.name}</div>
-              <div className="text-[12.5px] text-muted-foreground">Turn off to keep it connected without offering it to agents.</div>
+              <div className="text-[13.5px] font-medium">Let Worky use {def.name}</div>
+              <div className="text-[12.5px] text-muted-foreground">Turn off to keep it connected without offering it to Worky.</div>
             </div>
-            <Switch checked={state!.enabled} onCheckedChange={(v) => window.worky.connectors.enable(def.id, v)} aria-label={`Let agents use ${def.name}`} />
+            <Switch checked={state!.enabled} onCheckedChange={(v) => window.worky.connectors.enable(def.id, v)} aria-label={`Let Worky use ${def.name}`} />
           </div>
           <div className="flex items-center justify-between gap-4 py-3">
             <div className="text-[13.5px]">
@@ -161,7 +161,7 @@ function ConnectorDetail({ def, state, onBack }: { def: ConnectorDef; state?: Co
 
       {on && (state?.tools?.length ?? 0) > 0 && (
         <div className="mt-5">
-          <h4 className="mb-2 text-[12.5px] font-medium text-muted-foreground">What agents can do</h4>
+          <h4 className="mb-2 text-[12.5px] font-medium text-muted-foreground">What Worky can do</h4>
           <div className="flex flex-wrap gap-1.5">
             {state!.tools!.slice(0, 60).map((t) => (
               <span key={t} className="rounded-md bg-muted px-2 py-0.5 font-mono text-[11.5px] text-muted-foreground">
@@ -175,7 +175,7 @@ function ConnectorDetail({ def, state, onBack }: { def: ConnectorDef; state?: Co
       <div className="mt-6 space-y-1.5 text-[12.5px] text-muted-foreground">
         <div>
           {def.auth === 'oauth'
-            ? 'You sign in on the service’s own page. Worky keeps the sign-in encrypted on this computer, and agents never see it.'
+            ? 'You sign in on the service’s own page. Worky keeps the sign-in encrypted on this computer, and Worky never sees it.'
             : 'A public source: nothing to sign in to, and nothing about you is sent.'}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -220,7 +220,7 @@ function AddCustom() {
     const r = await window.worky.connectors.addCustom(name, url)
     setBusy(false)
     if (r.error) return setError(r.error)
-    toast({ title: `${r.ok?.server ?? (name || 'Connector')} is connected`, description: `${r.ok?.tools?.length ?? 0} tools are ready for your agents.`, tone: 'success' })
+    toast({ title: `${r.ok?.server ?? (name || 'Connector')} is connected`, description: `${r.ok?.tools?.length ?? 0} tools are ready for Worky.`, tone: 'success' })
     setOpen(false)
     setName('')
     setUrl('')
@@ -299,7 +299,7 @@ export function ConnectorsDialog() {
           <div className="min-w-0">
             <DialogTitle className="text-[18px] font-medium tracking-[-0.01em]">Connectors</DialogTitle>
             <DialogDescription className="mt-0.5 text-[13px]">
-              Let agents work in the apps you use. You sign in on each service’s own page; agents never see your sign-in.
+              Let Worky work in the apps you use. You sign in on each service’s own page; Worky never sees your sign-in.
             </DialogDescription>
           </div>
           <div className="relative mr-8 w-64 shrink-0">
@@ -349,7 +349,7 @@ export function ConnectorsDialog() {
               )}
               {filter === 'all' && !q && <AddCustom />}
               <p className="pb-2 text-[12px] leading-relaxed text-muted-foreground">
-                Claude Code, Codex and OpenCode can use connectors. When a request names a connected app, Worky gives it to one of them, and agents confirm before they change anything in it.
+                When a request names a connected app, Worky uses its tools, and confirms before it changes anything in it.
               </p>
             </div>
             )}

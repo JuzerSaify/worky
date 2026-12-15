@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Pencil, Plus, Trash2, X } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
 import type { MemoryItem } from '@shared/memory'
 import { useApp } from '@/store/app'
 import { followMemory, useMemory } from '@/store/memory'
@@ -25,7 +24,7 @@ export function ago(ts: number, now = Date.now()): string {
 }
 
 function who(m: MemoryItem): string {
-  return m.source === 'user' ? 'You' : m.agent ? PROVIDERS[m.agent].name : 'An agent'
+  return m.source === 'user' ? 'You' : 'Worky'
 }
 
 function MemoryRow({ m }: { m: MemoryItem }) {
@@ -186,7 +185,7 @@ export function MemorySettings() {
           </div>
           {projects.length === 0 ? (
             <div className="rounded-xl border border-dashed px-4 py-4 text-[13px] text-muted-foreground">
-              Project memories appear here as agents learn a project’s conventions. You can also add them from a project’s menu in the sidebar.
+              Project memories appear here as Worky learns a project’s conventions. You can also add them from a project’s menu in the sidebar.
             </div>
           ) : (
             <div className="space-y-4">

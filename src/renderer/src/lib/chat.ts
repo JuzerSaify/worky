@@ -1,4 +1,3 @@
-import { PROVIDERS } from '@shared/providers'
 import { useApp } from '@/store/app'
 import { agentOf, useThreads } from '@/store/threads'
 import { BOT_HUES, BOT_LOOKS, useBots } from '@/store/bots'
@@ -12,7 +11,7 @@ export function chatMarkdown(threadId: string): { name: string; text: string } |
     if (m.role === 'user') {
       lines.push('## You', '', m.text)
     } else {
-      const who = m.plan ? (PROVIDERS[m.plan.provider]?.name ?? 'Agent') : 'Agent'
+      const who = 'Worky'
       lines.push(`## ${who}`, '', m.text || (m.error ? `_${m.error}_` : '_No reply_'))
       if (m.changes?.length) lines.push('', `Changed: ${m.changes.map((c) => `\`${c.path}\``).join(', ')}`)
     }

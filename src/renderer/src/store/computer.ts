@@ -18,8 +18,10 @@ export const useComputer = create<ComputerStore>((set) => ({
   clear: () => set({ steps: [] })
 }))
 
-/** Share screen: a screenshot of the user's screen goes into the composer, ready to ask about. */
-export async function shareScreen(prompt?: string): Promise<void> {
-  const attachment = await window.worky.computer.capture()
-  window.dispatchEvent(new CustomEvent('worky:attach', { detail: { attachments: [attachment], text: prompt } }))
+/**
+ * Share screen: Worky reads the screen itself, as text through accessibility (DeepSeek doesn't
+ * see pictures), so this starts a request about the screen in the composer, ready to finish.
+ */
+export async function shareScreen(prompt = 'Read my screen and '): Promise<void> {
+  window.dispatchEvent(new CustomEvent('worky:attach', { detail: { attachments: [], text: prompt } }))
 }

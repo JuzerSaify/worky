@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { ProviderId } from '@shared/types'
 
 /**
  * Bots: persistent agents. A chat is disposable; a bot keeps one ongoing chat, its standing
@@ -23,7 +22,8 @@ export interface Bot {
   about: string
   /** Standing instructions every run gets. */
   instructions: string
-  provider: ProviderId | 'auto'
+  /** Which agent ran it, from before Worky had one agent. No longer used. */
+  provider?: string
   workspace: string | null
   schedule: BotSchedule
   /** "HH:MM", local time, for daily, weekday and weekly bots. */
@@ -52,7 +52,6 @@ export const EMPTY_BOT: BotDraft = {
   hue: 250,
   about: '',
   instructions: '',
-  provider: 'auto',
   workspace: null,
   schedule: 'off',
   time: '09:00',
@@ -69,7 +68,6 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
     hue: 70,
     about: 'Starts your day with where you left off and what to do next.',
     instructions: 'You are my morning briefer. Be short and concrete: at most 8 bullet points. Use what you remember about me and my projects.',
-    provider: 'auto',
     workspace: null,
     schedule: 'weekdays',
     time: '08:30',
@@ -83,7 +81,6 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
     hue: 155,
     about: 'Reviews uncommitted changes in your project for bugs.',
     instructions: 'You review code changes. Read the diff (git diff and git status), look for real bugs, risky edits and missing tests. Never change files: report findings, most important first, with file and line.',
-    provider: 'auto',
     workspace: null,
     schedule: 'off',
     time: '17:30',
@@ -97,7 +94,6 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
     hue: 290,
     about: 'Watches the web for news on topics you care about.',
     instructions: 'You are a research scout. Search the web, prefer primary sources, and always link them. Skip anything older than a week unless asked.',
-    provider: 'auto',
     workspace: null,
     schedule: 'weekly',
     time: '09:00',
@@ -111,7 +107,6 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
     hue: 200,
     about: 'Sorts your connected inbox and drafts the replies that matter.',
     instructions: 'You triage my inbox through connected apps. Group messages into Needs reply, FYI and Ignore. Draft replies but never send anything without asking me.',
-    provider: 'auto',
     workspace: null,
     schedule: 'weekdays',
     time: '09:00',
@@ -125,7 +120,6 @@ export const BOT_TEMPLATES: (BotDraft & { key: string })[] = [
     hue: 25,
     about: 'Checks your project for outdated or vulnerable packages.',
     instructions: 'You keep a project healthy. Check for outdated dependencies and known vulnerabilities with the project’s own tools. Suggest upgrades; never upgrade without asking.',
-    provider: 'auto',
     workspace: null,
     schedule: 'weekly',
     time: '10:00',

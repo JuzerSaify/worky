@@ -43,6 +43,27 @@ export function AgentBrowser() {
   const [nav, setNav] = useState({ back: false, forward: false })
   const [agent, setAgent] = useState<string | null>(null)
   const [size, setSize] = useState({ w: 400, h: 600 })
+  const browseTo = useApp((s) => s.browseTo)
+  useEffect(() => {
+    if (!browseTo) return
+    // The webview may still be attaching on first open: retry briefly.
+    let tries = 0
+    const t = setInterval(() => {
+      tries++
+      const el = ref.current
+      if (el) {
+        try {
+          void el.loadURL(browseTo.url).catch(() => {})
+          clearInterval(t)
+          return
+        } catch {
+          /* not ready */
+        }
+      }
+      if (tries > 20) clearInterval(t)
+    }, 100)
+    return () => clearInterval(t)
+  }, [browseTo])
 
   useEffect(() => {
     const el = ref.current

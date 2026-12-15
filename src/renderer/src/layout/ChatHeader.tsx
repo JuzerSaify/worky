@@ -1,14 +1,14 @@
 import { Ghost, PanelLeftClose, PanelRight, PanelRightClose, Play } from '@/components/icons'
 import { useApp } from '@/store/app'
-import { useThreads, activeRunFor, agentOf, lastPlanOf } from '@/store/threads'
+import { useThreads, activeRunFor } from '@/store/threads'
 import { useBots } from '@/store/bots'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BotTile } from '@/features/bots/BotTile'
-import { ChatAvatar } from '@/components/chat-avatar'
 import { useAgentMood } from '@/features/mascot/mood'
 import { cn, isMac, hotkey } from '@/lib/utils'
+import { ModePicker } from '@/components/pickers'
 import { runBot } from '@/lib/run'
 
 function IconTip({ label, kbd, children }: { label: string; kbd?: string; children: React.ReactElement }) {
@@ -44,8 +44,6 @@ export function ChatHeader() {
   const mood = useAgentMood(thread?.id ?? '__none__')
   const hasMessages = (thread?.messages.length ?? 0) > 0
   const home = view === 'chat' && !thread
-  const agent = useThreads((s) => (s.activeId ? agentOf(s.threads[s.activeId]) : undefined))
-  const last = useThreads((s) => (s.activeId ? lastPlanOf(s.threads[s.activeId]) : undefined))
   const aboutOpen = panelOpen && panelTab === 'agent'
   // Like tapping a contact's name: the chip opens who you're talking to.
   const toggleAbout = (e: React.MouseEvent<HTMLElement>) => {
@@ -72,6 +70,7 @@ export function ChatHeader() {
             </Button>
           </IconTip>
         )}
+        {view === 'chat' && !bot && <ModePicker variant="header" />}
         {thread?.private && (
           <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] text-muted-foreground">
             <Ghost className="size-3.5" /> Private
@@ -89,9 +88,12 @@ export function ChatHeader() {
           </IconTip>
         ) : view === 'chat' && hasMessages && thread ? (
           <IconTip label={aboutOpen ? 'Hide details' : 'About this chat'}>
-            <button className={cn(chip, 'transition-colors hover:bg-accent', aboutOpen && 'bg-accent')} onClick={toggleAbout} aria-pressed={aboutOpen}>
-              <ChatAvatar agent={agent} model={last?.model} label={last?.modelLabel} size={28} className="border-0 bg-muted" />
-              <span className="truncate">{thread.title}</span>
+            <button
+              className={cn('no-drag max-w-[min(420px,100%)] truncate rounded-lg px-2.5 py-1 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground', aboutOpen && 'bg-accent text-foreground')}
+              onClick={toggleAbout}
+              aria-pressed={aboutOpen}
+            >
+              {thread.title}
             </button>
           </IconTip>
         ) : null}
@@ -109,12 +111,13 @@ export function ChatHeader() {
             <button
               onClick={() => setPrivate(!privateMode)}
               aria-pressed={privateMode}
+              aria-label="Private chat"
               className={cn(
-                'no-drag flex h-9 items-center gap-1.5 rounded-full border px-4 text-[13.5px] font-medium transition-colors',
-                privateMode ? 'border-foreground bg-foreground text-background' : 'bg-card text-foreground/80 hover:bg-accent hover:text-foreground'
+                'no-drag flex size-9 items-center justify-center rounded-lg transition-colors [&_svg]:size-[18px]',
+                privateMode ? 'bg-foreground text-background' : 'text-foreground/70 hover:bg-accent hover:text-foreground'
               )}
             >
-              <Ghost className="size-4" /> Private
+              <Ghost />
             </button>
           </IconTip>
         )}

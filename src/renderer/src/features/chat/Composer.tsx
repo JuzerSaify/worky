@@ -4,7 +4,7 @@ import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
-import { AutonomyChip, ModePicker, WorkspaceMenu } from '@/components/pickers'
+import { AutonomyChip, WorkspaceMenu } from '@/components/pickers'
 import { ComposerTray } from './ComposerTray'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -137,7 +137,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
     window.addEventListener('worky:prefill', onPrefill)
     return () => window.removeEventListener('worky:prefill', onPrefill)
   }, [])
-  // Share screen (here, on the home screen or in the Screen tab) drops a screenshot in.
+  // Ask about my screen (here, on the home screen or in the Screen tab) starts the request.
   useEffect(() => {
     const onAttach = (e: Event) => {
       const { attachments, text: say } = (e as CustomEvent<{ attachments: Attachment[]; text?: string }>).detail ?? { attachments: [] }
@@ -311,7 +311,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'composer-card relative rounded-[26px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
+        'composer-card relative rounded-[28px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -427,8 +427,8 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
                 void shareScreen().catch((err) => toast({ title: 'Couldn’t capture your screen', description: String((err as Error)?.message ?? err), tone: 'danger' }))
               }
             >
-              <Monitor /> Share my screen
-              <span className="ml-auto text-[12px] text-muted-foreground">Screenshot</span>
+              <Monitor /> Ask about my screen
+              <span className="ml-auto text-[12px] text-muted-foreground">Reads it live</span>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => openSettings('connectors')}>
               <Plug /> Connectors
@@ -448,16 +448,16 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
               variant="ghost"
               size="icon"
               className="size-9 shrink-0 rounded-full text-foreground/65 hover:bg-accent hover:text-foreground"
-              aria-label="Share my screen"
+              aria-label="Ask about my screen"
               onClick={() => void shareScreen().catch((err) => toast({ title: 'Couldn’t capture your screen', description: String((err as Error)?.message ?? err), tone: 'danger' }))}
             >
               <Monitor className="size-[18px]" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Share my screen: attach a screenshot to ask about</TooltipContent>
+          <TooltipContent>Ask about my screen: Worky reads the open windows as text</TooltipContent>
         </Tooltip>
         <div className="flex-1" />
-        <ModePicker />
+
         {runningId && hasInput && (
           <Tooltip>
             <TooltipTrigger asChild>

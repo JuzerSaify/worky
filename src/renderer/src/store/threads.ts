@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { titleFromPrompt } from '@shared/composer'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, ProviderId, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
+import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -82,8 +82,9 @@ export interface Thread {
   /** A private chat: never saved, gone once you leave it, and kept out of memory. */
   private?: boolean
   mode: WorkMode
-  sessions: Partial<Record<ProviderId, string>>
-  lastProvider?: ProviderId
+  /** From before Worky had one agent: each agent's session. No longer used. */
+  sessions: Record<string, string>
+  lastProvider?: string
   /** Actions the user chose to always allow in this chat (permission rules). */
   allowRules?: string[]
   artifacts?: Record<string, Artifact>
@@ -339,9 +340,17 @@ export const useThreads = create<ThreadState>()(
                 }
                 break
               }
-              case 'session':
-                t.sessions[e.provider] = e.sessionId
+              case 'retract': {
+                // Worky's fact check found problems in the answer: the corrected one replaces it.
+                let removed = ''
+                while (m.parts.length && (m.parts[m.parts.length - 1].kind === 'text' || m.parts[m.parts.length - 1].kind === 'thinking')) {
+                  const p = m.parts.pop()!
+                  if (p.kind === 'text') removed = p.text + removed
+                }
+                if (removed && m.text.endsWith(removed)) m.text = m.text.slice(0, m.text.length - removed.length)
+                else if (removed) m.text = m.text.replace(removed, '')
                 break
+              }
               case 'usage':
                 m.usage = {
                   inputTokens: e.inputTokens ?? m.usage?.inputTokens,
@@ -448,7 +457,7 @@ export function lastPlanOf(t: Thread | undefined): RunPlan | undefined {
 }
 
 /** The agent that last answered in a chat: its avatar, and what the About panel shows. */
-export function agentOf(t: Thread | undefined): ProviderId | undefined {
+export function agentOf(t: Thread | undefined): string | undefined {
   if (!t) return undefined
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const p = t.messages[i].plan?.provider

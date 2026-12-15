@@ -170,3 +170,14 @@ describe('agent plans', async () => {
     expect(parsePlan({ input: '{}', output: '' })).toEqual([])
   })
 })
+
+import { stepTarget } from '../src/shared/steps'
+describe('stepTarget', () => {
+  it('finds the file or page a step acted on', () => {
+    expect(stepTarget({ name: 'Read', input: JSON.stringify({ file_path: '/a/b.ts' }) })).toEqual({ file: '/a/b.ts' })
+    expect(stepTarget({ name: 'WebFetch', input: JSON.stringify({ url: 'https://x.dev/p' }) })).toEqual({ url: 'https://x.dev/p' })
+    expect(stepTarget({ name: 'Glob', input: JSON.stringify({ path: 'src', pattern: '**/*.ts' }) })).toEqual({})
+    expect(stepTarget({ name: 'Bash', input: 'ls -la' })).toEqual({})
+    expect(stepTarget({ name: 'Read', input: JSON.stringify({ file_path: 'src/*.ts' }) })).toEqual({})
+  })
+})

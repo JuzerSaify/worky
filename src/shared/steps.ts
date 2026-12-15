@@ -92,8 +92,51 @@ export function humanTool(tool: string): string {
 }
 
 /** A step's plain name, also for steps saved before a tool had one ("read_file" → "Read file"). */
+/** Worky's own tools, by the plain names the work log shows. */
+export const WORKY_NAMES: Record<string, string> = {
+  computer_observe: 'Read the screen',
+  computer_find: 'Find on screen',
+  computer_read: 'Read text on screen',
+  computer_click: 'Click on screen',
+  computer_set_value: 'Fill in',
+  computer_type: 'Type on screen',
+  computer_key: 'Press keys',
+  computer_scroll: 'Scroll on screen',
+  computer_open: 'Open',
+  computer_focus: 'Switch window',
+  computer_wait: 'Wait',
+  computer_screenshot: 'Look at the screen',
+  computer_shot: 'Look at the screen',
+  browser_search: 'Search the web',
+  browser_navigate: 'Open page',
+  browser_snapshot: 'Inspect page',
+  browser_read: 'Read page',
+  browser_find: 'Find on page',
+  browser_click: 'Click',
+  browser_type: 'Type',
+  browser_fill_form: 'Fill form',
+  browser_select_option: 'Choose option',
+  browser_hover: 'Hover',
+  browser_press: 'Press key',
+  browser_scroll: 'Scroll',
+  browser_wait_for: 'Wait for page',
+  browser_screenshot: 'Screenshot',
+  browser_back: 'Go back',
+  browser_forward: 'Go forward',
+  browser_reload: 'Reload page',
+  browser_ask_user: 'Handed you the browser',
+  worky_open_file: 'Show file',
+  worky_notify: 'Notify',
+  worky_artifact: 'Publish artifact',
+  worky_remember: 'Saved to memory'
+}
+
 export function plainToolName(name: string): string {
   if (TOOL_NAMES[name]) return TOOL_NAMES[name]
+  if (WORKY_NAMES[name]) return WORKY_NAMES[name]
+  // Older chats name Worky's tools as MCP tools ("mcp__worky__computer_open").
+  const worky = /^mcp__worky__(.+)$/.exec(name)
+  if (worky) return plainToolName(worky[1])
   return /^[a-z]+(_[a-z]+)+$|^[a-z]+([A-Z][a-z]+)+$/.test(name) ? humanTool(name) : name
 }
 
@@ -106,6 +149,7 @@ export type StepKind =
   | 'list'
   | 'web'
   | 'browser'
+  | 'screen'
   | 'plan'
   | 'agent'
   | 'memory'
@@ -171,23 +215,23 @@ const VERBS: Record<string, Verb> = {
   'Ask you': v('notify', 'Asking you', 'Asked you', 'text'),
   'Generate image': v('artifact', 'Generating an image', 'Generated an image', 'text'),
   // Computer use
-  'Read the screen': v('browser', 'Reading the screen', 'Read the screen', 'none'),
-  'Find on screen': v('browser', 'Looking for', 'Found', 'query'),
-  'Read text on screen': v('browser', 'Reading the text on screen', 'Read the text on screen', 'none'),
-  'Fill in': v('browser', 'Filling in', 'Filled in', 'query'),
+  'Read the screen': v('screen', 'Reading the screen', 'Read the screen', 'none'),
+  'Find on screen': v('screen', 'Looking for', 'Found', 'query'),
+  'Read text on screen': v('screen', 'Reading the text on screen', 'Read the text on screen', 'none'),
+  'Fill in': v('screen', 'Filling in', 'Filled in', 'query'),
   // Older chats (0.9.0) used screenshots.
-  'Look at the screen': v('browser', 'Looking at the screen', 'Looked at the screen', 'none'),
-  'Zoom in on the screen': v('browser', 'Zooming in', 'Zoomed in on the screen', 'none'),
-  'Read window controls': v('browser', 'Reading the window', 'Read the window', 'none'),
-  'Click on screen': v('browser', 'Clicking', 'Clicked', 'text'),
-  'Move the mouse': v('browser', 'Pointing at', 'Pointed at', 'text'),
-  Drag: v('browser', 'Dragging', 'Dragged', 'none'),
-  'Type on screen': v('browser', 'Typing', 'Typed', 'query'),
-  'Press keys': v('browser', 'Pressing', 'Pressed', 'text'),
-  'Scroll on screen': v('browser', 'Scrolling', 'Scrolled', 'none'),
-  Open: v('browser', 'Opening', 'Opened', 'text'),
-  'Switch window': v('browser', 'Switching to', 'Switched to', 'text'),
-  Wait: v('browser', 'Waiting for', 'Waited for', 'text')
+  'Look at the screen': v('screen', 'Looking at the screen', 'Looked at the screen', 'none'),
+  'Zoom in on the screen': v('screen', 'Zooming in', 'Zoomed in on the screen', 'none'),
+  'Read window controls': v('screen', 'Reading the window', 'Read the window', 'none'),
+  'Click on screen': v('screen', 'Clicking', 'Clicked', 'text'),
+  'Move the mouse': v('screen', 'Pointing at', 'Pointed at', 'text'),
+  Drag: v('screen', 'Dragging', 'Dragged', 'none'),
+  'Type on screen': v('screen', 'Typing', 'Typed', 'query'),
+  'Press keys': v('screen', 'Pressing', 'Pressed', 'text'),
+  'Scroll on screen': v('screen', 'Scrolling', 'Scrolled', 'none'),
+  Open: v('screen', 'Opening', 'Opened', 'text'),
+  'Switch window': v('screen', 'Switching to', 'Switched to', 'text'),
+  Wait: v('screen', 'Waiting for', 'Waited for', 'text')
 }
 
 export interface StepView {
@@ -289,6 +333,7 @@ export function summarizeSteps(steps: Array<{ name: string; title?: string; stat
   let searches = 0
   let web = 0
   let browser = 0
+  let screen = 0
   const apps = new Set<string>()
   let other = 0
   for (const s of steps) {
@@ -301,6 +346,7 @@ export function summarizeSteps(steps: Array<{ name: string; title?: string; stat
     else if (d.kind === 'search' || d.kind === 'list') searches++
     else if (d.kind === 'web') web++
     else if (d.kind === 'browser') browser++
+    else if (d.kind === 'screen') screen++
     else if (d.kind === 'app') apps.add(s.connector ? (appName?.(s.connector) ?? d.where ?? s.connector) : (d.where ?? 'an app'))
     else other++
   }
@@ -311,6 +357,7 @@ export function summarizeSteps(steps: Array<{ name: string; title?: string; stat
     const list = [...apps]
     parts.push(`used ${list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list[0]}, ${list[1]} and ${list.length - 2} more`}`)
   }
+  if (screen) parts.push(`took ${plural(screen, 'step')} on your screen`)
   if (browser) parts.push(`took ${plural(browser, 'step')} in the browser`)
   if (commands) parts.push(`ran ${plural(commands, 'command')}`)
   if (files.read.size) parts.push(`read ${plural(files.read.size, 'file')}`)
@@ -351,4 +398,25 @@ export function parsePlan(t: { input?: string; output?: string }): PlanItem[] {
   // Codex marks nothing as in progress: the first open item is the one being worked on.
   const firstOpen = lines.findIndex((l) => l.status === 'todo')
   return lines.map((l, i) => (i === firstOpen ? { ...l, status: 'active' as const } : l))
+}
+
+/** Where a step points, so it can be opened: a file in the Files panel, a page in the browser. */
+export interface StepTarget {
+  file?: string
+  url?: string
+}
+
+/** The file or page a step acted on, from its input (JSON or plain text). */
+export function stepTarget(tool: { name: string; input?: string }): StepTarget {
+  let args: Record<string, unknown> = {}
+  try {
+    const parsed = tool.input ? JSON.parse(tool.input) : {}
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed as Record<string, unknown>
+  } catch {
+    /* plain text input */
+  }
+  const str = (k: string) => (typeof args[k] === 'string' && (args[k] as string).trim() ? (args[k] as string).trim() : undefined)
+  const url = str('url') ?? (tool.input && /^https?:\/\/\S+$/.test(tool.input.trim()) ? tool.input.trim() : undefined)
+  const file = str('file_path') ?? str('filePath') ?? str('notebook_path') ?? (/^(read|write|edit|ls)$/i.test(plainToolName(tool.name)) ? str('path') : undefined)
+  return { ...(file && !/[*?]/.test(file) ? { file } : {}), ...(url && /^https?:\/\//i.test(url) ? { url } : {}) }
 }

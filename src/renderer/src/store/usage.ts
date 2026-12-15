@@ -15,7 +15,7 @@ export const useUsage = create<UsageStore>((set) => ({
   async refresh() {
     set({ refreshing: true })
     try {
-      set({ snap: await window.worky.usage.refresh() })
+      set({ snap: await window.worky.usage.get() })
     } finally {
       set({ refreshing: false })
     }

@@ -1,4 +1,3 @@
-import type { ProviderId } from '@shared/types'
 import { ModelIcon } from '@/components/model-icon'
 import { MessageSquare } from '@/components/icons'
 import { cn } from '@/lib/utils'
@@ -7,7 +6,7 @@ import { cn } from '@/lib/utils'
  * A chat's face: the mark of the model that last answered, on a quiet circle. Only Worky and bots
  * are the mascot, so a list of chats never reads as a list of bots.
  */
-export function ChatAvatar({ agent, model, label, size = 38, className }: { agent?: ProviderId | null; model?: string; label?: string; size?: number; className?: string }) {
+export function ChatAvatar({ agent, model, label, size = 38, className }: { agent?: string | null; model?: string; label?: string; size?: number; className?: string }) {
   return (
     <span
       aria-hidden

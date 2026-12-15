@@ -1,6 +1,4 @@
 import { useMemo, type ReactNode } from 'react'
-import { PROVIDERS } from '@shared/providers'
-import type { ProviderId } from '@shared/types'
 import { ArrowDownToLine, CircleCheck, CircleX, FolderTree, Layers, Pause, Pencil, Pin, PinOff, Play, Robot, Square } from '@/components/icons'
 import { ChatAvatar } from '@/components/chat-avatar'
 import { ModelIcon, modelName } from '@/components/model-icon'
@@ -150,12 +148,12 @@ export function AboutTab() {
       <div className="flex h-full flex-col items-center justify-center px-8 text-center">
         <Mascot size={96} mood={mood} />
         <h3 className="mt-3 text-[15px] font-medium">Start a chat</h3>
-        <p className="mt-1 max-w-[260px] text-[13px] text-muted-foreground">Who's working on it, what they did and what it cost shows up here.</p>
+        <p className="mt-1 max-w-[260px] text-[13px] text-muted-foreground">What Worky did, how it went and what it used shows up here.</p>
       </div>
     )
   }
 
-  const agent: ProviderId | undefined = agentOf(thread)
+  const agent = agentOf(thread)
   const running = Boolean(activeRunFor(thread))
   const autonomy = settings ? AUTONOMY_CHIP[settings.autonomy] : undefined
   const recent = facts.replies.slice(-6).reverse()
@@ -167,7 +165,7 @@ export function AboutTab() {
           {bot ? <BotTile bot={bot} size={96} tile={false} live mood={mood} /> : <ChatAvatar agent={agent} model={facts.modelId} label={facts.model} size={72} />}
           <h2 className="mt-3 line-clamp-2 text-[19px] leading-tight font-semibold tracking-[-0.01em]">{bot ? bot.name : thread.title}</h2>
           <p className="mt-1 line-clamp-2 text-[13px] text-muted-foreground">
-            {bot ? bot.about || scheduleLabel(bot) : agent ? `Chat with ${modelName(agent, facts.model)}` : 'Chat'}
+            {bot ? bot.about || scheduleLabel(bot) : agent ? `Chat with ${modelName(agent, facts.model, facts.modelId)}` : 'Chat'}
           </p>
           <Status thread={thread} bot={bot} />
         </div>
@@ -203,11 +201,10 @@ export function AboutTab() {
             {agent ? (
               <>
                 <ModelIcon provider={agent} model={facts.modelId} label={facts.model} size={16} />
-                <span className="truncate">{modelName(agent, facts.model)}</span>
-                <span className="truncate text-muted-foreground">via {PROVIDERS[agent].name}</span>
+                <span className="truncate">{modelName(agent, facts.model, facts.modelId)}</span>
               </>
             ) : (
-              <span className="text-muted-foreground">Auto picks one</span>
+              <span className="text-muted-foreground">DeepSeek</span>
             )}
           </Row>
           <Row label="Project">{thread.workspace ? folder(thread.workspace) : <span className="text-muted-foreground">No project</span>}</Row>

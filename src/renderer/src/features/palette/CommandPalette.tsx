@@ -97,8 +97,8 @@ export function CommandPalette() {
           <CommandItem onSelect={run(() => app.openSettings())}>
             <Settings /> Settings <CommandShortcut>{hotkey(',')}</CommandShortcut>
           </CommandItem>
-          <CommandItem onSelect={run(() => app.openSettings('models'))}>
-            <SlidersHorizontal /> Models & effort
+          <CommandItem onSelect={run(() => app.openSettings('agent'))}>
+            <SlidersHorizontal /> Agent & model
           </CommandItem>
           <CommandItem onSelect={run(() => void app.update({ theme: 'light' }))}>
             <Sun /> Light theme

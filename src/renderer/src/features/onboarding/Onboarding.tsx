@@ -1,16 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Bot, CircleCheck, Compass, ExternalLink, Folder, FolderOpen, History, Layers, RefreshCw, ShieldCheck } from '@/components/icons'
-import { EFFORT_META, PROVIDERS } from '@shared/providers'
-import { EFFORT_LEVELS, PROVIDER_IDS, type Autonomy, type EffortMode, type ProviderId, type ThemePref } from '@shared/types'
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, Compass, Folder, FolderOpen, History, Monitor, ShieldCheck } from '@/components/icons'
+import { EFFORT_META } from '@shared/models'
+import { EFFORT_LEVELS, type Autonomy, type EffortMode, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
-import { Logo, ProviderIcon, ProviderTile, UserAvatar } from '@/components/brand'
+import { Logo, ProviderTile, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Kbd } from '@/components/ui/kbd'
-import { OptionCard, Segmented, Spinner } from '@/components/form'
+import { OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
-import { DeepSeekKey, InstallCommand, StatusBadge } from '@/components/providers'
+import { DeepSeekKey } from '@/components/providers'
 import { Mascot } from '@/features/mascot/Mascot'
 import { ThemeCards } from '../settings/SettingsDialog'
 import { cn, isMac, hotkey, shortPath } from '@/lib/utils'
@@ -41,20 +41,15 @@ function Feature({ icon, title, children }: { icon: ReactNode; title: string; ch
 export function Onboarding() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
-  const providers = useApp((s) => s.providers)
-  const scan = useApp((s) => s.scan)
-  const scanning = useApp((s) => s.scanning)
+  const key = useApp((s) => s.deepseek)
 
   const [step, setStep] = useState(0)
   const [name, setName] = useState(settings.userName)
-  const [provider, setProvider] = useState<ProviderId | 'auto'>(settings.defaultProvider)
   const [effort, setEffort] = useState<EffortMode>(settings.effort)
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy)
   const [workspace, setWorkspace] = useState<string | null>(settings.workspace)
   const [theme, setTheme] = useState<ThemePref>(settings.theme)
 
-  const installed = PROVIDER_IDS.filter((id) => providers[id]?.installed)
-  const checked = PROVIDER_IDS.every((id) => providers[id] !== undefined)
   const last = step === STEPS - 1
 
   useEffect(() => {
@@ -63,7 +58,7 @@ export function Onboarding() {
 
   const next = async () => {
     if (step === 1) await update({ userName: name.trim() })
-    if (step === 3) await update({ defaultProvider: provider, effort, autonomy })
+    if (step === 3) await update({ effort, autonomy })
     if (step === 4) await update({ workspace })
     if (last) return void update({ onboarded: true })
     setStep((s) => s + 1)
@@ -97,29 +92,30 @@ export function Onboarding() {
             <>
               <Mascot size={84} mood="hello" className="-ml-2" />
               <h1 className="mt-6 text-[36px] leading-[1.08] font-semibold tracking-[-0.035em]">
-                One agent for code
+                One agent that does
                 <br />
-                and everything else.
+                the work, for real.
               </h1>
               <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-                Hi, I’m Worky. I run on the Claude Code, Codex, Antigravity and OpenCode plans you already pay for, or on DeepSeek with your API key, and I keep an eye on what needs you next.
+                Hi, I’m Worky. I run on DeepSeek with my own tools for files, the terminal, the web and your desktop apps, and I only tell you what I actually checked.
               </p>
               <div className="mt-10 space-y-6">
-                <Feature icon={<Bot />} title="Picks the right agent for every task">
-                  It reads each request and chooses the agent and effort that fit: quick for simple asks, deep for hard ones. It can browse the web in its own browser too.
+                <Feature icon={<Bot />} title="Thinks as hard as the task needs">
+                  Quick answers for simple asks, step-by-step reasoning for hard ones. Every step it takes shows in the chat, and you can open any of them.
                 </Feature>
-                <Feature icon={<Layers />} title="Shows its work as artifacts">
-                  Pages, apps, diagrams, documents and tables render live beside the chat, with every version kept.
+                <Feature icon={<ShieldCheck />} title="Grounded, not guessed">
+                  Before you see a reply, Worky checks its claims against what its tools returned, and corrects anything it can’t back up.
+                </Feature>
+                <Feature icon={<Monitor />} title="Works in your apps, live">
+                  It reads the windows on your screen as text through accessibility, clicks and types by element, and sees what changed after each action.
                 </Feature>
                 <Feature icon={<History />} title="Every change can be undone">
-                  Worky snapshots your folder before each run, so you can review or undo anything an agent changed.
+                  Worky snapshots your folder before each run, so you can review or undo anything it changed.
                 </Feature>
                 <Feature icon={<Compass />} title="Looks ahead for you">
                   The home screen shows what needs your OK, runs to pick up, changes to review and ideas for what’s next.
                 </Feature>
-                <Feature icon={<ShieldCheck />} title="Runs on your machine">
-                  Agents run locally through the CLIs you’re signed in to. A DeepSeek key stays encrypted on this computer.
-                </Feature>
+
               </div>
             </>
           )}
@@ -138,76 +134,33 @@ export function Onboarding() {
 
           {step === 2 && (
             <>
-              <Heading title="Connect your agents" description="Sign in to the CLIs you already pay for, or paste a DeepSeek API key to start right away with nothing to install." />
-              <div className="mb-3 flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">{checked ? `${installed.length} of ${PROVIDER_IDS.length} found on this computer` : 'Looking for agents…'}</span>
-                <Button size="sm" variant="outline" onClick={() => void scan()} disabled={scanning}>
-                  <RefreshCw className={cn(scanning && 'animate-spin')} /> Check again
-                </Button>
+              <Heading title="Connect DeepSeek" description="Worky thinks with DeepSeek. Paste an API key and you’re ready, with nothing else to install." />
+              <div className="rounded-2xl border bg-card p-5">
+                <div className="mb-4 flex items-center gap-3">
+                  <ProviderTile size={38} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">DeepSeek</div>
+                    <div className="truncate text-xs text-muted-foreground">Fast answers and step-by-step thinking, both with tools</div>
+                  </div>
+                  {key?.hasKey && <span className="rounded-full bg-success/12 px-2.5 py-0.5 text-[11.5px] font-medium text-success">Connected</span>}
+                </div>
+                <DeepSeekKey />
               </div>
-              <div className="divide-y rounded-2xl border bg-card">
-                {PROVIDER_IDS.map((id) => {
-                  const st = providers[id]
-                  return (
-                    <div key={id} className="p-4">
-                      <div className="flex items-center gap-3">
-                        <ProviderTile id={id} size={38} />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium">{PROVIDERS[id].name}</div>
-                          <div className="truncate text-xs text-muted-foreground">{PROVIDERS[id].vendor} · {PROVIDERS[id].strengths[0]}</div>
-                        </div>
-                        {st === undefined || scanning ? <Spinner /> : <StatusBadge id={id} />}
-                      </div>
-                      {id === 'deepseek' && st !== undefined && !scanning && (
-                        <div className="mt-3 pl-[50px]">
-                          <DeepSeekKey />
-                        </div>
-                      )}
-                      {id !== 'deepseek' && st && !st.installed && !scanning && (
-                        <div className="mt-3 space-y-2 pl-[50px]">
-                          <InstallCommand id={id} />
-                          <button onClick={() => window.worky.shell.openExternal(PROVIDERS[id].docsUrl)} className="flex items-center gap-1 text-xs font-medium hover:underline">
-                            Setup guide <ExternalLink className="size-3" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-              {checked && installed.length === 0 && (
-                <p className="mt-4 text-sm text-muted-foreground">No agents yet — that’s fine. You can finish setup and connect one later in Settings.</p>
-              )}
+              {!key?.hasKey && <p className="mt-4 text-sm text-muted-foreground">You can skip this and add a key later in Settings → Agent.</p>}
             </>
           )}
 
           {step === 3 && (
             <>
-              <Heading title="How should Worky work?" description="The recommended defaults let the super-agent pick the model and effort for each task." />
-              <div className="mb-3 text-sm font-medium">Model</div>
-              <div className="grid grid-cols-2 gap-2">
-                <OptionCard
-                  selected={provider === 'auto'}
-                  onClick={() => setProvider('auto')}
-                  icon={<Logo size={20} />}
-                  title="Auto"
-                  badge={<Badge variant="secondary">Recommended</Badge>}
-                  description="Best agent for each task"
-                  className="col-span-2"
-                />
-                {installed.map((id) => (
-                  <OptionCard key={id} selected={provider === id} onClick={() => setProvider(id)} icon={<ProviderIcon id={id} size={18} />} title={PROVIDERS[id].name} description={PROVIDERS[id].strengths[0]} />
-                ))}
-              </div>
-
-              <div className="mt-8 mb-3 text-sm font-medium">Effort</div>
+              <Heading title="How should Worky work?" description="The recommended defaults let Worky decide how hard to think for each task." />
+              <div className="mb-3 text-sm font-medium">Effort</div>
               <Segmented<EffortMode>
                 value={effort}
                 onChange={setEffort}
-                options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].short }))]}
+                options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].label }))]}
               />
               <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-                {effort === 'auto' ? 'Recommended. Simple questions get low effort; complex builds and hard bugs get high or extra high.' : EFFORT_META[effort].description}
+                {effort === 'auto' ? 'Recommended. Simple questions get a fast answer; complex builds and hard bugs get deep thinking.' : EFFORT_META[effort].description}
               </p>
 
               <div className="mt-8 mb-3 text-sm font-medium">Permissions</div>
@@ -229,7 +182,7 @@ export function Onboarding() {
 
           {step === 4 && (
             <>
-              <Heading title="Choose a workspace" description="Agents work inside this folder, and you can browse it in the Files panel. You can skip this and pick one later." />
+              <Heading title="Choose a workspace" description="Worky works inside this folder, and you can browse it in the Files panel. You can skip this and pick one later." />
               <div className="flex items-center gap-3 rounded-2xl border bg-card p-4">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
                   <Folder className="size-5 text-muted-foreground" />
@@ -261,15 +214,7 @@ export function Onboarding() {
               <div className="mt-8 divide-y rounded-2xl border bg-card">
                 {(
                   [
-                    ['Agents', installed.length ? (
-                      <span className="flex items-center gap-2">
-                        {installed.map((id) => (
-                          <ProviderIcon key={id} id={id} size={16} />
-                        ))}
-                        <span className="ml-1">{installed.length} connected</span>
-                      </span>
-                    ) : 'None yet'],
-                    ['Model', provider === 'auto' ? 'Auto' : PROVIDERS[provider].name],
+                    ['Agent', key?.hasKey ? 'DeepSeek connected' : 'Add a DeepSeek key in Settings'],
                     ['Effort', effort === 'auto' ? 'Auto' : EFFORT_META[effort].label],
                     ['Permissions', AUTONOMY_META[autonomy].label],
                     ['Workspace', workspace ? shortPath(workspace, 36) : 'Home folder']

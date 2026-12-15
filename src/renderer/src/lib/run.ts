@@ -1,24 +1,22 @@
-import type { Attachment, EffortMode, HistoryEntry, ProviderId } from '@shared/types'
+import type { Attachment, EffortMode, HistoryEntry } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useBots, type Bot } from '@/store/bots'
 import { useThreads, type Message } from '@/store/threads'
 
-/** The chat so far, condensed for an agent that joins it: recent turns first to fit, oldest first in order. */
-export function historyFor(messages: Message[], budget = 16_000): HistoryEntry[] {
+/** The chat so far for the agent: recent turns first to fit, oldest first in order. */
+export function historyFor(messages: Message[], budget = 48_000): HistoryEntry[] {
   const out: HistoryEntry[] = []
   let used = 0
   for (const m of [...messages].reverse()) {
     const attached = m.attachments?.length ? `\n(Attached: ${m.attachments.map((a) => a.path).join(', ')})` : ''
     const text = m.text.trim() + attached
     if (!text && !m.changes?.length) continue
-    const clipped = text.length > 2400 ? `${text.slice(0, 1600)}\n…\n${text.slice(-700)}` : text
+    const clipped = text.length > 6000 ? `${text.slice(0, 4200)}\n…\n${text.slice(-1500)}` : text
     used += clipped.length
     if (used > budget && out.length) break
     out.push({
       role: m.role,
       text: clipped,
-      agent: m.role === 'assistant' ? m.plan?.provider : undefined,
-      local: m.role === 'assistant' && m.plan?.local ? true : undefined,
       files: m.changes?.length ? m.changes.filter((f) => !m.undone?.includes(f.path)).map((f) => f.path).slice(0, 30) : undefined
     })
   }
@@ -73,7 +71,7 @@ export function attachmentContext(atts: Attachment[], root?: string | null): str
 }
 
 /** Sends a prompt through the Worky super-agent, creating a task if none is open. */
-export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; provider?: ProviderId; effort?: EffortMode } = {}) {
+export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; effort?: EffortMode } = {}) {
   const typed = text.trim()
   const shown = typed || (attachments.some((a) => a.image) ? 'What’s in this image?' : attachments.length ? 'Take a look at these files.' : '')
   if (!shown) return
@@ -85,7 +83,6 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
     target && store.threads[target] ? target : store.create({ workspace: settings.workspace, mode: settings.workMode, private: useApp.getState().privateMode })
   const thread = useThreads.getState().threads[threadId]
   const bot = thread.botId ? useBots.getState().bots[thread.botId] : undefined
-  const provider = opts.provider ?? (bot && bot.provider !== 'auto' ? bot.provider : settings.defaultProvider)
   const { runId } = useThreads.getState().addTurn(threadId, shown, attachments)
   const prompt = shown + attachmentContext(attachments, thread.workspace ?? settings.workspace)
   const prev = [...thread.messages].reverse().find((m) => m.role === 'assistant' && m.plan)?.plan
@@ -94,13 +91,10 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       runId,
       threadId,
       prompt,
-      provider,
       effort: opts.effort ?? settings.effort,
       autonomy: settings.autonomy,
       workMode: settings.workMode,
       cwd: thread.workspace,
-      sessions: thread.sessions,
-      lastProvider: provider === 'auto' ? thread.lastProvider : undefined,
       lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools, computerUse: prev.computerUse } : undefined,
       allowRules: thread.allowRules,
       history: historyFor(thread.messages),
@@ -114,16 +108,13 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
   }
 }
 
-/**
- * Ask again. "Try again" replaces the last reply; asking another agent keeps it, so the two
- * answers sit side by side (and the second agent sees the first).
- */
-export function retryLast(threadId: string, provider?: ProviderId, opts: { keep?: boolean } = {}) {
+/** Ask again, replacing the last reply; optionally thinking harder this time. */
+export function retryLast(threadId: string, opts: { effort?: EffortMode; keep?: boolean } = {}) {
   const thread = useThreads.getState().threads[threadId]
   const lastUser = [...(thread?.messages ?? [])].reverse().find((m) => m.role === 'user')
   if (!lastUser) return
   if (!opts.keep) useThreads.getState().truncateFrom(threadId, lastUser.id)
-  void sendPrompt(lastUser.text, lastUser.attachments, { threadId, provider })
+  void sendPrompt(lastUser.text, lastUser.attachments, { threadId, effort: opts.effort })
 }
 
 /** A run ended: send the follow-up queued in its chat, if any. */

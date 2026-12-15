@@ -9,6 +9,9 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CircleX,
+  Copy,
+  Check,
+  ExternalLink,
   FilePen,
   FilePlus,
   FileText,
@@ -21,6 +24,7 @@ import {
   ListTodo,
   MousePointer2,
   MousePointerClick,
+  Monitor,
   RotateCw,
   ScanSearch,
   Search,
@@ -32,7 +36,7 @@ import {
   Wrench
 } from '@/components/icons'
 import { appById } from '@shared/apps'
-import { describeStep, parsePlan, plainToolName, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
+import { describeStep, parsePlan, plainToolName, stepTarget, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
 import { PlanMark } from './ComposerTray'
 import { useConnectors } from '@/store/connectors'
 import { useApp } from '@/store/app'
@@ -73,6 +77,7 @@ const KIND_ICONS: Record<StepKind, ReactNode> = {
   list: <FolderSearch />,
   web: <Globe />,
   browser: <Globe />,
+  screen: <Monitor />,
   plan: <ListTodo />,
   agent: <Bot />,
   memory: <Brain />,
@@ -124,6 +129,52 @@ function stepTime(t: ToolCall): string | null {
   return ms >= 1500 ? formatDuration(ms) : null
 }
 
+/** Small actions on a finished step: open what it touched, copy what it returned. */
+function StepActions({ tool, root }: { tool: ToolCall; root?: string | null }) {
+  const showFile = useApp((s) => s.showFile)
+  const openInBrowser = useApp((s) => s.openInBrowser)
+  const [copied, setCopied] = useState(false)
+  if (tool.status === 'running') return null
+  const target = stepTarget(tool)
+  if (target.file && root && !/^([a-zA-Z]:[\\/]|[\\/]|~)/.test(target.file)) target.file = `${root.replace(/[\\/]+$/, '')}/${target.file}`
+  const text = tool.output || tool.input
+  const btn = 'flex size-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground [&_svg]:size-3.5'
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation()
+    fn()
+  }
+  return (
+    <span className="flex shrink-0 items-center opacity-0 transition-opacity group-hover/step:opacity-100 group-focus-within/step:opacity-100">
+      {target.file && tool.status === 'done' && (
+        <span role="button" tabIndex={0} title="Open file" aria-label="Open file" className={btn} onClick={stop(() => showFile(target.file!))}>
+          <FileText />
+        </span>
+      )}
+      {target.url && (
+        <span role="button" tabIndex={0} title="Open page in the browser" aria-label="Open page" className={btn} onClick={stop(() => openInBrowser(target.url!))}>
+          <ExternalLink />
+        </span>
+      )}
+      {text && (
+        <span
+          role="button"
+          tabIndex={0}
+          title={tool.output ? 'Copy result' : 'Copy input'}
+          aria-label="Copy"
+          className={btn}
+          onClick={stop(() => {
+            void navigator.clipboard.writeText(text)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1200)
+          })}
+        >
+          {copied ? <Check /> : <Copy />}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
   const [open, setOpen] = useState(false)
   const view = describeStep(tool, root)
@@ -147,6 +198,7 @@ function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
         <StepText view={view} className={cn('min-w-0', detail && 'group-hover/step:[&>span:first-child]:text-foreground')} />
         {failed && <span className="shrink-0 text-[12px] text-destructive/85">Failed</span>}
         <span className="flex-1" />
+        <StepActions tool={tool} root={root} />
         {time && <span className="shrink-0 text-[11.5px] text-muted-foreground/70 tabular-nums">{time}</span>}
         {detail && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />}
       </button>
@@ -240,23 +292,23 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
 
   const icon = running ? <Spinner className="size-3.5" /> : hasTools ? <Wrench /> : <Lightbulb />
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className={cn('rise-in w-fit max-w-[80%] min-w-0 rounded-2xl border bg-card', open && 'w-[80%]')}>
-      <CollapsibleTrigger className="group flex h-10 w-full max-w-full items-center gap-2.5 px-3.5 text-left text-[13.5px] text-muted-foreground transition-colors hover:text-foreground">
+    <Collapsible open={open} onOpenChange={setOpen} className="rise-in w-full min-w-0">
+      <CollapsibleTrigger className="group flex h-8 max-w-full items-center gap-2 rounded-lg text-left text-[14px] text-muted-foreground transition-colors hover:text-foreground">
         <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-[15px]">{icon}</span>
         <span className="flex min-w-0 flex-1">{label}</span>
         {apps.length > 0 && (
           <span className="flex shrink-0 items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
             {apps.slice(0, 4).map((id) => (
-              <span key={id} className="rounded-[5px] ring-2 ring-card">
+              <span key={id} className="rounded-[5px] ring-2 ring-background">
                 <AppMark id={id} />
               </span>
             ))}
           </span>
         )}
-        {(hasTools || steps.length > 0) && <ChevronRight className={cn('ml-2 size-4 shrink-0 transition-transform', open && 'rotate-90')} />}
+        {(hasTools || steps.length > 0) && <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="mx-3.5 mb-2.5 border-t border-border/70 pt-1.5">
+        <div className="mt-1 mb-1 ml-[7px] border-l border-border pl-4">
           {hidden > 0 && (
             <button onClick={() => setAll(true)} className="flex h-7 items-center text-[12.5px] text-muted-foreground hover:text-foreground">
               {hidden} earlier step{hidden === 1 ? '' : 's'}

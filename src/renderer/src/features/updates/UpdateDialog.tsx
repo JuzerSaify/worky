@@ -118,7 +118,7 @@ export function UpdateDialog() {
         {u.error && !busy && <p className="px-6 pt-3 text-[13px] text-destructive">{u.error}</p>}
         <div className="mt-4 flex items-center justify-between gap-2 border-t bg-muted/30 px-6 py-3">
           <span className="text-xs text-muted-foreground">
-            {u.waiting ? 'Restarts as soon as your agents finish.' : ready && running ? `${running} task${running === 1 ? ' is' : 's are'} still running.` : ready ? 'Installs when you quit, if you’d rather wait.' : ''}
+            {u.waiting ? 'Restarts as soon as Worky finishes its tasks.' : ready && running ? `${running} task${running === 1 ? ' is' : 's are'} still running.` : ready ? 'Installs when you quit, if you’d rather wait.' : ''}
           </span>
           <div className="flex shrink-0 gap-2">
             {u.waiting ? (

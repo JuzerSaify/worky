@@ -1,16 +1,15 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowDown, ArrowRight, Bell, Camera, Clock, Compass, GitCompare, Globe, History, Monitor, Pencil, Play, RefreshCw, Search, TriangleAlert } from '@/components/icons'
-import { PROVIDERS } from '@shared/providers'
+import { AppWindow, ArrowDown, ArrowRight, Bell, Camera, Clock, Compass, GitCompare, Globe, History, Monitor, Pencil, Play, RefreshCw, Search } from '@/components/icons'
 import { ProviderIcon } from '@/components/brand'
 import { shareScreen } from '@/store/computer'
 import type { ProactiveItem } from '@shared/types'
 import { Mascot, type MascotMood } from '@/features/mascot/Mascot'
 import { BotTile } from '@/features/bots/BotTile'
 import { scheduleLabel, useBots } from '@/store/bots'
-import { Logo } from '@/components/brand'
 import { useAgentMood } from '@/features/mascot/mood'
 import { useProactive } from '@/features/home/proactive'
-import { useApp, installedProviders } from '@/store/app'
+import { useApp } from '@/store/app'
+import { DeepSeekKey } from '@/components/providers'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,7 +20,7 @@ import { AssistantMessage, UserMessage } from './MessageView'
 /** What Worky can do, one card each: clicking fills the composer (or runs it, for project work). */
 const CARDS: { label: string; detail: string; icon: ReactNode; text: string; project?: boolean; fresh?: boolean; screen?: boolean }[] = [
   { label: 'Use my computer', detail: 'Work in your desktop apps while you watch', icon: <Monitor />, text: 'Use my computer to ', fresh: true },
-  { label: 'Ask about my screen', detail: 'Share a screenshot and ask anything', icon: <Camera />, text: 'What’s on my screen? ', screen: true, fresh: true },
+  { label: 'Ask about my screen', detail: 'Worky reads your open windows live', icon: <Camera />, text: 'Look at my screen and ', screen: true, fresh: true },
   { label: 'Research', detail: 'Search, read and cite the web', icon: <Search />, text: 'Research ' },
   { label: 'Browse', detail: 'Do it on a website, step by step', icon: <Globe />, text: 'Use the browser to ' },
   { label: 'Build', detail: 'An app, a page or a prototype', icon: <AppWindow />, text: 'Build an interactive prototype of ' },
@@ -55,14 +54,9 @@ function homeLine(items: ProactiveItem[], greeting: string | undefined, mood: Ma
   if (mood === 'happy') return 'Done. Have a look when you’re ready.'
   const urgent = items.find((i) => i.kind === 'attention')
   if (urgent) return `${urgent.title}: ${urgent.detail}.`
-  return greeting || 'Ask anything, or give me a task to run with your agents.'
+  return greeting || 'Ask anything, or give me a task to do.'
 }
 
-function hello(first?: string): string {
-  const h = new Date().getHours()
-  const part = h < 5 ? 'evening' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'
-  return `Good ${part}${first ? `, ${first}` : ''}`
-}
 
 /** Fills the composer and puts the caret at the end. */
 function prefill(text: string) {
@@ -72,11 +66,10 @@ function prefill(text: string) {
 /** The home screen: Worky, one input, quick starts, and what's worth doing next. */
 function EmptyState() {
   const settings = useApp((s) => s.settings)!
-  const providers = useApp((s) => s.providers)
-  const openSettings = useApp((s) => s.openSettings)
+  const key = useApp((s) => s.deepseek)
   const privateMode = useApp((s) => s.privateMode)
   const setActive = useThreads((s) => s.setActive)
-  const ready = installedProviders(providers, settings)
+  const ready = key?.hasKey === true
   const first = settings.userName?.trim().split(/\s+/)[0]
   const mascotOn = settings.proactive?.mascot !== false
   const mood = useAgentMood()
@@ -95,86 +88,64 @@ function EmptyState() {
     if (item.threadId) setActive(item.threadId)
     else if (item.prompt) void sendPrompt(item.prompt)
   }
-  const cards = CARDS.filter((c) => !c.project || settings.workspace).slice(0, 6)
+  const cards = CARDS.filter((c) => !c.project || settings.workspace).slice(0, 5)
   const shown = privateMode ? [] : items.slice(0, 3)
   const toast = useApp((s) => s.toast)
   const pick = (c: (typeof CARDS)[number]) => {
     if (c.project) return void sendPrompt(c.text)
-    if (c.screen) return void shareScreen(c.text).catch((e) => toast({ title: 'Couldn’t capture your screen', description: String(e?.message ?? e), tone: 'danger' }))
+    if (c.screen) return void shareScreen(c.text).catch((e) => toast({ title: 'Couldn’t start that', description: String(e?.message ?? e), tone: 'danger' }))
     prefill(c.text)
   }
 
+  const status = privateMode || mood !== 'idle' || items.some((i) => i.kind === 'attention') || greeting ? line : null
   return (
     <div className="scroll-thin relative flex h-full overflow-y-auto">
-      <div className="home-aurora" aria-hidden />
-      <div className="relative m-auto w-full max-w-[780px] px-8 pt-10 pb-[10vh]">
+      <div className="relative m-auto w-full max-w-[780px] px-6 pt-10 pb-[14vh]">
         <div className="flex flex-col items-center text-center">
-          {mascotOn ? (
-            <Mascot size={84} mood={privateMode ? 'sleepy' : mood} onPoke={() => setPoke((p) => (p === null ? Math.floor(Math.random() * POKES.length) : p + 1))} />
-          ) : (
-            <Logo size={44} />
+          {mascotOn && mood !== 'idle' && !privateMode && <Mascot size={44} mood={mood} className="mb-3" />}
+          <h1 className="home-title text-[30px] leading-tight font-medium tracking-[-0.025em]">
+            {privateMode ? 'Private chat' : first ? `What can I help with, ${first}?` : 'What can I help with?'}
+          </h1>
+          {status && (
+            <p key={status} className="fade-line mt-2 max-w-[560px] text-[14.5px] leading-relaxed text-muted-foreground">
+              {status}
+            </p>
           )}
-          {ready.length > 0 && !privateMode && (
-            <button
-              onClick={() => openSettings('agents')}
-              className="mt-4 inline-flex h-7 items-center gap-2 rounded-full border bg-card/70 pr-3 pl-1.5 text-[12px] text-muted-foreground backdrop-blur transition-colors hover:text-foreground"
-              title="Agents ready to work"
-            >
-              <span className="flex -space-x-1.5">
-                {ready.slice(0, 4).map((id) => (
-                  <span key={id} className="flex size-5 items-center justify-center rounded-full border border-background bg-card">
-                    <ProviderIcon id={id} size={12} />
-                  </span>
-                ))}
-              </span>
-              <span className="size-1.5 rounded-full bg-success" />
-              {ready.length === 1 ? `${PROVIDERS[ready[0]].name} ready` : `${ready.length} agents ready`}
-            </button>
-          )}
-          <h1 className="home-title mt-4 text-[40px] leading-[1.05] font-semibold tracking-[-0.04em]">{privateMode ? 'Private chat' : hello(first)}</h1>
-          <p key={line} className="fade-line mt-2.5 max-w-[540px] text-[15px] leading-relaxed text-muted-foreground">
-            {line}
-          </p>
         </div>
 
-        <div className={cn('mt-8', privateMode && 'private-composer')}>
-          <Composer autoFocus placeholder={privateMode ? 'Ask privately' : 'What do you want to get done?'} />
+        <div className={cn('mt-7', privateMode && 'private-composer')}>
+          <Composer autoFocus placeholder={privateMode ? 'Ask privately' : 'Ask anything'} />
         </div>
+
+        {key && !ready && (
+          <div className="rise-in mt-4 rounded-2xl border bg-card p-4">
+            <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium">
+              <ProviderIcon size={14} /> Connect DeepSeek so Worky can start working
+            </div>
+            <DeepSeekKey />
+          </div>
+        )}
 
         {!privateMode && (
-          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             {cards.map((c, i) => (
               <button
                 key={c.label}
                 onClick={() => pick(c)}
-                disabled={c.project && ready.length === 0}
-                style={{ animationDelay: `${i * 40}ms` }}
-                className="home-card rise-in group relative flex flex-col items-start gap-2.5 rounded-2xl border bg-card/80 p-3.5 text-left backdrop-blur transition-all disabled:opacity-50"
+                disabled={c.project && !ready}
+                title={c.detail}
+                style={{ animationDelay: `${i * 30}ms` }}
+                className="rise-in inline-flex h-9 items-center gap-2 rounded-full border bg-background px-3.5 text-[13.5px] text-foreground/85 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground"
               >
-                <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/75 transition-colors group-hover:bg-foreground group-hover:text-background [&_svg]:size-4">{c.icon}</span>
-                <span className="min-w-0">
-                  <span className="block text-[13.5px] font-semibold">{c.label}</span>
-                  <span className="mt-0.5 block text-[12.5px] leading-snug text-muted-foreground">{c.detail}</span>
-                </span>
-                {c.fresh && (
-                  <span className="absolute top-3.5 right-3.5 rounded-full bg-ping/12 px-1.5 py-px text-[10px] font-semibold tracking-wide text-ping uppercase transition-opacity group-hover:opacity-0">New</span>
-                )}
-                <ArrowRight className="absolute top-4 right-3.5 size-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
+                {c.icon}
+                {c.label}
               </button>
             ))}
           </div>
         )}
 
-        {ready.length === 0 && (
-          <div className="mt-5 flex justify-center">
-            <button className="inline-flex items-center gap-1.5 text-[13px] font-medium text-warning hover:underline" onClick={() => openSettings('agents')}>
-              <TriangleAlert className="size-3.5" /> No agents connected yet: add a DeepSeek key or sign in to a subscription
-            </button>
-          </div>
-        )}
-
         {shown.length > 0 && (
-          <section className="mx-auto mt-9">
+          <section className="mx-auto mt-10 max-w-[620px]">
             <div className="mb-1 flex items-center gap-2 px-3">
               <h2 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">For you</h2>
               <div className="flex-1" />
@@ -191,7 +162,7 @@ function EmptyState() {
               <button
                 key={item.id}
                 onClick={() => open(item)}
-                disabled={!item.threadId && ready.length === 0}
+                disabled={!item.threadId && !ready}
                 style={{ animationDelay: `${i * 50}ms` }}
                 className="rise-in group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 disabled:opacity-50"
               >
@@ -327,7 +298,7 @@ export function ChatView() {
         }}
         className="scroll-thin flex-1 overflow-y-auto"
       >
-        <div ref={content} className={cn('mx-auto w-full space-y-3 px-6 pt-5 pb-8', wide ? 'max-w-[1040px]' : 'max-w-[860px]')}>
+        <div ref={content} className={cn('mx-auto w-full space-y-6 px-6 pt-6 pb-10', wide ? 'max-w-[1000px]' : 'max-w-[780px]')}>
           {thread.messages.map((m, i) => {
             const prev = thread.messages[i - 1]
             return (
@@ -360,7 +331,7 @@ export function ChatView() {
       )}
 
       <div className="relative shrink-0 px-6 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:from-background before:to-transparent">
-        <div className={cn('relative mx-auto w-full', wide ? 'max-w-[1040px]' : 'max-w-[860px]')}>
+        <div className={cn('relative mx-auto w-full', wide ? 'max-w-[1000px]' : 'max-w-[780px]')}>
           <Composer runningId={running?.runId} placeholder={bot ? `Message ${bot.name}` : 'Ask a follow-up'} />
         </div>
       </div>

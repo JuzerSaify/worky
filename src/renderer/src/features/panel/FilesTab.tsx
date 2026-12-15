@@ -290,7 +290,7 @@ export function FilesTab() {
         </span>
         <div className="mt-4 text-sm font-medium">{started ? 'This chat has no project' : 'No folder open'}</div>
         <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-muted-foreground">
-          {started ? 'Move it into a project folder to browse its files and see what agents change.' : 'Open a project folder to browse its files and see what the agent changes.'}
+          {started ? 'Move it into a project folder to browse its files and see what Worky changes.' : 'Open a project folder to browse its files and see what Worky changes.'}
         </p>
         <Button
           className="mt-5"

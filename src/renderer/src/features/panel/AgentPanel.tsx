@@ -15,10 +15,10 @@ import { ScreenTab } from './ScreenTab'
 
 const META: Record<PanelTab, { icon: ReactNode; label: string; hint: string }> = {
   agent: { icon: <Info />, label: 'About', hint: 'Who works here, what it did and what it cost' },
-  browser: { icon: <Globe />, label: 'Browser', hint: 'The browser agents drive while you watch' },
-  screen: { icon: <Monitor />, label: 'Screen', hint: 'Your computer: live view and what agents did on it' },
-  files: { icon: <FolderTree />, label: 'Files', hint: 'This project’s files and what agents changed' },
-  artifacts: { icon: <Layers />, label: 'Artifacts', hint: 'Pages, apps, diagrams and docs agents made' }
+  browser: { icon: <Globe />, label: 'Browser', hint: 'The browser Worky drives while you watch' },
+  screen: { icon: <Monitor />, label: 'Screen', hint: 'Your computer: live view and what Worky did on it' },
+  files: { icon: <FolderTree />, label: 'Files', hint: 'This project’s files and what Worky changed' },
+  artifacts: { icon: <Layers />, label: 'Artifacts', hint: 'Pages, apps, diagrams and docs Worky made' }
 }
 
 const base = (p: string) => p.split(/[\\/]/).pop() || p
