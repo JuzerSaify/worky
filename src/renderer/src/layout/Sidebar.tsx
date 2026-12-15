@@ -166,12 +166,6 @@ function FullSidebar() {
         <NavRow icon={<Robot />} label="Bots" active={view === 'bots'} onClick={() => useApp.getState().setView('bots')} />
         <NavRow icon={<Monitor />} label="Screen" hint={computerLive ? 'Live' : undefined} onClick={() => useApp.getState().setPanel(true, 'screen')} />
         <NavRow icon={<Plug />} label="Connected apps" onClick={() => useApp.getState().setConnectorsOpen(true)} />
-        <NewMenu>
-          <button className="flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[14px] text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&_svg]:size-[17px] [&_svg]:text-muted-foreground">
-            <Folder />
-            <span className="flex-1 truncate">New chat in a project</span>
-          </button>
-        </NewMenu>
       </nav>
 
       {pinned.length > 0 && (

@@ -6,8 +6,15 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 
 ### One agent, on DeepSeek
 - **Worky is now a single agent.** It runs on DeepSeek with your API key, with no other CLIs to install or sign in to. Paste a key once and it's ready. The key is checked with DeepSeek and kept encrypted in your system keychain.
-- **Thinks as hard as the task needs.** Auto answers simple questions fast with DeepSeek, and switches to DeepSeek Thinking for hard bugs, architecture and multi-step work. Pick Fast, Thinking or Heavy yourself from the **Worky** menu at the top left, or pin one model in Settings → Agent.
+- **Thinks as hard as the task needs.** Auto answers simple questions fast with DeepSeek, and switches to DeepSeek Thinking for hard bugs, architecture and multi-step work. Pick Fast, Thinking or Heavy, and the model, from the **DeepSeek · Auto** menu inside the message box, or pin one model in Settings → Agent.
 - **Its own tool pack.** Worky reads, searches and edits files, runs commands, searches and reads the web, drives its browser, works in your desktop apps, keeps a plan, saves to memory and uses your connected apps. All of it runs inside Worky itself. Independent reads run in parallel.
+
+### A cleaner workspace
+- **Model and thinking in the message box.** The model chip sits beside + and Ask about my screen, like the Codex and ChatGPT desktop apps. Project and approval mode stay just below.
+- **A simpler header.** The chat's name sits at the top left; click it for the chat's overview.
+- **A new Overview panel.** The right panel opens on what's happening now: the current step with a live timer and Stop, the plan's progress, the latest steps (click one to open its file or page), changed files, what was made, usage and details.
+- **Tabs you open and close.** The active tab shows its name; the others sit as icons with live badges (a spinner while working, a dot while Worky is on your screen, counts of changes). Add any tab back with +.
+- **Less clutter.** The home page's decorative background, the extra "new chat in a project" row and older styling are gone.
 
 ### Answers you can trust
 - **Grounded, not guessed.** Before a reply is shown, Worky checks its claims against what its tools actually returned. If something isn't backed up, the reply is rewritten, and a note says it was corrected. Turn this off in Settings → Agent.

@@ -8,7 +8,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { BotTile } from '@/features/bots/BotTile'
 import { useAgentMood } from '@/features/mascot/mood'
 import { cn, isMac, hotkey } from '@/lib/utils'
-import { ModePicker } from '@/components/pickers'
 import { runBot } from '@/lib/run'
 
 function IconTip({ label, kbd, children }: { label: string; kbd?: string; children: React.ReactElement }) {
@@ -52,7 +51,7 @@ export function ChatHeader() {
   }
 
   return (
-    <header className={cn('drag grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-3', !panelOpen && !isMac && 'pr-[148px]')}>
+    <header className={cn('drag grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3', !panelOpen && !isMac && 'pr-[148px]')}>
       <div className="flex min-w-0 items-center gap-2">
         {sidebarOpen && (
           <IconTip label="Hide sidebar" kbd={hotkey('B')}>
@@ -70,26 +69,17 @@ export function ChatHeader() {
             </Button>
           </IconTip>
         )}
-        {view === 'chat' && !bot && <ModePicker variant="header" />}
-        {thread?.private && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] text-muted-foreground">
-            <Ghost className="size-3.5" /> Private
-          </span>
-        )}
-      </div>
-
-      <div className="flex min-w-0 justify-center">
         {view === 'chat' && bot ? (
-          <IconTip label={aboutOpen ? 'Hide details' : `About ${bot.name}`}>
+          <IconTip label={aboutOpen ? 'Hide overview' : `Overview of ${bot.name}`}>
             <button className={cn(chip, 'transition-colors hover:bg-accent', aboutOpen && 'bg-accent')} onClick={toggleAbout} aria-pressed={aboutOpen}>
               <BotTile bot={bot} size={28} tile={false} mood={mood} />
               <span className="truncate">{bot.name}</span>
             </button>
           </IconTip>
         ) : view === 'chat' && hasMessages && thread ? (
-          <IconTip label={aboutOpen ? 'Hide details' : 'About this chat'}>
+          <IconTip label={aboutOpen ? 'Hide overview' : 'Overview of this chat'}>
             <button
-              className={cn('no-drag max-w-[min(420px,100%)] truncate rounded-lg px-2.5 py-1 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground', aboutOpen && 'bg-accent text-foreground')}
+              className={cn('no-drag max-w-[min(460px,100%)] truncate rounded-lg px-2 py-1 text-[15px] font-medium text-foreground/90 transition-colors hover:bg-accent hover:text-foreground', aboutOpen && 'bg-accent text-foreground')}
               onClick={toggleAbout}
               aria-pressed={aboutOpen}
             >
@@ -97,7 +87,14 @@ export function ChatHeader() {
             </button>
           </IconTip>
         ) : null}
+        {thread?.private && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] text-muted-foreground">
+            <Ghost className="size-3.5" /> Private
+          </span>
+        )}
       </div>
+
+      <div />
 
       <div className="flex min-w-0 items-center justify-end gap-1.5">
         {view === 'chat' && bot && (

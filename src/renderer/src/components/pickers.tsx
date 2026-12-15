@@ -155,7 +155,7 @@ const MODEL_CHOICES: { id: ModelChoice; label: string; detail: string }[] = [
 ]
 
 /** One control for how hard Worky thinks and, below, which DeepSeek model it uses. */
-export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'header' } = {}) {
+export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'header' | 'footer' } = {}) {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.update)
   const openSettings = useApp((s) => s.openSettings)
@@ -163,10 +163,17 @@ export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'h
   const mode = MODE_LABEL[settings.effort] ?? 'Auto'
   const pinned = model !== 'auto' ? MODEL_CHOICES.find((m) => m.id === model)?.label : undefined
   const label = pinned ? (settings.effort === 'auto' ? pinned : `${mode} · ${pinned}`) : mode
+  const footerLabel = `${pinned ?? 'DeepSeek'} · ${mode}`
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {variant === 'header' ? (
+        {variant === 'footer' ? (
+          <Button variant="ghost" className={cn(pill, 'h-9 max-w-[240px] gap-1.5 rounded-full px-3 text-[13px] font-normal text-foreground/75 [&_svg]:size-3.5')} aria-label={`Model and thinking: ${footerLabel}`}>
+            <ModelIcon size={14} />
+            <span className="truncate">{footerLabel}</span>
+            <ChevronDown className="shrink-0 opacity-60" />
+          </Button>
+        ) : variant === 'header' ? (
           <Button variant="ghost" className="no-drag h-9 gap-1.5 rounded-xl px-2.5 text-[17px] font-medium tracking-[-0.01em]" aria-label={`Worky, ${label}`}>
             Worky
             <span className="text-[15px] font-normal text-muted-foreground">{label}</span>
@@ -180,7 +187,7 @@ export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'h
         </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={variant === 'header' ? 'start' : 'end'} side={variant === 'header' ? 'bottom' : 'top'} sideOffset={8} className="max-h-[min(560px,var(--radix-dropdown-menu-content-available-height))] w-76 overflow-y-auto rounded-2xl p-1.5">
+      <DropdownMenuContent align={variant === 'composer' ? 'end' : 'start'} side={variant === 'header' ? 'bottom' : 'top'} sideOffset={8} className="max-h-[min(560px,var(--radix-dropdown-menu-content-available-height))] w-76 overflow-y-auto rounded-2xl p-1.5">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Thinking</DropdownMenuLabel>
         {MODES.map((m) => (
           <DropdownMenuItem key={m.id} className="gap-3 rounded-xl py-2" onSelect={() => void update({ effort: m.id })}>

@@ -716,51 +716,12 @@ svg.icon {
   .typing span { animation: none; }
 }
 
-/* ── 0.9 home: a quiet ambient backdrop, ink headline, lifted capability cards ── */
-.home-aurora {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background:
-    radial-gradient(55% 40% at 50% 14%, color-mix(in oklab, var(--ping) 10%, transparent), transparent 72%),
-    radial-gradient(40% 35% at 12% 18%, color-mix(in oklab, var(--foreground) 4%, transparent), transparent 70%),
-    radial-gradient(38% 32% at 88% 22%, color-mix(in oklab, oklch(0.7 0.12 300) 8%, transparent), transparent 70%);
-  mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 55%, transparent 100%);
-}
-.home-aurora::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 1px);
-  background-size: 22px 22px;
-  mask-image: radial-gradient(55% 50% at 50% 20%, black, transparent 75%);
-  opacity: 0.55;
-}
+/* Home: one plain headline. */
 .home-title {
-  background: linear-gradient(180deg, var(--foreground) 30%, color-mix(in oklab, var(--foreground) 62%, transparent));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  padding-bottom: 0.06em;
-}
-.home-card {
-  box-shadow: var(--elev-xs);
-  transition-timing-function: var(--motion-ease);
-  transition-duration: var(--dur-base);
-}
-.home-card:not(:disabled):hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in oklab, var(--foreground) 18%, var(--border));
-  box-shadow: var(--elev-md);
+  color: var(--foreground);
 }
 .composer-card:focus-within {
   box-shadow:
     0 0 0 4px color-mix(in oklab, var(--foreground) 5%, transparent),
     var(--composer-shadow);
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-card:not(:disabled):hover {
-    transform: none;
-  }
 }

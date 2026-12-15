@@ -4,7 +4,7 @@ import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useConnectors } from '@/store/connectors'
-import { AutonomyChip, WorkspaceMenu } from '@/components/pickers'
+import { AutonomyChip, ModePicker, WorkspaceMenu } from '@/components/pickers'
 import { ComposerTray } from './ComposerTray'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -456,6 +456,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
           </TooltipTrigger>
           <TooltipContent>Ask about my screen: Worky reads the open windows as text</TooltipContent>
         </Tooltip>
+        <ModePicker variant="footer" />
         <div className="flex-1" />
 
         {runningId && hasInput && (
