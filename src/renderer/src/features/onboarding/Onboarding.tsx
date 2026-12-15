@@ -7,15 +7,19 @@ import { Logo, ProviderTile, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { Kbd } from '@/components/ui/kbd'
 import { OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
 import { DeepSeekKey } from '@/components/providers'
 import { Mascot } from '@/features/mascot/Mascot'
 import { ThemeCards } from '../settings/SettingsDialog'
-import { cn, isMac, hotkey, shortPath } from '@/lib/utils'
+import { READY_TASKS } from '@/features/home/readyTasks'
+import { sendPrompt } from '@/lib/run'
+import { cn, isMac, shortPath } from '@/lib/utils'
 
 const STEPS = 6
+
+/** The first tasks offered at the end of setup: one on files, one on reading, one on the desktop. */
+const FIRST_TASKS = READY_TASKS.filter((t) => ['downloads', 'pdf', 'notepad'].includes(t.id))
 
 function Heading({ title, description }: { title: string; description: string }) {
   return (
@@ -49,6 +53,7 @@ export function Onboarding() {
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy)
   const [workspace, setWorkspace] = useState<string | null>(settings.workspace)
   const [theme, setTheme] = useState<ThemePref>(settings.theme)
+  const [firstTask, setFirstTask] = useState<string | null>(FIRST_TASKS[0].id)
 
   const last = step === STEPS - 1
 
@@ -60,7 +65,13 @@ export function Onboarding() {
     if (step === 1) await update({ userName: name.trim() })
     if (step === 3) await update({ effort, autonomy })
     if (step === 4) await update({ workspace })
-    if (last) return void update({ onboarded: true })
+    if (last) {
+      await update({ onboarded: true })
+      const task = key?.hasKey ? FIRST_TASKS.find((t) => t.id === firstTask) : undefined
+      // Let the main window mount first, then start the task in a new chat.
+      if (task) setTimeout(() => void sendPrompt(task.prompt), 60)
+      return
+    }
     setStep((s) => s + 1)
   }
 
@@ -226,20 +237,23 @@ export function Onboarding() {
                   </div>
                 ))}
               </div>
-              <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-muted-foreground">
-                {[
-                  ['Search & commands', 'K'],
-                  ['New chat', 'N'],
-                  ['Workspace panel', 'J']
-                ].map(([label, k]) => (
-                  <span key={label} className="flex items-center gap-2">
-                    <Kbd>
-                      {hotkey(k)}
-                    </Kbd>
-                    {label}
-                  </span>
-                ))}
-              </div>
+              {key?.hasKey && (
+                <section className="mt-8">
+                  <h2 className="text-[13px] font-medium">Try your first task</h2>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">You’ll see every step as it works, and you can stop it at any time.</p>
+                  <div className="mt-3 grid gap-2">
+                    {FIRST_TASKS.map((t) => (
+                      <OptionCard key={t.id} selected={firstTask === t.id} onClick={() => setFirstTask(t.id)} icon={t.icon} title={t.title} description={t.detail} />
+                    ))}
+                    <button
+                      onClick={() => setFirstTask(null)}
+                      className={cn('mt-1 self-start text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline', firstTask === null && 'text-foreground underline')}
+                    >
+                      Not now, I’ll explore on my own
+                    </button>
+                  </div>
+                </section>
+              )}
             </>
           )}
         </div>
@@ -259,7 +273,7 @@ export function Onboarding() {
             </Button>
           )}
           <Button size="lg" onClick={() => void next()} className="min-w-36 rounded-full">
-            {step === 0 ? 'Get started' : last ? 'Start using Worky' : 'Continue'}
+            {step === 0 ? 'Get started' : last ? (key?.hasKey && firstTask ? 'Start this task' : 'Start using Worky') : 'Continue'}
             <ArrowRight />
           </Button>
         </div>

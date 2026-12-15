@@ -8,6 +8,7 @@ import { BotTile } from '@/features/bots/BotTile'
 import { scheduleLabel, useBots } from '@/store/bots'
 import { useAgentMood } from '@/features/mascot/mood'
 import { useProactive } from '@/features/home/proactive'
+import { READY_TASKS, type ReadyTask } from '@/features/home/readyTasks'
 import { useApp } from '@/store/app'
 import { DeepSeekKey } from '@/components/providers'
 import { activeRunFor, useThreads } from '@/store/threads'
@@ -97,6 +98,14 @@ function EmptyState() {
     prefill(c.text)
   }
 
+  const chats = useThreads((s) => Object.values(s.threads).filter((t) => !t.botId && t.messages.length > 0).length)
+  // New users get ready tasks to try; once they have a few chats, the "For you" brief takes over.
+  const showGallery = !privateMode && (chats < 6 || shown.length === 0)
+  const tryTask = (t: ReadyTask) => {
+    if (!ready) return prefill(t.prompt)
+    void sendPrompt(t.prompt)
+  }
+
   const status = privateMode || mood !== 'idle' || items.some((i) => i.kind === 'attention') || greeting ? line : null
   return (
     <div className="scroll-thin relative flex h-full overflow-y-auto">
@@ -142,6 +151,32 @@ function EmptyState() {
               </button>
             ))}
           </div>
+        )}
+
+        {showGallery && (
+          <section className="mx-auto mt-10 max-w-[680px]">
+            <div className="mb-2 flex items-baseline gap-2 px-1">
+              <h2 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Try a ready task</h2>
+              <span className="text-[12px] text-muted-foreground/80">One click to start. You can stop it at any time</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {READY_TASKS.map((t, i) => (
+                <button
+                  key={t.id}
+                  onClick={() => tryTask(t)}
+                  title={t.prompt}
+                  style={{ animationDelay: `${i * 35}ms` }}
+                  className="rise-in group flex items-center gap-3 rounded-2xl border bg-card px-3 py-2.5 text-left transition-[background-color,border-color,transform] hover:-translate-y-px hover:border-foreground/15 hover:bg-accent/50"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground/75 transition-colors group-hover:bg-background [&_svg]:size-4">{t.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] leading-snug font-medium">{t.title}</span>
+                    <span className="mt-0.5 block truncate text-[12px] leading-snug text-muted-foreground">{t.detail}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
         )}
 
         {shown.length > 0 && (
