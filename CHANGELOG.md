@@ -2,6 +2,35 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.1
+
+### One agent, on DeepSeek
+- **Worky is now a single agent.** It runs on DeepSeek with your API key, with no other CLIs to install or sign in to. Paste a key once and it's ready. The key is checked with DeepSeek and kept encrypted in your system keychain.
+- **Thinks as hard as the task needs.** Auto answers simple questions fast with DeepSeek, and switches to DeepSeek Thinking for hard bugs, architecture and multi-step work. Pick Fast, Thinking or Heavy yourself from the **Worky** menu at the top left, or pin one model in Settings → Agent.
+- **Its own tool pack.** Worky reads, searches and edits files, runs commands, searches and reads the web, drives its browser, works in your desktop apps, keeps a plan, saves to memory and uses your connected apps. All of it runs inside Worky itself. Independent reads run in parallel.
+
+### Answers you can trust
+- **Grounded, not guessed.** Before a reply is shown, Worky checks its claims against what its tools actually returned. If something isn't backed up, the reply is rewritten, and a note says it was corrected. Turn this off in Settings → Agent.
+- **No pretending.** A failed step is marked as failed, and Worky is told not to claim it worked. Repeating the same call over and over is stopped, and a long reply that gets cut off carries on by itself.
+- **Steady on long tasks.** Older steps are summarised when a task grows long, so Worky keeps its place without running out of room. A busy or flaky connection is retried.
+
+### Computer use without screenshots
+- **Worky reads your screen as text.** It lists the windows and controls on screen through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), each with a short id. Then it clicks, fills in and reads by id. No pictures are sent anywhere.
+- **Live change reports.** After every action Worky sees what changed: windows that opened or closed, fields that took a value, buttons that appeared or went away. It knows straight away whether a click worked.
+- **Fills fields directly.** Text goes straight into a field when the app allows it, and buttons that have no position on screen are pressed through accessibility.
+- **Ask about my screen** now starts a request that Worky answers by reading your open windows.
+
+### A new interface
+- **A calmer, familiar layout.** Replies read as plain text, your messages sit in a soft bubble, and the conversation keeps a comfortable width.
+- **The Worky menu at the top left** chooses how hard Worky thinks and which model it uses.
+- **A simpler home.** One question, the message box, and a row of shortcuts: Use my computer, Ask about my screen, Research, Browse and Build.
+- **A plain sidebar.** New chat, Search chats, Bots, Screen, Connected apps and New chat in a project at the top, then your chats as one line each.
+- **Clickable steps.** In the work log, open the file a step read or changed, open the page it visited in Worky's browser, or copy what it returned.
+- **Simpler settings.** One Agent page holds your key, the model, effort, permissions, fact checking and advanced options. Usage shows your tasks, time, tokens, cache rate and tokens per day, by model. Onboarding asks for your name, your DeepSeek key and a folder.
+
+### Removed
+- Claude Code, Codex, Antigravity, OpenCode and local models are no longer used, so the Agents, Models and Local models pages are gone. Your chats, bots, memory, skills and connected apps carry over.
+
 ## 0.9.0
 
 ### Worky can use your computer
