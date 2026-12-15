@@ -1,4 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { Balance } from '@shared/balance'
+
+type KeyResult = { ok: boolean; error?: string; kind?: string; models?: number; balance?: Balance | null }
 import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
@@ -40,7 +43,13 @@ const api = {
   deepseek: {
     status: (): Promise<{ hasKey: boolean; hint: string | null }> => ipcRenderer.invoke('deepseek:status'),
     /** Checks the key with DeepSeek, then saves it encrypted. The key never comes back to the renderer. */
-    setKey: (key: string): Promise<{ ok: boolean; error?: string; models?: number }> => ipcRenderer.invoke('deepseek:setKey', key),
+    setKey: (key: string): Promise<KeyResult> => ipcRenderer.invoke('deepseek:setKey', key),
+    /** The saved key's balance. */
+    balance: (): Promise<{ ok: boolean; balance?: Balance | null; kind?: string; error?: string }> => ipcRenderer.invoke('deepseek:balance'),
+    /** Whether the clipboard holds a DeepSeek key (only a hint comes back, never the key). */
+    clipboard: (): Promise<{ found: boolean; hint?: string }> => ipcRenderer.invoke('deepseek:clipboard'),
+    /** Connects with the key on the clipboard. */
+    useClipboard: (): Promise<KeyResult> => ipcRenderer.invoke('deepseek:useClipboard'),
     clearKey: (): Promise<void> => ipcRenderer.invoke('deepseek:clearKey'),
     onChange: (cb: (s: { hasKey: boolean; hint: string | null }) => void) => listen<{ hasKey: boolean; hint: string | null }>('deepseek:changed', cb)
   },

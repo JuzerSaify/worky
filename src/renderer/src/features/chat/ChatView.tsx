@@ -10,7 +10,7 @@ import { useAgentMood } from '@/features/mascot/mood'
 import { useProactive } from '@/features/home/proactive'
 import { READY_TASKS, type ReadyTask } from '@/features/home/readyTasks'
 import { useApp } from '@/store/app'
-import { DeepSeekKey } from '@/components/providers'
+import { DeepSeekSetup } from '@/components/providers'
 import { activeRunFor, useThreads } from '@/store/threads'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -128,10 +128,10 @@ function EmptyState() {
 
         {key && !ready && (
           <div className="rise-in mt-4 rounded-2xl border bg-card p-4">
-            <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium">
+            <div className="mb-3 flex items-center gap-2 text-[13.5px] font-medium">
               <ProviderIcon size={14} /> Connect DeepSeek so Worky can start working
             </div>
-            <DeepSeekKey />
+            <DeepSeekSetup />
           </div>
         )}
 

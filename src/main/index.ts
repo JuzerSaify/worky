@@ -1,12 +1,13 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, clipboard, type WebContents } from 'electron'
 import { applyQuickAsk, disposeQuickAsk, initQuickAsk } from './quickask'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
 import { ARTIFACT_TYPES, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
-import { clearDeepSeekKey, hasDeepSeekKey, keyHint, setDeepSeekKey } from './deepseek/key'
-import { DeepSeekError, verifyKey } from './deepseek/api'
+import { clearDeepSeekKey, getDeepSeekKey, hasDeepSeekKey, keyHint, setDeepSeekKey } from './deepseek/key'
+import { keyHintOf, looksLikeDeepSeekKey } from '@shared/balance'
+import { DeepSeekError, getBalance, verifyKey } from './deepseek/api'
 import { proactiveBrief } from './proactive'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
@@ -329,17 +330,38 @@ function registerIpc() {
     if (win && !win.isDestroyed()) win.webContents.send('deepseek:changed', { hasKey: hasDeepSeekKey(), hint: keyHint() })
   }
   ipcMain.handle('deepseek:status', () => ({ hasKey: hasDeepSeekKey(), hint: keyHint() }))
-  ipcMain.handle('deepseek:setKey', async (_e, key: string) => {
+  const connectKey = async (key: string) => {
     const k = String(key ?? '').trim()
-    if (!/^[\x21-\x7e]{8,200}$/.test(k)) return { ok: false, error: 'That doesn’t look like an API key.' }
+    if (!/^[\x21-\x7e]{8,200}$/.test(k)) return { ok: false, error: 'That doesn’t look like an API key. DeepSeek keys start with sk-.' }
     try {
       const models = await verifyKey(k)
       setDeepSeekKey(k)
       pushStatus()
-      return { ok: true, models }
+      // The balance tells the person whether they still need to top up; it's fine if it's unknown.
+      const balance = await getBalance(k).catch(() => null)
+      return { ok: true, models, balance }
     } catch (err) {
-      return { ok: false, error: err instanceof DeepSeekError ? err.message : String((err as Error)?.message ?? err) }
+      const kind = err instanceof DeepSeekError ? err.kind : 'network'
+      return { ok: false, kind, error: err instanceof DeepSeekError ? err.message : String((err as Error)?.message ?? err) }
     }
+  }
+  ipcMain.handle('deepseek:setKey', (_e, key: string) => connectKey(key))
+  ipcMain.handle('deepseek:balance', async () => {
+    try {
+      return { ok: true, balance: await getBalance() }
+    } catch (err) {
+      return { ok: false, kind: err instanceof DeepSeekError ? err.kind : 'network', error: String((err as Error)?.message ?? err) }
+    }
+  })
+  // A key copied from DeepSeek's site: the window learns only that there is one and its hint,
+  // and the key itself goes from the clipboard to the keychain without passing through the page.
+  ipcMain.handle('deepseek:clipboard', async () => {
+    const text = String(await clipboard.readText()).trim()
+    return looksLikeDeepSeekKey(text) && text !== getDeepSeekKey() ? { found: true, hint: keyHintOf(text) } : { found: false }
+  })
+  ipcMain.handle('deepseek:useClipboard', async () => {
+    const text = String(await clipboard.readText()).trim()
+    return looksLikeDeepSeekKey(text) ? connectKey(text) : { ok: false, error: 'There’s no DeepSeek key on the clipboard any more. Copy it again.' }
   })
   ipcMain.handle('deepseek:clearKey', async () => {
     clearDeepSeekKey()

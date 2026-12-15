@@ -1,4 +1,5 @@
 import { getSettings } from '../settings'
+import { parseBalance, type Balance } from '@shared/balance'
 import { getDeepSeekKey } from './key'
 import { apiModel, type Thinking } from '@shared/models'
 
@@ -96,6 +97,19 @@ export async function listDeepSeekModels(key = getDeepSeekKey()): Promise<string
   if (!r.ok) throw await failure(r)
   const j = (await r.json()) as { data?: Array<{ id?: string }> }
   return (j.data ?? []).map((m) => String(m.id ?? '')).filter(Boolean)
+}
+
+/** The account's balance (GET /user/balance), or null when DeepSeek doesn't say. Throws a DeepSeekError. */
+export async function getBalance(key = getDeepSeekKey()): Promise<Balance | null> {
+  if (!key) return null
+  let r: Response
+  try {
+    r = await fetch(`${baseUrl()}/user/balance`, { headers: headers(key), signal: AbortSignal.timeout(10_000) })
+  } catch (err) {
+    throw new DeepSeekError(`Couldn’t reach DeepSeek: ${(err as Error).message}`, 0, 'network')
+  }
+  if (!r.ok) throw await failure(r)
+  return parseBalance(await r.json().catch(() => null))
 }
 
 /** Checks a key by listing models: resolves with the model count, or throws a DeepSeekError. */

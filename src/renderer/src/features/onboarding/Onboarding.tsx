@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { OptionCard, Segmented } from '@/components/form'
 import { AUTONOMY_META } from '@/components/pickers'
-import { DeepSeekKey } from '@/components/providers'
+import { DeepSeekSetup } from '@/components/providers'
 import { Mascot } from '@/features/mascot/Mascot'
 import { ThemeCards } from '../settings/SettingsDialog'
 import { READY_TASKS } from '@/features/home/readyTasks'
@@ -145,7 +145,7 @@ export function Onboarding() {
 
           {step === 2 && (
             <>
-              <Heading title="Connect DeepSeek" description="Worky thinks with DeepSeek. Paste an API key and you’re ready, with nothing else to install." />
+              <Heading title="Connect DeepSeek" description="Worky thinks with DeepSeek. It takes about two minutes: an account, some credit and a key." />
               <div className="rounded-2xl border bg-card p-5">
                 <div className="mb-4 flex items-center gap-3">
                   <ProviderTile size={38} />
@@ -155,7 +155,7 @@ export function Onboarding() {
                   </div>
                   {key?.hasKey && <span className="rounded-full bg-success/12 px-2.5 py-0.5 text-[11.5px] font-medium text-success">Connected</span>}
                 </div>
-                <DeepSeekKey />
+                <DeepSeekSetup />
               </div>
               {!key?.hasKey && <p className="mt-4 text-sm text-muted-foreground">You can skip this and add a key later in Settings → Agent.</p>}
             </>
