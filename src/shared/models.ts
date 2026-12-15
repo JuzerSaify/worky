@@ -17,8 +17,6 @@ export const DEEPSEEK_MODELS: DeepSeekModel[] = [
   { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', description: 'DeepSeek’s strongest model, for the hardest work. About 4× the price.' }
 ]
 
-export type ModelChoice = 'auto' | 'deepseek-flash' | 'deepseek-v4-pro'
-
 /** How hard the model reasons before it answers: off, or DeepSeek's reasoning_effort. */
 export type Thinking = 'off' | 'low' | 'high' | 'max'
 
@@ -30,32 +28,93 @@ const RETIRED: Record<string, string> = {
   'deepseek-v4-flash-vision-exp': 'deepseek-flash'
 }
 
-/** A saved model choice, with retired names read as Auto. */
-export function normalizeChoice(choice: string | undefined): ModelChoice {
-  return choice === 'deepseek-flash' || choice === 'deepseek-v4-pro' ? choice : 'auto'
+/**
+ * Worky's one effort control, and what each level really sends to DeepSeek.
+ *
+ * DeepSeek has fewer real levels than five: thinking is on or off, and reasoning_effort takes only
+ * low, high and max (it reads medium and xhigh as high). So Worky's levels are combinations of a
+ * model and a thinking setting, and High and Extra high think equally hard: Extra high and Max
+ * move to V4 Pro, DeepSeek's strongest model. Computer use always runs on Flash, the model
+ * DeepSeek trained for it (V4 Pro isn't, and can't see images), at the same thinking setting.
+ */
+export const EFFORT_META: Record<EffortLevel, { label: string; short: string; description: string; model: 'deepseek-flash' | 'deepseek-v4-pro'; thinking: Thinking; sends: string }> = {
+  low: {
+    label: 'Low',
+    short: 'Low',
+    description: 'Answers straight away without thinking first. Quick questions and small edits.',
+    model: 'deepseek-flash',
+    thinking: 'off',
+    sends: 'Flash, thinking off'
+  },
+  medium: {
+    label: 'Medium',
+    short: 'Med',
+    description: 'Thinks briefly before each step. Everyday tasks.',
+    model: 'deepseek-flash',
+    thinking: 'low',
+    sends: 'Flash, thinking low'
+  },
+  high: {
+    label: 'High',
+    short: 'High',
+    description: 'Thinks hard before each step. Multi-step work and tricky bugs.',
+    model: 'deepseek-flash',
+    thinking: 'high',
+    sends: 'Flash, thinking high'
+  },
+  xhigh: {
+    label: 'Extra high',
+    short: 'XHigh',
+    description: 'DeepSeek’s strongest model, thinking hard. Hard bugs, migrations, architecture. About 4× the price.',
+    model: 'deepseek-v4-pro',
+    thinking: 'high',
+    sends: 'V4 Pro, thinking high'
+  },
+  max: {
+    label: 'Max',
+    short: 'Max',
+    description: 'V4 Pro at its longest thinking, with twice the step budget. The hardest problems.',
+    model: 'deepseek-v4-pro',
+    thinking: 'max',
+    sends: 'V4 Pro, thinking max'
+  }
 }
 
-export const EFFORT_META: Record<EffortLevel, { label: string; short: string; description: string }> = {
-  low: { label: 'Fast', short: 'Fast', description: 'Quick answers and small, obvious edits.' },
-  medium: { label: 'Standard', short: 'Std', description: 'Everyday tasks with a little planning.' },
-  high: { label: 'Thinking', short: 'Think', description: 'Multi-step work that needs careful reasoning.' },
-  xhigh: { label: 'Deep thinking', short: 'Deep', description: 'Hard bugs, migrations and architecture.' },
-  max: { label: 'Heavy', short: 'Heavy', description: 'DeepSeek V4 Pro at full reasoning, with a longer step budget.' }
+/** The plain-words note shown under the effort control. */
+export const EFFORT_NOTE =
+  'DeepSeek has three thinking levels (low, high, max) plus off, and two models. Worky’s five levels combine them, so High and Extra high think equally hard; Extra high uses V4 Pro. Computer use always runs on Flash, the model trained for it.'
+
+const LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/** A saved effort, with the old Auto (and anything unknown) read as Medium. */
+export function normalizeEffort(effort: string | undefined): EffortLevel {
+  return LEVELS.includes(effort as EffortLevel) ? (effort as EffortLevel) : 'medium'
+}
+
+/**
+ * Effort from settings saved before 0.9.5, which had Auto and a separate model pin. Auto reads as
+ * Medium; a V4 Pro pin keeps V4 Pro (Extra high, or Max if that was already chosen).
+ */
+export function migrateEffort(effort: string | undefined, pinnedModel?: string): EffortLevel {
+  const level = normalizeEffort(effort)
+  if (pinnedModel === 'deepseek-v4-pro' && level !== 'max') return 'xhigh'
+  return level
 }
 
 /** How much thinking an effort level gets. */
 export function thinkingFor(effort: EffortLevel): Thinking {
-  return effort === 'low' ? 'off' : effort === 'medium' ? 'low' : effort === 'max' ? 'max' : 'high'
+  return EFFORT_META[effort]?.thinking ?? 'low'
 }
 
-/**
- * The model for an effort level. Auto uses Flash, and V4 Pro for Heavy; a model the person
- * picked is used for everything.
- */
-export function modelFor(effort: EffortLevel, choice: ModelChoice | string | undefined = 'auto'): DeepSeekModel {
-  const pinned = DEEPSEEK_MODELS.find((m) => m.id === normalizeChoice(choice))
-  if (pinned) return pinned
-  return effort === 'max' ? DEEPSEEK_MODELS[1] : DEEPSEEK_MODELS[0]
+/** The model for an effort level; computer use stays on Flash. */
+export function modelFor(effort: EffortLevel, opts: { computerUse?: boolean } = {}): DeepSeekModel {
+  const id = opts.computerUse ? 'deepseek-flash' : (EFFORT_META[effort]?.model ?? 'deepseek-flash')
+  return DEEPSEEK_MODELS.find((m) => m.id === id) ?? DEEPSEEK_MODELS[0]
+}
+
+/** Exactly what one effort level sends to DeepSeek. */
+export function effortSettings(effort: EffortLevel, opts: { computerUse?: boolean } = {}): { model: DeepSeekModel; thinking: Thinking } {
+  return { model: modelFor(effort, opts), thinking: thinkingFor(effort) }
 }
 
 /** The model id to send: current ids as they are, retired ones as their replacement. */

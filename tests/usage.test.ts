@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CONNECTORS, scopeConnectors } from '@shared/connectors'
 import { cacheRate, compactNumber, summarize, type UsageRecord } from '@shared/usage'
-import { DEEPSEEK_MODELS, EFFORT_META, apiModel, estimateCost, formatCost, isPeak, modelFor, modelLabel, normalizeChoice, stepBudget, thinkingFor } from '@shared/models'
+import { DEEPSEEK_MODELS, EFFORT_META, apiModel, estimateCost, formatCost, isPeak, EFFORT_NOTE, effortSettings, migrateEffort, modelFor, modelLabel, normalizeEffort, stepBudget, thinkingFor } from '@shared/models'
 import { compact, estimateTokens, evidenceLine, isParallelSafe, parseArgs, parseVerdict, worthChecking, type LoopMessage } from '@shared/agent'
 
 describe('the usage ledger', () => {
@@ -45,23 +45,36 @@ describe('the usage ledger', () => {
 })
 
 describe('models and effort', () => {
-  it('thinks for hard work and answers fast for light work', () => {
-    expect(modelFor('low').id).toBe('deepseek-flash')
-    expect(modelFor('high').id).toBe('deepseek-flash')
-    expect(modelFor('max').id).toBe('deepseek-v4-pro')
-    expect(modelFor('max', 'deepseek-flash').id).toBe('deepseek-flash')
-    expect(modelFor('low', 'deepseek-v4-pro').id).toBe('deepseek-v4-pro')
+  it('maps each effort level to real DeepSeek settings', () => {
+    expect(['low', 'medium', 'high', 'xhigh', 'max'].map((e) => modelFor(e as 'low').id)).toEqual(['deepseek-flash', 'deepseek-flash', 'deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-pro'])
     expect(['low', 'medium', 'high', 'xhigh', 'max'].map((e) => thinkingFor(e as 'low'))).toEqual(['off', 'low', 'high', 'high', 'max'])
+    // Only values DeepSeek really takes: reasoning_effort is low, high or max (or thinking off).
+    for (const m of Object.values(EFFORT_META)) expect(['off', 'low', 'high', 'max']).toContain(m.thinking)
+    expect(Object.keys(EFFORT_META)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(effortSettings('max', { computerUse: true }).model.id).toBe('deepseek-flash')
+    expect(effortSettings('max', { computerUse: true }).thinking).toBe('max')
+  })
+
+  it('says plainly that DeepSeek has fewer real levels', () => {
+    expect(EFFORT_NOTE).toMatch(/three thinking levels/)
+    expect(EFFORT_META.high.thinking).toBe(EFFORT_META.xhigh.thinking)
+    expect(EFFORT_META.xhigh.sends).toBe('V4 Pro, thinking high')
+  })
+
+  it('reads settings saved before 0.9.5 into the one control', () => {
+    expect(normalizeEffort('auto')).toBe('medium')
+    expect(normalizeEffort(undefined)).toBe('medium')
+    expect(normalizeEffort('high')).toBe('high')
+    expect(migrateEffort('auto', 'auto')).toBe('medium')
+    expect(migrateEffort('low', 'deepseek-v4-pro')).toBe('xhigh')
+    expect(migrateEffort('max', 'deepseek-v4-pro')).toBe('max')
+    expect(migrateEffort('high', 'deepseek-flash')).toBe('high')
   })
 
   it('reads retired model names as the current model', () => {
-    expect(normalizeChoice('deepseek-chat')).toBe('auto')
-    expect(normalizeChoice('deepseek-reasoner')).toBe('auto')
-    expect(normalizeChoice('deepseek-v4-pro')).toBe('deepseek-v4-pro')
     expect(apiModel('deepseek-chat')).toBe('deepseek-flash')
     expect(apiModel('deepseek-reasoner')).toBe('deepseek-flash')
     expect(apiModel('deepseek-v4-pro')).toBe('deepseek-v4-pro')
-    expect(modelFor('max', 'deepseek-chat').id).toBe('deepseek-v4-pro')
   })
 
   it('estimates what a run cost, at peak and off-peak', () => {
@@ -88,7 +101,7 @@ describe('models and effort', () => {
     expect(modelLabel('deepseek-v4-pro')).toBe('DeepSeek V4 Pro')
     expect(modelLabel('something-new')).toBe('DeepSeek')
     expect(DEEPSEEK_MODELS).toHaveLength(2)
-    expect(Object.values(EFFORT_META).map((e) => e.label)).toEqual(['Fast', 'Standard', 'Thinking', 'Deep thinking', 'Heavy'])
+    expect(Object.values(EFFORT_META).map((e) => e.label)).toEqual(['Low', 'Medium', 'High', 'Extra high', 'Max'])
   })
 
   it('gives heavy work more steps and quick work fewer', () => {

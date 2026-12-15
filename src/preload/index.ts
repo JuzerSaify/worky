@@ -7,7 +7,7 @@ import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
 import type { SkillInfo } from '@shared/skills'
-import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, EffortLevel, CursorCommand, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -102,6 +102,8 @@ const api = {
   agent: {
     run: (req: RunRequest): Promise<boolean> => ipcRenderer.invoke('agent:run', req),
     cancel: (runId: string): Promise<void> => ipcRenderer.invoke('agent:cancel', runId),
+    /** Change the effort of the task running in a chat, from its next step. */
+    setEffort: (threadId: string, effort: EffortLevel): Promise<boolean> => ipcRenderer.invoke('agent:setEffort', threadId, effort),
     approve: (id: string, answer: ApprovalAnswer): Promise<boolean> => ipcRenderer.invoke('agent:approve', id, answer),
     onEvent: (cb: (e: AgentEvent) => void) => listen<AgentEvent>('agent:event', cb)
   },

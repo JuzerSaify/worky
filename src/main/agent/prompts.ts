@@ -59,7 +59,8 @@ export function playbook(plan: RunPlan): string[] {
       out.push('- Quick question: answer directly and briefly. Use a tool only if the answer depends on something you must look up.')
       break
   }
-  if (hard && (plan.category === 'code' || plan.category === 'debug' || plan.category === 'architecture')) {
+  // Large changes always get a self-review; other code work does at High effort and above.
+  if (plan.category === 'architecture' || (hard && (plan.category === 'code' || plan.category === 'debug'))) {
     out.push('- Before you finish, review your own diff as a strict reviewer would: bugs, unhandled cases, leftover debug code, missing tests. Fix what you find, then summarise.')
   }
   return out

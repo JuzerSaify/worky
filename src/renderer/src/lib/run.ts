@@ -1,4 +1,4 @@
-import type { Attachment, EffortMode, HistoryEntry } from '@shared/types'
+import type { Attachment, EffortLevel, HistoryEntry } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useBots, type Bot } from '@/store/bots'
 import { useThreads, type Message } from '@/store/threads'
@@ -71,7 +71,7 @@ export function attachmentContext(atts: Attachment[], root?: string | null): str
 }
 
 /** Sends a prompt through the Worky super-agent, creating a task if none is open. */
-export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; effort?: EffortMode } = {}) {
+export async function sendPrompt(text: string, attachments: Attachment[] = [], opts: { threadId?: string; effort?: EffortLevel } = {}) {
   const typed = text.trim()
   const shown = typed || (attachments.some((a) => a.image) ? 'What’s in this image?' : attachments.length ? 'Take a look at these files.' : '')
   if (!shown) return
@@ -110,7 +110,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
 }
 
 /** Ask again, replacing the last reply; optionally thinking harder this time. */
-export function retryLast(threadId: string, opts: { effort?: EffortMode; keep?: boolean } = {}) {
+export function retryLast(threadId: string, opts: { effort?: EffortLevel; keep?: boolean } = {}) {
   const thread = useThreads.getState().threads[threadId]
   const lastUser = [...(thread?.messages ?? [])].reverse().find((m) => m.role === 'user')
   if (!lastUser) return

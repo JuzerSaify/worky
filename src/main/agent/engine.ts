@@ -35,6 +35,11 @@ export interface EngineRun {
   model: string
   /** DeepSeek thinking: off, or how hard to reason before each step. */
   thinking: Thinking
+  /**
+   * The effort as it stands now, read before every model call: the person can change it mid-task
+   * and the next step uses it, with nothing restarted and the conversation kept.
+   */
+  live?: () => { model: string; thinking: Thinking; maxSteps?: number }
   cwd: string
   autonomy: Autonomy
   approvals: boolean
@@ -172,6 +177,10 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   const seen = new Map<string, number>()
   // With tools, DeepSeek wants every earlier turn's reasoning sent back while thinking is on.
   let thinking: Thinking = run.thinking
+  let model = run.model
+  let maxSteps = run.maxSteps
+  // DeepSeek refused thinking once in this run: stay off whatever the effort says.
+  let thinkingRefused = false
   let steps = 0
   let checks = 0
   let continuations = 0
@@ -210,6 +219,17 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
 
   for (;;) {
     if (signal.aborted) return 'error'
+    // The effort may have changed since the last step: take the new model and thinking now.
+    if (run.live) {
+      const now = run.live()
+      model = now.model
+      if (now.maxSteps) maxSteps = now.maxSteps
+      const want = thinkingRefused ? 'off' : now.thinking
+      if (want !== thinking) {
+        switchThinking(messages, want)
+        thinking = want
+      }
+    }
     const trimmed = compact(messages, CONTEXT_BUDGET)
     if (trimmed) send({ type: 'log', runId, line: `Trimmed ${trimmed} older messages to stay within the context window.` })
 
@@ -219,7 +239,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       let streamed = false
       try {
         result = await streamChat(
-          { model: run.model, messages, tools, thinking, temperature: 0.2 },
+          { model, messages, tools, thinking, temperature: 0.2 },
           {
             text: (d) => {
               streamed = true
@@ -242,7 +262,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
           // (which needs no reasoning back) rather than failing it.
           if (err.kind === 'bad_request' && thinking !== 'off' && /reasoning|thinking/i.test(err.message)) {
             thinking = 'off'
-            for (const m of messages) if (m.role === 'assistant') delete m.reasoning_content
+            thinkingRefused = true
+            switchThinking(messages, 'off')
             send({ type: 'log', runId, line: 'DeepSeek rejected the thinking request; continuing with thinking off.' })
             continue
           }
@@ -332,11 +353,11 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     calls.forEach((c, k) => messages.push({ role: 'tool', tool_call_id: c.id, content: outputs[k] }))
     steps++
 
-    if (steps >= run.maxSteps) {
+    if (steps >= maxSteps) {
       send({ type: 'notice', runId, level: 'warn', message: `Worky stopped after ${steps} steps (the limit in Settings → Agent). Say “continue” to let it go on.` })
       messages.push({ role: 'user', content: 'You have reached the step limit. Stop using tools now. Summarize what you did, what you verified, and exactly what is left.' })
       try {
-        await streamChat({ model: run.model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
+        await streamChat({ model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
       } catch {
         /* the summary is a courtesy */
       }
@@ -369,6 +390,19 @@ async function proposePlan(run: EngineRun, request: string, tools: ToolSpec[]): 
   )
   const plan = parseProposedPlan(text)
   return plan ? { plan, usage } : null
+}
+
+/**
+ * Make the conversation fit a new thinking setting. With thinking on, DeepSeek wants each earlier
+ * assistant turn's reasoning sent back, so turns made with thinking off get an empty one; with
+ * thinking off, reasoning isn't sent at all.
+ */
+export function switchThinking(messages: LoopMessage[], to: Thinking) {
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue
+    if (to === 'off') delete m.reasoning_content
+    else if (typeof m.reasoning_content !== 'string') m.reasoning_content = ''
+  }
 }
 
 /** An assistant turn as it goes back to DeepSeek: with its reasoning while thinking is on. */

@@ -158,7 +158,7 @@ async function runScripted(script: Script, opts: { maxSteps?: number; cwd: strin
     maxSteps: opts.maxSteps ?? 400,
     factCheck: false,
     signal: new AbortController().signal,
-    send: (e) => events.push(e),
+    send: (e: any) => events.push(e),
     approve: async () => ({ behavior: 'allow' as const, updatedInput: {} })
   } as any)
   vi.unstubAllGlobals()

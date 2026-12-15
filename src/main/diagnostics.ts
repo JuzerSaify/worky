@@ -114,7 +114,6 @@ export function diagnosticsSnapshot(): DiagnosticsSnapshot {
     arch: process.arch,
     locale: app.getLocale(),
     settings: {
-      Model: s.deepseek?.model ?? 'auto',
       Effort: s.effort,
       Permissions: s.autonomy,
       'Plan first': s.deepseek?.planFirst ?? 'auto',

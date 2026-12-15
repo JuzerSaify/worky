@@ -1,5 +1,5 @@
 import { wantsComputer } from '@shared/computer'
-import { EFFORT_META, modelFor, thinkingFor } from '@shared/models'
+import { EFFORT_META, effortSettings, normalizeEffort } from '@shared/models'
 import type { EffortLevel, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
 
 /**
@@ -118,16 +118,6 @@ export function classify(prompt: string, mode: WorkMode): Classification {
   return { category, score: Math.max(0, Math.min(10, score)), signals, fallback }
 }
 
-const EFFORT_ORDER: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
-const atLeast = (a: EffortLevel, b: EffortLevel): EffortLevel => (EFFORT_ORDER.indexOf(a) >= EFFORT_ORDER.indexOf(b) ? a : b)
-
-export function effortForScore(score: number): EffortLevel {
-  if (score <= 1) return 'low'
-  if (score <= 3) return 'medium'
-  if (score <= 5) return 'high'
-  return 'xhigh' // Auto never picks "max"; people can choose Heavy themselves.
-}
-
 export const CATEGORY_LABEL: Record<TaskCategory, string> = {
   quick: 'Quick question',
   code: 'Coding task',
@@ -157,24 +147,26 @@ export function planTask(req: RunRequest, settings: Settings): RunPlan {
   const prev = req.lastPlan
   const followUp = Boolean(prev) && isFollowUp(req.prompt, cls)
   if (followUp && prev) cls.category = prev.category
-  const effortMode = req.effort ?? settings.effort
-  const effort: EffortLevel =
-    effortMode === 'auto' ? (followUp && prev ? atLeast(prev.effort === 'max' ? 'xhigh' : prev.effort, effortForScore(cls.score)) : effortForScore(cls.score)) : effortMode
-  const model = modelFor(effort, settings.deepseek?.model)
+  // One effort control: the level the person chose, nothing guessed. What it sends is in EFFORT_META.
+  const effort = normalizeEffort(req.effort ?? settings.effort)
   const browserTools = settings.browserTools !== false && ((followUp && prev?.browserTools === true) || needsBrowser(req.prompt, cls.category))
   const computerUse = settings.computerUse?.enabled !== false && (cls.category === 'computer' || (followUp && prev?.computerUse === true))
-  const extra = cls.signals.filter((s) => s !== cls.category)
-  const label = EFFORT_META[effort].label
-  const why = effortMode === 'auto' ? `${label}${extra.length ? ` — ${extra.join(', ')}` : ''}` : `${label}, as you set`
+  const { model, thinking } = effortSettings(effort, { computerUse })
   return {
     provider: 'deepseek',
     effort,
     model: model.id,
     modelLabel: model.label,
-    thinking: thinkingFor(effort),
+    thinking,
     category: cls.category,
     browserTools,
     ...(computerUse ? { computerUse } : {}),
-    reason: `${followUp ? 'Continuing' : CATEGORY_LABEL[cls.category]} · ${model.label} · ${why}.`
+    reason: planReason(followUp ? 'Continuing' : CATEGORY_LABEL[cls.category], effort, model.label)
   }
+}
+
+/** "Coding task · DeepSeek Flash · High effort, thinking high." */
+export function planReason(what: string, effort: EffortLevel, modelLabel: string): string {
+  const t = EFFORT_META[effort].thinking
+  return `${what} · ${modelLabel} · ${EFFORT_META[effort].label} effort, ${t === 'off' ? 'no thinking' : `thinking ${t}`}.`
 }

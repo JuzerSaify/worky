@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type RunRequest, type Settings } from '@shared/types'
-import { classify, effortForScore, planTask } from '../src/main/agent/router'
+import { classify, planTask } from '../src/main/agent/router'
 
 const req = (prompt: string, over: Partial<RunRequest> = {}): RunRequest => ({ runId: 'r', threadId: 't', prompt, workMode: 'code', ...over })
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over })
@@ -26,34 +26,39 @@ describe('task classification', () => {
   })
 })
 
-describe('effort', () => {
-  it('maps scores to levels and never picks max on its own', () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 10].map(effortForScore)).toEqual(['low', 'low', 'medium', 'medium', 'high', 'high', 'xhigh', 'xhigh'])
-  })
-})
-
 describe('planning a task', () => {
-  it('answers quick questions fast and thinks hard about architecture', () => {
+  it('uses the one effort level the person chose, never a guess', () => {
+    // The default is Medium for everything: a quick question and an architecture task alike.
     const quick = planTask(req('What does HTTP 418 mean?', { workMode: 'cowork' }), settings())
-    expect(quick.provider).toBe('deepseek')
-    expect(quick.model).toBe('deepseek-flash')
-    expect(quick.thinking).toBe('off')
     const arch = planTask(req('Migrate the entire codebase to a monorepo, carefully. Then update CI. Finally add tests.'), settings())
-    expect(arch.model).toBe('deepseek-flash')
-    expect(arch.thinking).toBe('high')
-    expect(['high', 'xhigh']).toContain(arch.effort)
+    for (const p of [quick, arch]) expect([p.provider, p.effort, p.model, p.thinking]).toEqual(['deepseek', 'medium', 'deepseek-flash', 'low'])
   })
 
-  it('honours the effort and model the person set', () => {
-    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).effort).toBe('max')
-    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).model).toBe('deepseek-v4-pro')
-    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).thinking).toBe('max')
-    const pinned = settings({ deepseek: { ...DEFAULT_SETTINGS.deepseek, model: 'deepseek-flash' } })
-    expect(planTask(req('Migrate the entire codebase to a monorepo, carefully'), settings({ effort: 'max', deepseek: pinned.deepseek })).model).toBe('deepseek-flash')
+  it.each([
+    ['low', 'deepseek-flash', 'off'],
+    ['medium', 'deepseek-flash', 'low'],
+    ['high', 'deepseek-flash', 'high'],
+    ['xhigh', 'deepseek-v4-pro', 'high'],
+    ['max', 'deepseek-v4-pro', 'max']
+  ] as const)('%s sends %s with thinking %s', (effort, model, thinking) => {
+    const p = planTask(req('Refactor the parser module'), settings({ effort }))
+    expect([p.effort, p.model, p.thinking]).toEqual([effort, model, thinking])
+    // A run's own override wins over the setting.
+    expect(planTask(req('Refactor the parser module', { effort }), settings({ effort: 'low' })).model).toBe(model)
+  })
+
+  it('keeps computer use on Flash at every level, at the same thinking', () => {
+    for (const effort of ['xhigh', 'max'] as const) {
+      const p = planTask(req('Open Notepad and type hello', { workMode: 'cowork' }), settings({ effort }))
+      expect(p.computerUse).toBe(true)
+      expect(p.model).toBe('deepseek-flash')
+      expect(p.thinking).toBe(effort === 'max' ? 'max' : 'high')
+    }
   })
 
   it('says why, in plain words', () => {
-    expect(planTask(req('Fix the failing login test, it throws undefined is not a function'), settings()).reason).toMatch(/^Debugging task · DeepSeek/)
+    expect(planTask(req('Fix the failing login test, it throws undefined is not a function'), settings()).reason).toBe('Debugging task · DeepSeek Flash · Medium effort, thinking low.')
+    expect(planTask(req('Fix the typo', { effort: 'low' }), settings()).reason).toMatch(/Low effort, no thinking\.$/)
   })
 
   it('attaches browser tools only when the task needs the web', () => {

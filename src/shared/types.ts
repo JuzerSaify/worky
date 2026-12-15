@@ -5,7 +5,6 @@ import type { FailureCode } from './failures'
 export type ProviderId = 'deepseek'
 
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type EffortMode = 'auto' | EffortLevel
 export const EFFORT_LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Code = software engineering in a repo. Cowork = documents, research, files, browser work. */
@@ -21,7 +20,8 @@ export interface Settings {
   userName: string
   theme: ThemePref
   workMode: WorkMode
-  effort: EffortMode
+  /** The one effort control: what it sends to DeepSeek is in EFFORT_META (shared/models). */
+  effort: EffortLevel
   autonomy: Autonomy
   workspace: string | null
   recentWorkspaces: string[]
@@ -88,8 +88,6 @@ export interface DeepSeekSettings {
   baseUrl: string
   /** Steps the agent may take in one turn before it stops and reports. */
   maxSteps: number
-  /** 'auto': Flash, and V4 Pro for Heavy; or one model for everything. */
-  model: 'auto' | 'deepseek-flash' | 'deepseek-v4-pro'
   /** Check each final answer against what the tools actually returned, and correct it. */
   factCheck: boolean
   /**
@@ -159,7 +157,7 @@ export interface RunRequest {
   threadId: string
   prompt: string
   /** Overrides for this run; undefined = use settings. */
-  effort?: EffortMode
+  effort?: EffortLevel
   autonomy?: Autonomy
   workMode?: WorkMode
   cwd?: string | null
@@ -351,7 +349,7 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: '',
   theme: 'system',
   workMode: 'code',
-  effort: 'auto',
+  effort: 'medium',
   autonomy: 'balanced',
   workspace: null,
   recentWorkspaces: [],
@@ -359,7 +357,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, onClose: 'quit', newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
-  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0, reviewEdits: false },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
   computerUse: { enabled: true, stepAside: true, confirmRisky: true },

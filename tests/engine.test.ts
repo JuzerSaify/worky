@@ -167,6 +167,64 @@ describe('agent loop', () => {
     expect(events.some((e) => e.type === 'error')).toBe(false)
   })
 
+  describe('changing the effort mid-task', () => {
+    it('uses the new model and thinking from the next step, keeping the whole conversation', async () => {
+      writeFileSync(join(dir, 'a.txt'), 'forty-two\n')
+      writeFileSync(join(dir, 'b.txt'), 'seven\n')
+      let live: { model: string; thinking: 'off' | 'low' | 'high' | 'max' } = { model: 'deepseek-flash', thinking: 'off' }
+      stubFetch(
+        () => {
+          // The person moves from Low to Extra high while the first step runs.
+          live = { model: 'deepseek-v4-pro', thinking: 'high' }
+          return sse(toolCall('call_1', 'Read', { file_path: 'a.txt' }))
+        },
+        () => sse([delta({ reasoning_content: 'Now b.' }), ...toolCall('call_2', 'Read', { file_path: 'b.txt' })]),
+        () => sse([delta({ content: 'a is forty-two, b is seven.' }, 'stop')])
+      )
+      expect(await run({ thinking: 'off', live: () => live }).done).toBe('ok')
+      expect(bodies[0]).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' } })
+      expect(bodies[1]).toMatchObject({ model: 'deepseek-v4-pro', thinking: { type: 'enabled' }, reasoning_effort: 'high' })
+      expect(bodies).toHaveLength(3)
+      // Nothing restarted: the second call carries the first step and its result.
+      expect(bodies[1].messages.map((m: any) => m.role)).toEqual(['system', 'user', 'assistant', 'tool'])
+      expect(bodies[1].messages[3].content).toContain('forty-two')
+    })
+
+    it('gives earlier turns an empty reasoning when thinking turns on, and drops it when it turns off', async () => {
+      writeFileSync(join(dir, 'a.txt'), 'forty-two\n')
+      let live: { model: string; thinking: 'off' | 'low' | 'high' | 'max' } = { model: 'deepseek-flash', thinking: 'off' }
+      stubFetch(
+        () => {
+          const res = sse(toolCall('call_1', 'Read', { file_path: 'a.txt' }))
+          live = { model: 'deepseek-flash', thinking: 'low' } // switched on during step 1
+          return res
+        },
+        () => {
+          const res = sse([delta({ reasoning_content: 'Read it again to be sure.' }), ...toolCall('call_2', 'LS', { path: '.' })])
+          live = { model: 'deepseek-flash', thinking: 'off' } // and off again during step 2
+          return res
+        },
+        () => sse([delta({ content: 'It says forty-two.' }, 'stop')])
+      )
+      expect(await run({ thinking: 'off', live: () => live }).done).toBe('ok')
+      expect(bodies[0]).toMatchObject({ thinking: { type: 'disabled' } })
+      expect(bodies[1]).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'low' })
+      expect(bodies[1].messages[2]).toMatchObject({ role: 'assistant', reasoning_content: '' })
+      expect(bodies[2]).toMatchObject({ thinking: { type: 'disabled' } })
+      for (const m of bodies[2].messages) expect(m.reasoning_content).toBeUndefined()
+      expect(bodies[2].messages).toHaveLength(6)
+    })
+
+    it('stays off once DeepSeek refused thinking, whatever the effort says', async () => {
+      stubFetch(
+        () => new Response(JSON.stringify({ error: { message: 'Missing reasoning_content in assistant message' } }), { status: 400 }),
+        () => sse([delta({ content: 'Done anyway.' }, 'stop')])
+      )
+      expect(await run({ thinking: 'high', live: () => ({ model: 'deepseek-flash', thinking: 'high' }) }).done).toBe('ok')
+      expect(bodies[1]).toMatchObject({ thinking: { type: 'disabled' } })
+    })
+  })
+
   it('calls retired model names by their replacement', async () => {
     stubFetch(() => sse([delta({ content: 'ok' }, 'stop')]))
     await run({ model: 'deepseek-reasoner' }).done

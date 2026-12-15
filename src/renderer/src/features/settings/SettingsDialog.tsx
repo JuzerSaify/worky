@@ -3,8 +3,8 @@ import { Settings2, BookMarked, Brain, Bug, Cpu, ExternalLink, Folder, Gauge, Gl
 import { UsageSettings } from '../usage/UsageSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
-import { DEEPSEEK_MODELS, EFFORT_META } from '@shared/models'
-import { EFFORT_LEVELS, type AppInfo, type Autonomy, type EffortMode, type ThemePref, type UpdateState } from '@shared/types'
+import { EFFORT_META, EFFORT_NOTE } from '@shared/models'
+import { EFFORT_LEVELS, type AppInfo, type Autonomy, type EffortLevel, type ThemePref, type UpdateState } from '@shared/types'
 import { useApp, type SettingsSection } from '@/store/app'
 import { progressText } from '@shared/update'
 import { useThreads } from '@/store/threads'
@@ -15,9 +15,8 @@ import { Switch } from '@/components/ui/switch'
 import { QuickAskPrefs } from './QuickAskPrefs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, OptionCard, Segmented } from '@/components/form'
-import { AUTONOMY_META } from '@/components/pickers'
+import { AUTONOMY_META, useSetEffort } from '@/components/pickers'
 import { DeepSeekKey } from '@/components/providers'
-import { Logo, ProviderIcon } from '@/components/brand'
 import { cn, shortPath } from '@/lib/utils'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
@@ -292,30 +291,18 @@ function AgentSettings() {
   const update = useApp((s) => s.update)
   const ds = settings.deepseek
   const setDs = (patch: Partial<typeof ds>) => void update({ deepseek: { ...ds, ...patch } })
+  const setEffort = useSetEffort()
   return (
     <Section title="Agent" description="Worky is one agent on DeepSeek, with its own tools for files, the terminal, the web, the browser and your desktop apps.">
       <DeepSeekKey />
 
-      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Model</h3>
-      <div className="space-y-2">
-        <OptionCard selected={ds.model === 'auto'} onClick={() => setDs({ model: 'auto' })} icon={<Logo size={18} />} title="Auto" description="DeepSeek Flash, thinking as hard as each task needs; V4 Pro for Heavy" badge={<span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Recommended</span>} />
-        {DEEPSEEK_MODELS.map((m) => (
-          <OptionCard key={m.id} selected={ds.model === m.id} onClick={() => setDs({ model: m.id as typeof ds.model })} icon={<ProviderIcon size={18} />} title={m.label} description={m.description} />
-        ))}
-      </div>
-
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Effort</h3>
       <div>
-        <Segmented<EffortMode>
-          value={settings.effort}
-          onChange={(v) => void update({ effort: v })}
-          options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].label }))]}
-        />
+        <Segmented<EffortLevel> value={settings.effort} onChange={setEffort} options={EFFORT_LEVELS.map((e) => ({ value: e, label: EFFORT_META[e].label }))} />
         <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-          {settings.effort === 'auto'
-            ? 'Auto scores every task: quick questions get a fast answer, hard bugs and architecture get deep thinking. It never uses Heavy unless you choose it.'
-            : EFFORT_META[settings.effort].description}
+          {EFFORT_META[settings.effort].description} <span className="text-foreground/80">Sends: {EFFORT_META[settings.effort].sends}.</span>
         </p>
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">{EFFORT_NOTE} You can change it in the middle of a task; the next step uses it.</p>
       </div>
 
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Permissions</h3>

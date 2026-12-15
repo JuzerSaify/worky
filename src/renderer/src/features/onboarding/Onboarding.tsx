@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Bot, CircleCheck, Compass, Folder, FolderOpen, History, Monitor, ShieldCheck } from '@/components/icons'
-import { EFFORT_META } from '@shared/models'
-import { EFFORT_LEVELS, type Autonomy, type EffortMode, type ThemePref } from '@shared/types'
+import { EFFORT_META, EFFORT_NOTE } from '@shared/models'
+import { EFFORT_LEVELS, type Autonomy, type EffortLevel, type ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { Logo, ProviderTile, UserAvatar } from '@/components/brand'
 import { Button } from '@/components/ui/button'
@@ -49,7 +49,7 @@ export function Onboarding() {
 
   const [step, setStep] = useState(0)
   const [name, setName] = useState(settings.userName)
-  const [effort, setEffort] = useState<EffortMode>(settings.effort)
+  const [effort, setEffort] = useState<EffortLevel>(settings.effort)
   const [autonomy, setAutonomy] = useState<Autonomy>(settings.autonomy)
   const [workspace, setWorkspace] = useState<string | null>(settings.workspace)
   const [theme, setTheme] = useState<ThemePref>(settings.theme)
@@ -163,16 +163,13 @@ export function Onboarding() {
 
           {step === 3 && (
             <>
-              <Heading title="How should Worky work?" description="The recommended defaults let Worky decide how hard to think for each task." />
+              <Heading title="How should Worky work?" description="Medium suits most work. You can change the effort any time, even in the middle of a task." />
               <div className="mb-3 text-sm font-medium">Effort</div>
-              <Segmented<EffortMode>
-                value={effort}
-                onChange={setEffort}
-                options={[{ value: 'auto', label: 'Auto' }, ...EFFORT_LEVELS.map((e) => ({ value: e as EffortMode, label: EFFORT_META[e].label }))]}
-              />
+              <Segmented<EffortLevel> value={effort} onChange={setEffort} options={EFFORT_LEVELS.map((e) => ({ value: e, label: EFFORT_META[e].label }))} />
               <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-                {effort === 'auto' ? 'Recommended. Simple questions get a fast answer; complex builds and hard bugs get deep thinking.' : EFFORT_META[effort].description}
+                {EFFORT_META[effort].description} <span className="text-foreground/80">Sends: {EFFORT_META[effort].sends}.</span>
               </p>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">{EFFORT_NOTE}</p>
 
               <div className="mt-8 mb-3 text-sm font-medium">Permissions</div>
               <div className="space-y-2">
@@ -226,7 +223,7 @@ export function Onboarding() {
                 {(
                   [
                     ['Agent', key?.hasKey ? 'DeepSeek connected' : 'Add a DeepSeek key in Settings'],
-                    ['Effort', effort === 'auto' ? 'Auto' : EFFORT_META[effort].label],
+                    ['Effort', `${EFFORT_META[effort].label} (${EFFORT_META[effort].sends})`],
                     ['Permissions', AUTONOMY_META[autonomy].label],
                     ['Workspace', workspace ? shortPath(workspace, 36) : 'Home folder']
                   ] as Array<[string, ReactNode]>

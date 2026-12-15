@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { Brain, Check, ChevronDown, ExternalLink, Folder, FolderOpen, MessageSquare, Pencil, Rocket, Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Zap } from '@/components/icons'
-import { useThreads } from '@/store/threads'
-import type { Autonomy, EffortMode } from '@shared/types'
-import type { ModelChoice } from '@shared/models'
+import { Atom, Brain, Check, ChevronDown, ExternalLink, Folder, FolderOpen, Gauge, MessageSquare, Pencil, Rocket, Settings2, Shield, ShieldAlert, ShieldCheck, Zap } from '@/components/icons'
+import { activeRunFor, useThreads } from '@/store/threads'
+import { EFFORT_LEVELS, type Autonomy, type EffortLevel } from '@shared/types'
+import { EFFORT_META, EFFORT_NOTE, modelFor } from '@shared/models'
 import { useApp } from '@/store/app'
 import { cn, folderName, shortPath } from '@/lib/utils'
 import {
@@ -153,73 +153,72 @@ export function AutonomyChip() {
   )
 }
 
-/** The Grok-style modes: one choice for how hard to think, mapped onto effort. */
-export const MODES: { id: EffortMode; label: string; detail: string; icon: ReactNode }[] = [
-  { id: 'auto', label: 'Auto', detail: 'Thinks as hard as each task needs', icon: <Sparkles /> },
-  { id: 'low', label: 'Fast', detail: 'Quick answers, fewest steps', icon: <Zap /> },
-  { id: 'high', label: 'Thinking', detail: 'Reasons through tough problems first', icon: <Brain /> },
-  { id: 'max', label: 'Heavy', detail: 'V4 Pro at full reasoning, twice the steps', icon: <Rocket /> }
-]
-const MODE_LABEL: Record<EffortMode, string> = { auto: 'Auto', low: 'Fast', medium: 'Standard', high: 'Thinking', xhigh: 'Deep thinking', max: 'Heavy' }
+export const EFFORT_ICON: Record<EffortLevel, ReactNode> = { low: <Zap />, medium: <Gauge />, high: <Brain />, xhigh: <Atom />, max: <Rocket /> }
 
-const MODEL_CHOICES: { id: ModelChoice; label: string; detail: string }[] = [
-  { id: 'auto', label: 'Auto', detail: 'Flash for most work, V4 Pro for Heavy' },
-  { id: 'deepseek-flash', label: 'DeepSeek Flash', detail: 'Fast and very low cost' },
-  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', detail: 'Strongest, about 4× the price' }
-]
+/**
+ * Set the effort, and move the task running in this chat to it: the engine picks it up at its
+ * next step, so nothing restarts and nothing is lost.
+ */
+export function useSetEffort() {
+  const update = useApp((s) => s.update)
+  return (effort: EffortLevel) => {
+    void update({ effort })
+    const { activeId, threads } = useThreads.getState()
+    if (activeId && activeRunFor(threads[activeId])) void window.worky.agent.setEffort(activeId, effort)
+  }
+}
 
-/** One control for how hard Worky thinks and, below, which DeepSeek model it uses. */
+/** The one effort control: five levels, each named with exactly what it sends to DeepSeek. */
 export function ModePicker({ variant = 'composer' }: { variant?: 'composer' | 'header' | 'footer' } = {}) {
   const settings = useApp((s) => s.settings)!
-  const update = useApp((s) => s.update)
   const openSettings = useApp((s) => s.openSettings)
-  const model = (settings.deepseek?.model ?? 'auto') as ModelChoice
-  const mode = MODE_LABEL[settings.effort] ?? 'Auto'
-  const pinned = model !== 'auto' ? MODEL_CHOICES.find((m) => m.id === model)?.label : undefined
-  const label = pinned ? (settings.effort === 'auto' ? pinned : `${mode} · ${pinned}`) : mode
-  const footerLabel = `${pinned ? pinned.replace(/^DeepSeek /, '') : 'DeepSeek'} · ${mode}`
+  const setEffort = useSetEffort()
+  const effort = settings.effort
+  const meta = EFFORT_META[effort] ?? EFFORT_META.medium
+  const model = modelFor(effort).label.replace(/^DeepSeek /, '')
+  const label = meta.label
+  const footerLabel = `${model} · ${label}`
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {variant === 'footer' ? (
-          <Button variant="ghost" className={cn(pill, 'h-9 max-w-[240px] gap-1.5 rounded-full px-3 text-[13px] font-normal text-foreground/75 [&_svg]:size-3.5')} aria-label={`Model and thinking: ${footerLabel}`}>
+          <Button variant="ghost" className={cn(pill, 'h-9 max-w-[240px] gap-1.5 rounded-full px-3 text-[13px] font-normal text-foreground/75 [&_svg]:size-3.5')} aria-label={`Effort: ${label}, ${meta.sends}`}>
             <ModelIcon size={14} />
             <span className="truncate">{footerLabel}</span>
             <ChevronDown className="shrink-0 opacity-60" />
           </Button>
         ) : variant === 'header' ? (
-          <Button variant="ghost" className="no-drag h-9 gap-1.5 rounded-xl px-2.5 text-[17px] font-medium tracking-[-0.01em]" aria-label={`Worky, ${label}`}>
+          <Button variant="ghost" className="no-drag h-9 gap-1.5 rounded-xl px-2.5 text-[17px] font-medium tracking-[-0.01em]" aria-label={`Worky, ${label} effort`}>
             Worky
             <span className="text-[15px] font-normal text-muted-foreground">{label}</span>
             <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
           </Button>
         ) : (
-        <Button variant="ghost" className={cn(pill, 'max-w-[240px] gap-1.5 pr-2 pl-3 text-foreground/85')} aria-label={`Mode: ${label}`}>
-          <span className="text-muted-foreground [&_svg]:size-3.5">{MODES.find((m) => m.id === settings.effort)?.icon ?? <Sparkles />}</span>
+        <Button variant="ghost" className={cn(pill, 'max-w-[240px] gap-1.5 pr-2 pl-3 text-foreground/85')} aria-label={`Effort: ${label}, ${meta.sends}`}>
+          <span className="text-muted-foreground [&_svg]:size-3.5">{EFFORT_ICON[effort]}</span>
           <span className="truncate">{label}</span>
           <ChevronDown className="size-3.5 shrink-0 opacity-60" />
         </Button>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align={variant === 'composer' ? 'end' : 'start'} side={variant === 'header' ? 'bottom' : 'top'} sideOffset={8} className="max-h-[min(560px,var(--radix-dropdown-menu-content-available-height))] w-76 overflow-y-auto rounded-2xl p-1.5">
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Thinking</DropdownMenuLabel>
-        {MODES.map((m) => (
-          <DropdownMenuItem key={m.id} className="gap-3 rounded-xl py-2" onSelect={() => void update({ effort: m.id })}>
-            <Row icon={<span className="text-muted-foreground [&_svg]:size-4">{m.icon}</span>} title={m.label} detail={m.detail} selected={settings.effort === m.id} />
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Model</DropdownMenuLabel>
-        {MODEL_CHOICES.map((c) => (
-          <DropdownMenuItem key={c.id} className="gap-3 rounded-xl py-2" onSelect={() => void update({ deepseek: { ...settings.deepseek, model: c.id } })}>
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Effort</DropdownMenuLabel>
+        {EFFORT_LEVELS.map((e) => (
+          <DropdownMenuItem key={e} className="gap-3 rounded-xl py-2" onSelect={() => setEffort(e)}>
             <Row
-              icon={c.id === 'auto' ? <Sparkles className="size-4 text-muted-foreground" /> : <ModelIcon size={16} />}
-              title={c.label}
-              detail={c.detail}
-              selected={model === c.id}
+              icon={<span className="text-muted-foreground [&_svg]:size-4">{EFFORT_ICON[e]}</span>}
+              title={
+                <span className="flex items-baseline gap-2">
+                  {EFFORT_META[e].label}
+                  <span className="text-[11.5px] font-normal text-muted-foreground">{EFFORT_META[e].sends}</span>
+                </span>
+              }
+              detail={EFFORT_META[e].description}
+              selected={effort === e}
             />
           </DropdownMenuItem>
         ))}
+        <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] leading-snug text-muted-foreground">{EFFORT_NOTE}</p>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="rounded-xl text-[13px] text-muted-foreground" onSelect={() => openSettings('agent')}>
           <Settings2 /> Agent settings…

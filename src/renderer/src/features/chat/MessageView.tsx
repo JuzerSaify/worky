@@ -186,10 +186,10 @@ function RegenerateMenu({ threadId }: { threadId: string }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, { effort: 'high' })}>
-          <Brain /> Think it through
+          <Brain /> Again at High effort
         </DropdownMenuItem>
         <DropdownMenuItem className="gap-2.5 rounded-lg" onSelect={() => retryLast(threadId, { effort: 'max' })}>
-          <Rocket /> Heavy: deep reasoning
+          <Rocket /> Again at Max effort
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -300,7 +300,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start" className="max-w-sm leading-relaxed">
-              {plan.reason || `${EFFORT_META[plan.effort]?.label ?? 'Standard'}`}
+              {plan.reason || `${EFFORT_META[plan.effort]?.label ?? 'Medium'} effort`}
             </TooltipContent>
           </Tooltip>
           {!running && message.text && (

@@ -47,7 +47,7 @@ const snap: DiagnosticsSnapshot = {
   os: 'Windows 11',
   arch: 'x64',
   locale: 'en-US',
-  settings: { Model: 'auto', Effort: 'medium' },
+  settings: { Effort: 'medium' },
   errors: [{ at: Date.UTC(2026, 11, 1, 9, 30), source: 'server', message: 'DeepSeek returned 503' }],
   crashes: [{ id: 'c1', at: Date.UTC(2026, 11, 1, 9, 31), kind: 'main', message: 'Cannot read x', stack: 'Error: Cannot read x\n    at f (main.js:1)', version: '0.9.3' }]
 }
@@ -57,7 +57,7 @@ describe('diagnosticsText', () => {
     const t = diagnosticsText(snap)
     expect(t).toContain('- Worky 0.9.3 (Electron 45.0.0)')
     expect(t).toContain('- Windows 11, x64, en-US')
-    expect(t).toContain('- Model: auto')
+    expect(t).toContain('- Effort: medium')
     expect(t).toContain('2026-12-01 09:30 [server] DeepSeek returned 503')
     expect(t).toContain('main (Worky 0.9.3): Cannot read x')
     expect(t).toContain('at f (main.js:1)')

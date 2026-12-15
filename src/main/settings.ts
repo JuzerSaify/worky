@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
-import { normalizeChoice } from '@shared/models'
+import { migrateEffort } from '@shared/models'
 
 let cache: Settings | null = null
 
@@ -12,6 +12,12 @@ function file(): string {
 
 /** Settings from before 0.9.1 that no longer exist (other agents, local models). */
 const RETIRED = ['providers', 'defaultProvider', 'autoFallback', 'local'] as const
+
+function withoutKeys<T extends object>(o: T, keys: string[]): T {
+  const out = { ...o } as Record<string, unknown>
+  for (const k of keys) delete out[k]
+  return out as T
+}
 
 function merge(raw: Partial<Settings>): Settings {
   const clean = { ...raw } as Record<string, unknown>
@@ -23,8 +29,9 @@ function merge(raw: Partial<Settings>): Settings {
     computerUse: { ...DEFAULT_SETTINGS.computerUse, ...(raw.computerUse ?? {}) },
     skills: { ...DEFAULT_SETTINGS.skills, ...(raw.skills ?? {}) },
     prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },
-    // DeepSeek retired deepseek-chat and deepseek-reasoner: a saved pick of either reads as Auto.
-    deepseek: { ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}), model: normalizeChoice((raw.deepseek as { model?: string } | undefined)?.model ?? DEFAULT_SETTINGS.deepseek.model) },
+    // One effort control since 0.9.5: Auto and the separate model pin are read into it.
+    effort: migrateEffort(raw.effort as string | undefined, (raw.deepseek as { model?: string } | undefined)?.model),
+    deepseek: withoutKeys({ ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) }, ['model']),
     proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) },
     quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) }
   }

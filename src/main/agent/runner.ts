@@ -1,10 +1,10 @@
 import { powerSaveBlocker } from 'electron'
 import { homedir } from 'node:os'
-import type { AgentEvent, ApprovalRequest, RunPlan, RunRequest, Settings } from '@shared/types'
+import type { AgentEvent, ApprovalRequest, EffortLevel, RunPlan, RunRequest, Settings } from '@shared/types'
 import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
 import { shouldPlanFirst } from '@shared/agent'
 import { getSettings } from '../settings'
-import { planTask } from './router'
+import { CATEGORY_LABEL, planReason, planTask } from './router'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
 import type { RunStatus } from './types'
 import { historyMessages, historyTranscript, workyInstructions } from './prompts'
@@ -18,7 +18,7 @@ import { activeSkills } from '@shared/skills'
 import { environmentLine, projectFacts } from './context'
 import { runEngine, type Toolkit as EngineToolkit } from './engine'
 import { registerConnectors } from './naming'
-import { estimateCost, formatCost, stepBudget } from '@shared/models'
+import { EFFORT_META, effortSettings, estimateCost, formatCost, normalizeEffort, stepBudget } from '@shared/models'
 import { hasDeepSeekKey } from '../deepseek/key'
 import type { Toolkit } from './toolkit'
 
@@ -71,6 +71,31 @@ export function browserForRun(runId: string): boolean {
 
 export function computerForRun(runId: string): boolean {
   return Boolean(runs.get(runId)?.plan?.computerUse)
+}
+
+/**
+ * Change a running task's effort. The engine reads it before its next model call, so the switch
+ * is seamless: the same conversation continues on the new model and thinking, nothing restarts.
+ */
+export function setRunEffort(runId: string, level: EffortLevel): boolean {
+  const run = runs.get(runId)
+  if (!run || run.canceled || !run.plan) return false
+  const effort = normalizeEffort(level)
+  if (run.plan.effort === effort) return true
+  const { model, thinking } = effortSettings(effort, { computerUse: run.plan.computerUse })
+  const what = run.plan.reason.split(' · ')[0] || CATEGORY_LABEL[run.plan.category]
+  run.plan = { ...run.plan, effort, model: model.id, modelLabel: model.label, thinking, reason: planReason(what, effort, model.label) }
+  run.send({ type: 'plan', runId, plan: run.plan })
+  const sends = run.plan.computerUse && EFFORT_META[effort].model !== model.id ? `${model.label}, thinking ${thinking} (computer use stays on Flash)` : EFFORT_META[effort].sends
+  run.send({ type: 'notice', runId, level: 'info', message: `Effort is now ${EFFORT_META[effort].label} (${sends}), from the next step. Nothing restarts.` })
+  return true
+}
+
+/** Change the effort of whatever is running in a chat. */
+export function setThreadEffort(threadId: string, level: EffortLevel): boolean {
+  let any = false
+  for (const r of runs.values()) if (r.threadId === threadId) any = setRunEffort(r.id, level) || any
+  return any
 }
 
 /** The chat a run belongs to. */
@@ -213,7 +238,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
         used.in += e.inputTokens ?? 0
         used.out += e.outputTokens ?? 0
         used.cached += e.cachedTokens ?? 0
-        used.cost += estimateCost(plan?.model, { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }, Date.now())
+        used.cost += estimateCost(run.plan?.model ?? plan?.model, { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }, Date.now())
         send({ type: 'usage', runId: e.runId, inputTokens: used.in, outputTokens: used.out, cachedTokens: used.cached, costUsd: used.cost })
         return
       }
@@ -223,6 +248,10 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       runId: req.runId,
       model: plan.model ?? 'deepseek-flash',
       thinking: plan.thinking ?? 'off',
+      live: () => {
+        const p = run.plan ?? plan!
+        return { model: p.model ?? 'deepseek-flash', thinking: p.thinking ?? 'off', maxSteps: stepBudget(p.effort, getSettings().deepseek?.maxSteps ?? 60) }
+      },
       cwd,
       autonomy,
       approvals: run.approvals,
@@ -252,7 +281,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     if (plan) {
       recordRun({
         at: run.started,
-        model: plan.model ?? 'deepseek-flash',
+        model: run.plan?.model ?? plan.model ?? 'deepseek-flash',
         ok: !run.canceled,
         durationMs: Date.now() - run.started,
         inputTokens: used.in,
