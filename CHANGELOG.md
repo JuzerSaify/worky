@@ -2,6 +2,22 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.3
+
+### Set up DeepSeek in two minutes
+- **A guided key setup.** Setup and the home screen walk you through the four things DeepSeek needs: an account, some credit, an API key, and pasting it into Worky. Each step opens the right DeepSeek page.
+- **Your key from the clipboard.** Copy a key on DeepSeek's site, come back to Worky, and it offers to use it in one click. Until a key is connected, Worky checks the clipboard only when the setup opens and when you come back to its window. Anything that isn't a DeepSeek key is ignored and never kept.
+- **Your balance, up front.** Once the key is connected, Worky shows your DeepSeek balance, so you know right away whether you still need to top up.
+- **Clearer messages when a key doesn't work.** Something that isn't a key, a key DeepSeek turns down, no connection, or an account with no credit: each says what to do next.
+
+### Tell us when something breaks
+- **Report a problem.** From Settings → About, the command palette, or a failed reply, describe what happened. Worky adds its version, your system, a few settings and recent errors, and shows you exactly what's included. Your user name, home folder, keys, tokens and email addresses are taken out first. The report opens as a GitHub issue in your browser, or copies as text. Nothing is sent from Worky itself.
+- **Offers to report a crash.** If Worky crashes, it says so the next time it opens (or right away, when the window survived) and offers a report. Choose **Not now**, or turn the offer off in Settings → Preferences.
+- **No more blank window.** If a screen fails to draw, Worky shows a way back (**Reload Worky**) and a way to report it. A window that crashed reloads itself.
+
+### For the project
+- **Live DeepSeek checks.** Before every release, every night, and on demand, CI makes a few small, real calls to DeepSeek: the models Worky offers still exist, thinking with tools works, and a whole task runs end to end. A release isn't published if they fail. They need a `DEEPSEEK_API_KEY` repository secret; [docs/live-testing.md](docs/live-testing.md) explains how to add it.
+
 ## 0.9.2
 
 ### Works again with DeepSeek's current models

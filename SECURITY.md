@@ -19,7 +19,7 @@ Include what you found, the steps to reproduce it, the Worky version and your op
 
 - **Your DeepSeek API key** is sealed with your system keychain (Electron `safeStorage`) in Worky's data folder. It never goes into `settings.json`, the interface, or a command's environment.
 - **Connected-app tokens** are sealed the same way and sent only to the app they belong to.
-- **What leaves your computer:** your messages and the results of Worky's tools go to the DeepSeek API to get an answer. Web searches go to DuckDuckGo (Bing as a fallback), and update checks go to GitHub. Worky has no telemetry or analytics.
+- **What leaves your computer:** your messages and the results of Worky's tools go to the DeepSeek API to get an answer. Web searches go to DuckDuckGo (Bing as a fallback), and update checks go to GitHub. Worky has no telemetry or analytics. Crashes and recent errors are noted in `diagnostics.json` in Worky's data folder, with your user name, home folder, keys, tokens and email addresses taken out. They're only used in a problem report, which you read before it opens as a GitHub issue in your browser; Worky never sends one itself.
 - **Your chats, memory and settings** stay on your computer. Private chats aren't saved.
 - **Permissions** (Read-only, Ask me first, Full access) are enforced on every tool call. Computer use asks once per chat, can be stopped at any time with Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
 - **Pages Worky makes** run in a sandbox with a strict Content Security Policy.

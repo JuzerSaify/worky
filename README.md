@@ -11,7 +11,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 [![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.2](CHANGELOG.md#092) · [Build from source](#build-from-source)
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.3](CHANGELOG.md#093) · [Build from source](#build-from-source)
 
 </div>
 
@@ -32,6 +32,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 - **Every change can be undone.** Worky snapshots your folder before each run, so you can review or undo what it changed.
 - **Know what it costs.** Each reply shows its estimated cost; Settings → Usage shows your spend and takes an optional monthly budget.
 - **Replies in your language**, or in the one you choose.
+- **Report a problem in a minute.** Settings → About, the command palette or a failed reply opens a short report. You see exactly what's included (version, system, a few settings, recent errors, with your name, paths, keys and emails taken out) before it opens as a GitHub issue. After a crash, Worky offers a report once; you can turn that off.
 - **Skills and memory.** Playbooks in a `SKILL.md` folder (Worky's own or another tool's) are read when a task matches. Say "remember…" and Worky keeps it for later chats.
 
 <table>
@@ -48,8 +49,8 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 ## Install
 
 1. Download **Worky-Setup-x.y.z.exe** from [Releases](https://github.com/JuzerSaify/worky/releases/latest) (or the portable `.exe`).
-2. Create a DeepSeek API key at [platform.deepseek.com](https://platform.deepseek.com/api_keys).
-3. Launch Worky and paste the key. That's all: there's nothing else to install or sign in to.
+2. Launch Worky. It walks you through DeepSeek in four steps: sign in at [platform.deepseek.com](https://platform.deepseek.com), add some credit, create an [API key](https://platform.deepseek.com/api_keys), and paste it. Copy the key and Worky offers to use it in one click, then shows your balance.
+3. That's all: there's nothing else to install or sign in to.
 
 Worky updates itself: when a new version is out, it offers to install it.
 
@@ -62,6 +63,7 @@ Worky updates itself: when a new version is out, it offers to install it.
 - Your API key and connected-app tokens are sealed with your system keychain and never shown to the agent.
 - Your messages and tool results go to the DeepSeek API. Web searches go to DuckDuckGo, update checks to GitHub. There's no telemetry.
 - Chats, memory and settings stay on your computer. Private chats aren't saved.
+- Crash and error notes stay on your computer too. A problem report leaves only when you open it on GitHub or copy it, after you've seen what's in it.
 - Every tool call goes through your permission setting, and every run can be undone.
 
 See [SECURITY.md](SECURITY.md) for details and how to report a problem privately.
