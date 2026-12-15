@@ -10,8 +10,6 @@ files:
   - CHANGELOG.md
   - '!**/*.map'
 extraResources:
-  - from: resources/worky-mcp.cjs
-    to: worky-mcp.cjs
   - from: resources/artifact
     to: artifact
 asar: true

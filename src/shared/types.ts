@@ -1,9 +1,7 @@
 // Types shared by the main process, the preload bridge and the renderer.
 
-export type ProviderId = 'claude' | 'codex' | 'agy' | 'opencode' | 'deepseek'
-export const PROVIDER_IDS: ProviderId[] = ['claude', 'codex', 'agy', 'opencode', 'deepseek']
-/** Agents Worky runs itself against a model API (no CLI to install). */
-export const API_PROVIDERS: ProviderId[] = ['deepseek']
+/** Worky runs one agent, on DeepSeek. Chats from before 0.9.1 may name other agents (kept as text). */
+export type ProviderId = 'deepseek'
 
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type EffortMode = 'auto' | EffortLevel
@@ -17,29 +15,17 @@ export type Autonomy = 'readonly' | 'balanced' | 'full'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 
-export interface ProviderConfig {
-  enabled: boolean
-  /** Optional model override passed with --model / -m. Empty = the CLI's own default. */
-  model: string
-  /** Optional absolute path to the CLI binary. Empty = look it up on PATH. */
-  binPath: string
-}
-
 export interface Settings {
   onboarded: boolean
   userName: string
   theme: ThemePref
   workMode: WorkMode
-  /** 'auto' lets the Worky super-agent choose the best agent for each task. */
-  defaultProvider: ProviderId | 'auto'
   effort: EffortMode
   autonomy: Autonomy
   workspace: string | null
   recentWorkspaces: string[]
   /** Expose the Worky browser to agents through the built-in MCP server. */
   browserTools: boolean
-  /** Fall back to the next available agent when one fails to start. */
-  autoFallback: boolean
   /** Snapshot the workspace before each run so its changes can be reviewed and undone. */
   checkpoints: boolean
   /** Balanced mode: ask in the chat before actions outside the safe list (Claude Code). */
@@ -62,15 +48,12 @@ export interface Settings {
   computerUse: { enabled: boolean; stepAside: boolean; confirmRisky: boolean }
   /** Share the agent skills Worky finds with every agent. */
   skills: { share: boolean; disabled: string[] }
-  /** Local model servers (Ollama, LM Studio). */
-  local: LocalSettings
   /** How Worky looks and behaves day to day (Settings → Preferences). */
   prefs: Preferences
   /** DeepSeek API (the key itself is kept encrypted, outside settings). */
   deepseek: DeepSeekSettings
   /** Worky looks ahead: a home feed of next steps, and nudges when something needs you. */
   proactive: ProactiveSettings
-  providers: Record<ProviderId, ProviderConfig>
 }
 
 export interface Preferences {
@@ -96,6 +79,10 @@ export interface DeepSeekSettings {
   baseUrl: string
   /** Steps the agent may take in one turn before it stops and reports. */
   maxSteps: number
+  /** 'auto' thinks when the task needs it; or one model for everything. */
+  model: 'auto' | 'deepseek-chat' | 'deepseek-reasoner'
+  /** Check each final answer against what the tools actually returned, and correct it. */
+  factCheck: boolean
 }
 
 export interface ProactiveSettings {
@@ -124,89 +111,9 @@ export interface ProactiveBrief {
   source: 'deepseek' | 'local'
 }
 
-export interface LocalSettings {
-  enabled: boolean
-  ollamaUrl: string
-  lmstudioUrl: string
-  /** On Auto, answer quick questions with this local model ("local:ollama:…"); '' = off. */
-  quickModel: string
-}
-
 export interface ProjectSettings {
   /** Added to every run in this project, like project instructions in other AI apps. */
   instructions?: string
-}
-
-export interface ProviderInfo {
-  id: ProviderId
-  name: string
-  vendor: string
-  command: string
-  installHint: string
-  installCommand: { windows: string; mac: string; linux: string }
-  loginHint: string
-  docsUrl: string
-  efforts: EffortLevel[]
-  supportsBrowserTools: boolean
-  strengths: string[]
-}
-
-export interface ProviderStatus {
-  id: ProviderId
-  installed: boolean
-  version?: string
-  path?: string
-  error?: string
-  /** Flags the installed version lists in its help output (undefined until probed). */
-  flags?: string[]
-  /** Epoch ms until which Worky avoids this agent because it hit a usage limit. */
-  limitedUntil?: number
-  limitReason?: string
-}
-
-export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip'
-
-export interface DoctorCheck {
-  id: 'installed' | 'version' | 'headless' | 'effort' | 'signin'
-  label: string
-  status: CheckStatus
-  detail?: string
-  /** One-line, actionable fix shown under a failing or warning check. */
-  fix?: string
-}
-
-export interface DoctorReport {
-  id: ProviderId
-  checks: DoctorCheck[]
-  checkedAt: number
-}
-
-/** One model an agent offers, with the effort levels it accepts. */
-export interface ModelOption {
-  /** Value passed to the CLI's --model flag; '' = the CLI's own default. */
-  id: string
-  label: string
-  description?: string
-  /** Supported reasoning efforts, lightest first. Empty = the model sets its own effort. */
-  efforts: EffortLevel[]
-  defaultEffort?: EffortLevel
-  isDefault?: boolean
-  /** Antigravity publishes one model id per effort (gemini-4-neon-high): effort → id. */
-  variants?: Partial<Record<EffortLevel, string>>
-  /** For a "Default" entry: the model it stands for, when known (OpenCode's configured default). */
-  baseModel?: string
-  /** Why the effort can't be chosen, when efforts is empty. */
-  effortNote?: string
-  /** A model running on this computer, and the server it runs on. */
-  local?: 'ollama' | 'lmstudio'
-}
-
-export interface ProviderModels {
-  provider: ProviderId
-  models: ModelOption[]
-  /** 'cli' = asked the installed CLI; 'catalog' = Worky's built-in list from the agent's docs. */
-  source: 'cli' | 'catalog'
-  fetchedAt: number
 }
 
 /** What the super-agent decided for a run, shown to the user. */
@@ -221,10 +128,6 @@ export interface RunPlan {
   browserTools: boolean
   /** The agent may see the screen and use the mouse and keyboard (computer_* tools). */
   computerUse?: boolean
-  /** The model runs on this computer (Ollama or LM Studio), not the agent's cloud. */
-  local?: 'ollama' | 'lmstudio'
-  /** Auto chose this model for the task (not your setting); a refusal falls back to the default. */
-  autoModel?: boolean
 }
 
 export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'computer' | 'writing' | 'files'
@@ -234,15 +137,10 @@ export interface RunRequest {
   threadId: string
   prompt: string
   /** Overrides for this run; undefined = use settings. */
-  provider?: ProviderId | 'auto'
   effort?: EffortMode
   autonomy?: Autonomy
   workMode?: WorkMode
   cwd?: string | null
-  /** Provider session ids already used in this thread, to resume context. */
-  sessions?: Partial<Record<ProviderId, string>>
-  /** Provider used for the previous turn in this thread (for continuity). */
-  lastProvider?: ProviderId
   /** How the previous turn in this chat ran, so a short follow-up keeps its task type and effort. */
   lastPlan?: { category: TaskCategory; effort: EffortLevel; browserTools: boolean; computerUse?: boolean }
   /** Actions the user chose to always allow in this chat, as Claude Code permission rules. */
@@ -272,12 +170,8 @@ export interface Attachment {
 export interface HistoryEntry {
   role: 'user' | 'assistant'
   text: string
-  /** The agent that wrote an assistant turn. */
-  agent?: ProviderId
   /** Files that turn changed. */
   files?: string[]
-  /** That turn ran on a local model (outside the agent's own session). */
-  local?: boolean
 }
 
 /** How an artifact is rendered in the workspace panel. */
@@ -339,8 +233,6 @@ export interface UndoResult {
   error?: string
 }
 
-import type { LimitWindow } from './usage'
-
 export type AgentEvent =
   | { type: 'plan'; runId: string; plan: RunPlan }
   | { type: 'text'; runId: string; delta: string }
@@ -357,10 +249,9 @@ export type AgentEvent =
       /** The connected app this tool belongs to (its connector id). */
       connector?: string
     }
-  | { type: 'session'; runId: string; provider: ProviderId; sessionId: string }
   | { type: 'usage'; runId: string; inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
-  /** Plan-limit windows the agent reported during the run (consumed by Worky's usage tracking). */
-  | { type: 'limits'; runId: string; provider: ProviderId; windows: LimitWindow[] }
+  /** The text since the last step is being rewritten (the fact check found a problem): drop it. */
+  | { type: 'retract'; runId: string }
   | { type: 'notice'; runId: string; level: 'info' | 'warn'; message: string }
   | { type: 'changes'; runId: string; files: ChangedFile[] }
   | { type: 'artifact'; runId: string; artifact: ArtifactPayload }
@@ -423,7 +314,6 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: '',
   theme: 'system',
   workMode: 'code',
-  defaultProvider: 'auto',
   effort: 'auto',
   autonomy: 'balanced',
   workspace: null,
@@ -432,26 +322,17 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true },
-  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 40 },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true },
   proactive: { enabled: true, brief: true, mascot: true },
-  local: { enabled: true, ollamaUrl: 'http://127.0.0.1:11434', lmstudioUrl: 'http://127.0.0.1:1234', quickModel: '' },
   browserTools: true,
   computerUse: { enabled: true, stepAside: true, confirmRisky: true },
-  autoFallback: true,
   checkpoints: true,
   approvals: true,
   browserConfirm: true,
   blockedSites: [],
   autoUpdate: true,
   silentUpdates: true,
-  updateChannel: 'stable',
-  providers: {
-    claude: { enabled: true, model: '', binPath: '' },
-    codex: { enabled: true, model: '', binPath: '' },
-    agy: { enabled: true, model: '', binPath: '' },
-    opencode: { enabled: true, model: '', binPath: '' },
-    deepseek: { enabled: true, model: '', binPath: '' }
-  }
+  updateChannel: 'stable'
 }
 
 /** One step an agent took on the user's computer, for the Screen tab. */
@@ -460,7 +341,7 @@ export interface ComputerActivity {
   agent: string
   text: string
   at: number
-  /** A small JPEG of the screen after the step. */
+  /** A small JPEG of the screen after the step (only when the user watches live). */
   thumb?: string
 }
 

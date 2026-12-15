@@ -195,3 +195,32 @@ export async function completeJson<T>(model: string, system: string, user: strin
   const text = j.choices?.[0]?.message?.content ?? '{}'
   return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')) as T
 }
+
+/** One non-streamed completion (the fact-checker): returns the reply text. */
+export async function complete(
+  body: { model: string; messages: ChatMessage[]; temperature?: number; max_tokens?: number; json?: boolean },
+  signal: AbortSignal
+): Promise<{ text: string; usage?: StreamResult['usage'] }> {
+  const key = requireKey()
+  let r: Response
+  try {
+    r = await fetch(`${baseUrl()}/chat/completions`, {
+      method: 'POST',
+      headers: headers(key),
+      body: JSON.stringify({
+        model: body.model,
+        messages: body.messages,
+        temperature: body.temperature ?? 0,
+        max_tokens: body.max_tokens ?? 800,
+        ...(body.json ? { response_format: { type: 'json_object' } } : {})
+      }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+    })
+  } catch (err) {
+    if (signal.aborted) throw err
+    throw new DeepSeekError(`Couldn’t reach DeepSeek: ${(err as Error).message}`, 0, 'network')
+  }
+  if (!r.ok) throw await failure(r)
+  const j = (await r.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: StreamResult['usage'] }
+  return { text: j.choices?.[0]?.message?.content ?? '', usage: j.usage }
+}

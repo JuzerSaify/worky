@@ -1,11 +1,11 @@
-import { EFFORT_META, PROVIDERS, clampEffort } from '@shared/providers'
 import { wantsComputer } from '@shared/computer'
-import type { EffortLevel, ProviderId, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
+import { EFFORT_META, modelFor } from '@shared/models'
+import type { EffortLevel, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
 
 /**
- * The Worky super-agent's routing brain. It reads the task, decides what kind of work it is,
- * how hard it is, which of the user's subscribed agents is the best fit, and how much
- * reasoning effort to spend — so people get great results without tuning knobs.
+ * Worky's planner. It reads the task and decides what kind of work it is, how hard it is, which
+ * DeepSeek model to think with, and which tools to load (the browser, the computer), so people
+ * get great results without tuning knobs, and runs stay lean when a task needs few tools.
  */
 
 interface Classification {
@@ -125,38 +125,10 @@ export function effortForScore(score: number): EffortLevel {
   if (score <= 1) return 'low'
   if (score <= 3) return 'medium'
   if (score <= 5) return 'high'
-  return 'xhigh' // Auto never burns "max"; users can pick it explicitly.
+  return 'xhigh' // Auto never picks "max"; people can choose Heavy themselves.
 }
 
-/** Which subscribed agent is strongest for each kind of work, best first. */
-const RANKING: Record<TaskCategory, ProviderId[]> = {
-  // DeepSeek is pay-per-token: the plans people already pay for come first for heavy work, and
-  // DeepSeek takes quick questions and writing, where it's fast and costs almost nothing.
-  code: ['claude', 'codex', 'opencode', 'agy', 'deepseek'],
-  debug: ['codex', 'claude', 'opencode', 'agy', 'deepseek'],
-  architecture: ['claude', 'codex', 'agy', 'opencode', 'deepseek'],
-  research: ['agy', 'claude', 'deepseek', 'codex', 'opencode'],
-  browser: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
-  // Computer use needs an agent that can call Worky's tools and see screenshots.
-  computer: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
-  writing: ['claude', 'deepseek', 'agy', 'codex', 'opencode'],
-  files: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
-  quick: ['deepseek', 'agy', 'claude', 'codex', 'opencode']
-}
-
-const WHY: Record<TaskCategory, string> = {
-  code: 'strong at multi-file implementation',
-  debug: 'precise at reproducing and fixing bugs',
-  architecture: 'best at large-scale design and refactors',
-  research: 'fast with very large context',
-  browser: 'can drive the Worky browser',
-  computer: 'can see your screen and use the mouse and keyboard',
-  writing: 'excellent long-form writing',
-  files: 'reliable with file and document work',
-  quick: 'quickest for short answers'
-}
-
-const CATEGORY_LABEL: Record<TaskCategory, string> = {
+export const CATEGORY_LABEL: Record<TaskCategory, string> = {
   quick: 'Quick question',
   code: 'Coding task',
   debug: 'Debugging task',
@@ -168,174 +140,40 @@ const CATEGORY_LABEL: Record<TaskCategory, string> = {
   files: 'Files & documents'
 }
 
-/** Agents whose models can't look at images. */
-const NO_VISION: ProviderId[] = ['deepseek']
-
-/** Agents that can do this kind of work at all: the browser needs Worky's tools; the computer needs them and eyes. */
-export function canDo(p: ProviderId, category: TaskCategory): boolean {
-  if (category === 'browser') return PROVIDERS[p].supportsBrowserTools
-  if (category === 'computer') return PROVIDERS[p].supportsBrowserTools && !NO_VISION.includes(p)
-  return true
+/** Whether the task plausibly needs the web: only then are the browser tools loaded. */
+export function needsBrowser(prompt: string, category: TaskCategory): boolean {
+  return (
+    category === 'browser' ||
+    (category === 'computer' && (RX.url.test(prompt) || /\b(web|site|browser|url|online)\b/i.test(prompt))) ||
+    (category !== 'computer' && RX.site.test(prompt) && RX.act.test(prompt)) ||
+    /\b(in the browser|worky browser|website|web ?page|localhost|log ?in to|sign ?in to|fill (in |out )?(the )?form)\b/i.test(prompt)
+  )
 }
 
-/**
- * The model Auto picks inside an agent, or undefined for the agent's own default. Only for agents
- * whose model names are stable aliases (Claude Code resolves them to the newest version).
- */
-export function modelTier(provider: ProviderId, category: TaskCategory, effort: EffortLevel): string | undefined {
-  if (provider !== 'claude') return undefined
-  if (category === 'quick' && effort === 'low') return 'haiku'
-  if (category === 'architecture' || effort === 'xhigh' || effort === 'max') return 'opus'
-  return undefined
-}
-
-export function rankProviders(category: TaskCategory, available: ProviderId[]): ProviderId[] {
-  return RANKING[category].filter((p) => available.includes(p))
-}
-
-export type EffortsFor = (provider: ProviderId, model: string) => EffortLevel[]
-
-/** Plan usage at which Worky stops choosing an agent on its own. */
-export const HOT = 90
-
-export function planRun(
-  req: RunRequest,
-  settings: Settings,
-  available: ProviderId[],
-  exclude: ProviderId[] = [],
-  effortsFor: EffortsFor = (p) => PROVIDERS[p].efforts,
-  needs: {
-    connectors?: boolean
-    pressure?: (p: ProviderId) => number
-    /** A local model for quick questions on Auto, and the agents that can run it. */
-    local?: { model: string; label: string; agents: ProviderId[] }
-    /** The local server isn't answering: use the agents' own models. */
-    noLocal?: boolean
-    /** An agent that failed on this kind of work in the last little while: Auto tries others first. */
-    failed?: (p: ProviderId, category: TaskCategory) => boolean
-    /** Auto may pick a lighter or stronger model inside an agent (off after a model was refused). */
-    tierModels?: boolean
-  } = {}
-): RunPlan | null {
-  const pool = available.filter((p) => !exclude.includes(p))
-  if (pool.length === 0) return null
-  // Connectors are MCP servers; when the request names one, Worky's own choice is an agent that can use them.
-  const mcpPool = needs.connectors ? pool.filter((p) => PROVIDERS[p].supportsBrowserTools) : pool
-  // An agent at 90%+ of its plan limit is only Worky's choice when nothing else can take the task,
-  // so a long run doesn't stop halfway on a limit.
-  const heat = (p: ProviderId) => needs.pressure?.(p) ?? 0
-  // An agent that can't see images is a poor pick for a message with images attached.
-  const seeing = req.images?.length ? mcpPool.filter((p) => !NO_VISION.includes(p)) : mcpPool
-  const base = seeing.length ? seeing : mcpPool
-  const roomy = (base.length ? base : pool).filter((p) => heat(p) < HOT)
-  const autoPool = roomy.length ? roomy : base.length ? base : pool
-  const hot = pool.filter((p) => heat(p) >= HOT && !autoPool.includes(p))
-
+/** The plan for one run: the task type, effort and model, and the tools it gets. */
+export function planTask(req: RunRequest, settings: Settings): RunPlan {
   const mode = req.workMode ?? settings.workMode
   const cls = classify(req.prompt, mode)
-  // A follow-up continues the previous turn's work: same kind of task, at least the same effort,
-  // and the browser stays attached when that turn had it.
   const prev = req.lastPlan
   const followUp = Boolean(prev) && isFollowUp(req.prompt, cls)
-  if (followUp && prev) {
-    const own = cls.category
-    cls.category = prev.category
-    cls.signals = [prev.category, 'follow-up', ...cls.signals.filter((s) => s !== own)]
-  }
-  const requested = req.provider ?? settings.defaultProvider
+  if (followUp && prev) cls.category = prev.category
   const effortMode = req.effort ?? settings.effort
-
-  let provider: ProviderId
-  let why: string
-  // Antigravity can't drive the Worky browser yet, and computer use also needs a model that sees
-  // screenshots, so those tasks go to an agent that can do them.
-  const special = cls.category === 'browser' || cls.category === 'computer'
-  const capablePool = special ? pool.filter((p) => canDo(p, cls.category)) : []
-  if (requested !== 'auto' && pool.includes(requested) && !(capablePool.length && !canDo(requested, cls.category))) {
-    provider = requested
-    why = 'your pick'
-  } else if (requested !== 'auto' && pool.includes(requested) && capablePool.length) {
-    const heatOk = capablePool.filter((p) => (needs.pressure?.(p) ?? 0) < HOT)
-    provider = rankProviders(cls.category, heatOk.length ? heatOk : capablePool)[0] ?? capablePool[0]
-    why = `${PROVIDERS[requested].name} can't ${cls.category === 'computer' ? 'use your computer' : 'use the Worky browser'}, so ${PROVIDERS[provider].name} is doing this one`
-  } else if (req.lastProvider && autoPool.includes(req.lastProvider) && !(special && !canDo(req.lastProvider, cls.category))) {
-    provider = req.lastProvider
-    why = 'continuing the same conversation'
-  } else {
-    const capableAuto = special ? autoPool.filter((p) => canDo(p, cls.category)) : autoPool
-    const ranked = rankProviders(cls.category, capableAuto.length ? capableAuto : autoPool)
-    // Agents that just failed at this kind of work go to the back of the line.
-    const fresh = needs.failed ? ranked.filter((p) => !needs.failed!(p, cls.category)) : ranked
-    provider = fresh[0] ?? ranked[0] ?? autoPool[0]
-    why = needs.connectors && mcpPool.length < pool.length ? 'it can use your connected apps' : WHY[cls.category]
-    const all = rankProviders(cls.category, pool)
-    const skipped = req.lastProvider && hot.includes(req.lastProvider) ? req.lastProvider : hot.find((p) => all.indexOf(p) < all.indexOf(provider))
-    if (skipped) why += ` (${PROVIDERS[skipped].name} is at ${Math.round(heat(skipped))}% of its plan limit)`
-    else if (fresh[0] && ranked[0] && fresh[0] !== ranked[0]) why += ` (${PROVIDERS[ranked[0]].name} just failed at this)`
-    if (req.images?.length && seeing.length < mcpPool.length) why += ', and it can see your images'
-    if (requested !== 'auto') why = `${WHY[cls.category]} (${PROVIDERS[requested].name} isn't available)`
-  }
-
-  const desired = effortMode === 'auto' ? (followUp && prev ? atLeast(prev.effort === 'max' ? 'xhigh' : prev.effort, effortForScore(cls.score)) : effortForScore(cls.score)) : effortMode
-  // Clamp to what the chosen model accepts; a model that sets its own effort keeps the request.
-  const supported = effortsFor(provider, settings.providers[provider].model ?? '')
-  const effort = supported.length ? clampEffort(desired, supported) : desired
-  // Only attach the browser MCP server when the task plausibly needs the web: fewer tool
-  // definitions in context means faster, cheaper, more focused runs.
-  const needsBrowser =
-    (followUp && prev?.browserTools === true) ||
-    cls.category === 'browser' ||
-    cls.category === 'research' ||
-    // A desktop task often ends in a web page; the browser tools are quicker there.
-    (cls.category === 'computer' && (RX.url.test(req.prompt) || /\b(web|site|browser|url|online|search)\b/i.test(req.prompt))) ||
-    RX.site.test(req.prompt) ||
-    /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
-  let model = settings.providers[provider].model || undefined
-  if (needs.noLocal && model?.startsWith('local:')) model = undefined
-  // On Auto with the agent's default model, match the model to the task: a light one for quick
-  // answers, the strongest for architecture and very hard work. A refused model falls back.
-  let autoModel = false
-  if (requested === 'auto' && !model && needs.tierModels !== false) {
-    const tier = modelTier(provider, cls.category, effort)
-    if (tier) {
-      model = tier
-      autoModel = true
-    }
-  }
-  // Quick questions on Auto can go to a model on this computer: free, private, no plan usage.
-  // Only for short chats with no web, apps or images, which small local models handle well.
-  const quickLocal =
-    requested === 'auto' &&
-    !needs.noLocal &&
-    needs.local &&
-    cls.category === 'quick' &&
-    !needsBrowser &&
-    !needs.connectors &&
-    !req.images?.length &&
-    (req.history?.length ?? 0) <= 8
-      ? needs.local.agents.find((p) => pool.includes(p))
-      : undefined
-  if (quickLocal) {
-    provider = quickLocal
-    model = needs.local!.model
-    why = `answered on your computer with ${needs.local!.label}`
-  }
-  const browserTools = settings.browserTools && PROVIDERS[provider].supportsBrowserTools && needsBrowser
-  const computerUse =
-    settings.computerUse?.enabled !== false && canDo(provider, 'computer') && (cls.category === 'computer' || (followUp && prev?.computerUse === true))
-
+  const effort: EffortLevel =
+    effortMode === 'auto' ? (followUp && prev ? atLeast(prev.effort === 'max' ? 'xhigh' : prev.effort, effortForScore(cls.score)) : effortForScore(cls.score)) : effortMode
+  const model = modelFor(effort, settings.deepseek?.model)
+  const browserTools = settings.browserTools !== false && ((followUp && prev?.browserTools === true) || needsBrowser(req.prompt, cls.category))
+  const computerUse = settings.computerUse?.enabled !== false && (cls.category === 'computer' || (followUp && prev?.computerUse === true))
   const extra = cls.signals.filter((s) => s !== cls.category)
-  const effortLabel = EFFORT_META[effort].label
-  const effortWhy =
-    effortMode === 'auto' ? `${effortLabel} effort${extra.length ? ` — ${extra.join(', ')}` : ''}` : `${effortLabel} effort, as you set`
+  const label = EFFORT_META[effort].label
+  const why = effortMode === 'auto' ? `${label}${extra.length ? ` — ${extra.join(', ')}` : ''}` : `${label}, as you set`
   return {
-    provider,
+    provider: 'deepseek',
     effort,
-    model,
+    model: model.id,
+    modelLabel: model.label,
     category: cls.category,
     browserTools,
     ...(computerUse ? { computerUse } : {}),
-    ...(autoModel ? { autoModel } : {}),
-    reason: `${CATEGORY_LABEL[cls.category]} → ${PROVIDERS[provider].name} · ${why}. ${effortWhy}.`
+    reason: `${followUp ? 'Continuing' : CATEGORY_LABEL[cls.category]} · ${model.label} · ${why}.`
   }
 }

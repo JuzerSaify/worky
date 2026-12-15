@@ -2,15 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_SETTINGS, type AgentEvent, type ProviderId, type RunPlan, type RunRequest } from '@shared/types'
+import { DEFAULT_SETTINGS, type AgentEvent } from '@shared/types'
 
 vi.mock('../src/main/settings', () => ({ getSettings: () => DEFAULT_SETTINGS }))
 vi.mock('../src/main/deepseek/key', () => ({ getDeepSeekKey: () => 'sk-test', hasDeepSeekKey: () => true }))
 
 const { streamChat } = await import('../src/main/deepseek/api')
-const { runDeepSeek } = await import('../src/main/agent/deepseek')
-const { planRun } = await import('../src/main/agent/router')
-const { deepSeekModels } = await import('../src/main/providers/models')
+const { runEngine } = await import('../src/main/agent/engine')
 
 /** An SSE response whose bytes arrive in awkward pieces, like a real network stream. */
 function sse(chunks: unknown[], split = 7): Response {
@@ -36,8 +34,6 @@ function toolCall(id: string, name: string, args: Record<string, unknown>) {
   ]
 }
 
-const plan: RunPlan = { provider: 'deepseek', effort: 'medium', category: 'code', reason: 'test', browserTools: false }
-
 let dir: string
 let bodies: any[]
 beforeEach(() => {
@@ -62,21 +58,24 @@ function stubFetch(...responses: Array<() => Response>) {
   )
 }
 
-function run(over: Partial<Parameters<typeof runDeepSeek>[0]> = {}) {
+/** A non-streamed reply (the fact check). */
+const json = (content: unknown) => () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 })
+
+function run(over: Partial<Parameters<typeof runEngine>[0]> = {}) {
   const events: AgentEvent[] = []
   const approve = vi.fn(async () => ({ behavior: 'deny' as const, message: 'The user denied this action.' }))
-  const done = runDeepSeek({
+  const done = runEngine({
     runId: 'r1',
-    plan,
     model: 'deepseek-chat',
     cwd: dir,
     autonomy: 'full',
     approvals: true,
-    instructions: 'Be helpful.',
-    prompt: 'Do the thing',
-    bridge: null,
+    system: 'Be helpful.',
+    messages: [{ role: 'user', content: 'Do the thing' }],
+    toolkit: null,
     connectors: [],
     maxSteps: 10,
+    factCheck: false,
     signal: new AbortController().signal,
     send: (e) => events.push(e),
     approve,
@@ -116,7 +115,7 @@ describe('DeepSeek stream', () => {
   })
 })
 
-describe('DeepSeek agent loop', () => {
+describe('agent loop', () => {
   it('runs a tool, feeds the result back, and finishes with the answer', async () => {
     writeFileSync(join(dir, 'a.txt'), 'the secret is 42\n')
     stubFetch(
@@ -200,33 +199,106 @@ describe('DeepSeek agent loop', () => {
     expect(bodies[2].tool_choice).toBe('none')
   })
 
-  it('hands over to another agent when the key is rejected before any work', async () => {
+  it('reports a rejected key in plain words', async () => {
     stubFetch(() => new Response('{}', { status: 401 }))
     const { events, done } = run()
-    expect(await done).toBe('retry')
+    expect(await done).toBe('auth')
     expect(events.some((e) => e.type === 'error' && /API key/.test(e.message))).toBe(true)
+  })
+
+  it('retries a dropped connection before giving up', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      stubFetch(
+        () => new Response('busy', { status: 503 }),
+        () => sse([delta({ content: 'Back.' }, 'stop')])
+      )
+      const { events, done } = run()
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(await done).toBe('ok')
+      expect(events.some((e) => e.type === 'log' && /Retrying/.test(e.line))).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('repairs sloppy JSON arguments instead of failing the step', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    stubFetch(
+      () =>
+        sse([
+          delta({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'Read', arguments: '```json\n{"file_path": "a.txt",}\n```' } }] }, 'tool_calls')
+        ]),
+      () => sse([delta({ content: 'It says hello.' }, 'stop')])
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(events.some((e) => e.type === 'tool' && e.status === 'done' && /hello/.test(e.output ?? ''))).toBe(true)
+  })
+
+  it('refuses the same look a third time while nothing changed, but allows it after a change', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    const read = (id: string) => () => sse(toolCall(id, 'Read', { file_path: 'a.txt' }))
+    stubFetch(read('c1'), read('c2'), read('c3'), () => sse(toolCall('c4', 'Write', { file_path: 'a.txt', content: 'y' })), read('c5'), () => sse([delta({ content: 'Done.' }, 'stop')]))
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    const results = events.filter((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool' && e.status !== 'running')
+    expect(results.map((r) => r.status)).toEqual(['done', 'done', 'error', 'done', 'done'])
+    expect(results[2].output).toMatch(/already made this exact Read call/)
+    expect(bodies[3].messages.at(-1).content).toMatch(/do not claim it worked/)
+  })
+
+  it('continues a reply cut off by the output limit', async () => {
+    stubFetch(
+      () => sse([delta({ content: 'Part one, ' }, 'length')]),
+      () => sse([delta({ content: 'part two.' }, 'stop')])
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toBe('Part one, part two.')
+    expect(bodies[1].messages.at(-1).content).toMatch(/Continue exactly where it stopped/)
   })
 })
 
-describe('DeepSeek routing and models', () => {
-  const req = (prompt: string): RunRequest => ({ runId: 'r', threadId: 't', prompt, workMode: 'code' })
-  const all: ProviderId[] = ['claude', 'codex', 'agy', 'opencode', 'deepseek']
-
-  it('takes quick questions, while the paid plans keep the heavy work', () => {
-    expect(planRun(req('What does HTTP 418 mean?'), DEFAULT_SETTINGS, all)?.provider).toBe('deepseek')
-    expect(planRun(req('Refactor the entire codebase to use the new auth module'), DEFAULT_SETTINGS, all)?.provider).toBe('claude')
+describe('grounding', () => {
+  it('checks the answer against what the tools found and has the agent correct it', async () => {
+    writeFileSync(join(dir, 'sales.csv'), 'month,total\njan,120\nfeb,90\n')
+    const claim = 'I read sales.csv. Total sales across January and February were 310, with February the strongest month by far in the file.'
+    stubFetch(
+      () => sse(toolCall('c1', 'Read', { file_path: 'sales.csv' })),
+      () => sse([delta({ content: claim }, 'stop')]),
+      json({ ok: false, problems: ['"310" does not match the file (120 + 90 = 210)', 'February (90) is lower than January (120)'] }),
+      () => sse([delta({ content: 'Total sales were 210; January (120) was stronger than February (90).' }, 'stop')])
+    )
+    const { events, done } = run({ factCheck: true })
+    expect(await done).toBe('ok')
+    const types = events.map((e) => e.type)
+    expect(types).toContain('retract')
+    expect(types.indexOf('retract')).toBeLessThan(types.lastIndexOf('text'))
+    expect(events.some((e) => e.type === 'notice' && /correcting 2 details/.test(e.message))).toBe(true)
+    // The checker sees the evidence and the claim.
+    expect(bodies[2].response_format).toEqual({ type: 'json_object' })
+    expect(JSON.stringify(bodies[2].messages)).toContain('jan,120')
+    expect(bodies[3].messages.at(-1).content).toMatch(/120 \+ 90 = 210/)
   })
 
-  it('does everything when it is the only agent', () => {
-    const p = planRun(req('Add a dark mode toggle component in React'), DEFAULT_SETTINGS, ['deepseek'])
-    expect(p?.provider).toBe('deepseek')
-    expect(['low', 'medium', 'high']).toContain(p?.effort)
+  it('keeps a supported answer as it is', async () => {
+    writeFileSync(join(dir, 'sales.csv'), 'month,total\njan,120\nfeb,90\n')
+    stubFetch(
+      () => sse(toolCall('c1', 'Read', { file_path: 'sales.csv' })),
+      () => sse([delta({ content: 'The file lists two months: January at 120 and February at 90, so 210 in total across both.' }, 'stop')]),
+      json({ ok: true })
+    )
+    const { events, done } = run({ factCheck: true })
+    expect(await done).toBe('ok')
+    expect(events.some((e) => e.type === 'retract')).toBe(false)
+    expect(bodies).toHaveLength(3)
   })
 
-  it('lists Auto, the two models, and any new model the account has', () => {
-    const list = deepSeekModels(['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4'])
-    expect(list.map((m) => m.id)).toEqual(['', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4'])
-    expect(list[0].variants?.high).toBe('deepseek-reasoner')
-    expect(list[0].variants?.low).toBe('deepseek-chat')
+  it('does not check chit-chat or answers with no tool work', async () => {
+    stubFetch(() => sse([delta({ content: 'Hi! How can I help you today with your files, code or anything on your computer?' }, 'stop')]))
+    const { done } = run({ factCheck: true })
+    expect(await done).toBe('ok')
+    expect(bodies).toHaveLength(1)
   })
 })

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import type { AgentEvent } from '@shared/types'
 import {
   canInstallQuietly,
   htmlToText,
@@ -12,7 +11,7 @@ import {
   type QuietInstallCheck
 } from '@shared/update'
 import { describeStep, plainToolName, shortFolder, summarizeSteps, tidyPath } from '@shared/steps'
-import { ADAPTERS } from '../src/main/providers/adapters'
+import { prettyToolName, registerConnectors, toolTitle } from '../src/main/agent/naming'
 
 describe('small and normal updates', () => {
   it('treats only a patch bump as small', () => {
@@ -104,22 +103,21 @@ describe('the work log', () => {
     expect(summarizeSteps([s('Update plan')])).toBe('1 step')
   })
 
-  it('reads Antigravity’s steps with their real parameter names', () => {
-    const events: AgentEvent[] = []
-    const p = ADAPTERS.agy.parser('r', (e) => events.push(e))
-    p.line(JSON.stringify({ event: 'step_update', step_update: { step_type: 'tool', step_index: 1, state: 'DONE', tool_info: { name: 'read_file', parameters: { AbsolutePath: 'C:\\x\\SKILL.md' } } } }))
-    p.line(JSON.stringify({ event: 'step_update', step_update: { step_type: 'tool', step_index: 2, state: 'DONE', tool_info: { name: 'list_dir', parameters: { DirectoryPath: 'C:\\x\\src' } } } }))
-    const tools = events.filter((e) => e.type === 'tool') as Array<Extract<AgentEvent, { type: 'tool' }>>
-    expect(tools.map((t) => [t.name, t.title])).toEqual([
-      ['Read file', 'C:\\x\\SKILL.md'],
-      ['List files', 'C:\\x\\src']
-    ])
+  it('names Worky’s own tools in plain words, with what each acted on', () => {
+    expect(prettyToolName('Read')).toBe('Read file')
+    expect(prettyToolName('Bash')).toBe('Run command')
+    expect(prettyToolName('computer_observe')).toBe('Read the screen')
+    expect(prettyToolName('computer_set_value')).toBe('Fill in')
+    expect(toolTitle('computer_find', { query: 'Save button' })).toBe('Save button')
+    expect(toolTitle('computer_set_value', { id: 4, text: 'report.md' })).toBe('report.md')
+    expect(toolTitle('computer_wait', { until: 'Saved' })).toBe('Saved')
+    expect(describeStep({ name: 'Read the screen', status: 'done' })).toMatchObject({ verb: 'Read the screen' })
+    expect(describeStep({ name: 'Fill in', title: 'report.md', status: 'done' })).toMatchObject({ verb: 'Filled in' })
   })
 })
 
 describe('apps in the work log', async () => {
   const { resolveApp, normalizeServer, serverLabel, appById } = await import('@shared/apps')
-  const { connectorOf } = await import('../src/main/providers/adapters')
   it('recognises apps connected in the agents themselves, not just through Worky', () => {
     expect(normalizeServer('claude_ai_Google_Drive')).toBe('googledrive')
     expect(resolveApp('claude_ai_Gmail')).toBe('app:gmail')
@@ -130,18 +128,10 @@ describe('apps in the work log', async () => {
     expect(serverLabel('claude_ai_my_tools')).toBe('My tools')
     expect(appById('app:gmail')?.name).toBe('Gmail')
   })
-  it('tags each agent’s tool names with the app', () => {
-    expect(connectorOf('mcp__linear__create_issue')).toBe('linear')
-    expect(connectorOf('mcp__claude_ai_Gmail__search_threads')).toBe('app:gmail')
-    expect(connectorOf('mcp__worky__browser_click')).toBeUndefined()
-    expect(connectorOf('github_create_pull_request')).toBe('app:github') // OpenCode
-    expect(connectorOf('read_file')).toBeUndefined()
-  })
-  it('names their steps by the app', () => {
-    const events: AgentEvent[] = []
-    const p = ADAPTERS.claude.parser('r', (e) => events.push(e))
-    p.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__claude_ai_Gmail__search_threads', input: { query: 'invoice' } }] } }))
-    expect(events.find((e) => e.type === 'tool')).toMatchObject({ name: 'Gmail · Search threads', connector: 'app:gmail', title: 'invoice' })
+  it('names app steps by the app', () => {
+    registerConnectors([{ id: 'acme', name: 'Acme CRM' }])
+    expect(prettyToolName('mcp__linear__create_issue')).toBe('Linear · Create issue')
+    expect(prettyToolName('mcp__acme__find_contact')).toBe('Acme CRM · Find contact')
   })
 })
 

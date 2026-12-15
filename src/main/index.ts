@@ -1,32 +1,26 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, type WebContents } from 'electron'
-import { latestVersion, MANUAL_UPDATE, updateCli } from './providers/cliUpdates'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
-import { ARTIFACT_TYPES, PROVIDER_IDS, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type ProviderId, type RunRequest, type Settings, type ThemePref } from '@shared/types'
+import { ARTIFACT_TYPES, type AppInfo, type Attachment, type ApprovalAnswer, type ArtifactType, type RunRequest, type Settings, type ThemePref } from '@shared/types'
 import { getSettings, updateSettings, resetSettings } from './settings'
-import { cachedAll, detectAll, detectProvider, ensureStatus, withLimit } from './providers/detect'
-import { diagnose, diagnoseAll, testSignIn } from './providers/doctor'
-import { listModels } from './providers/models'
 import { clearDeepSeekKey, hasDeepSeekKey, keyHint, setDeepSeekKey } from './deepseek/key'
 import { DeepSeekError, verifyKey } from './deepseek/api'
 import { proactiveBrief } from './proactive'
-import { onLimitsChanged } from './agent/limits'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
 import { BrowserController } from './browser/controller'
-import { ToolBridge } from './bridge/server'
-import { activeRunCount, approvalsForRun, approveForRun, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun, threadForRun } from './agent/runner'
+import { Toolkit } from './agent/toolkit'
+import { activeRunCount, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, startRun, threadForRun } from './agent/runner'
 import { ComputerController } from './computer/controller'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
 import { answerApproval, anyPendingApproval } from './agent/approvals'
 import { blockedBy } from './browser/guard'
 import type { ApprovalRequest } from '@shared/types'
-import { initUsage, refreshLimits, usageSnapshot } from './usage'
+import { initUsage, usageSnapshot } from './usage'
 import { editMemory, forget, forgetAll, initMemory, remember, snapshot as memorySnapshot } from './memory'
 import { discoverSkills } from './skills'
-import { localServers } from './local'
 import { gitBranch, searchFiles } from './files'
 import { homedir } from 'node:os'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
@@ -65,13 +59,11 @@ const computer = new ComputerController({
 // End-to-end tests drive the controller directly.
 if (process.env.WORKY_E2E === '1') (globalThis as any).__workyComputer = computer
 
-const bridge = new ToolBridge(browser, {
+const toolkit = new Toolkit(browser, {
   labelForRun,
   browserForRun,
   computerForRun,
-  approvalsForRun,
-  approve: (runId, tool, input) => approveForRun(runId, tool, input, (request) => notifyApproval(runId, request)),
-  async callWorkyTool(name, args, runId) {
+  async callWorkyTool(name: string, args: any, runId: string) {
     const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError })
     if (name === 'worky_open_file') {
       const raw = String(args.path ?? '')
@@ -93,7 +85,7 @@ const bridge = new ToolBridge(browser, {
       const scope = args.scope === 'project' ? 'project' : 'global'
       const project = cwdForRun(runId)
       const hasProject = Boolean(project) && project !== homedir()
-      const res = remember(String(args.text ?? ''), scope === 'project' && hasProject ? 'project' : 'global', { project: hasProject ? project : null, source: 'agent', agent: providerForRun(runId) })
+      const res = remember(String(args.text ?? ''), scope === 'project' && hasProject ? 'project' : 'global', { project: hasProject ? project : null, source: 'agent' })
       if (res.error) return reply(res.error, true)
       return reply(res.updated ? 'Already in memory; refreshed it.' : `Saved to ${scope === 'project' && hasProject ? 'project' : 'user'} memory.`)
     }
@@ -308,41 +300,10 @@ function registerIpc() {
     return next
   })
 
-  const isProvider = (id: unknown): id is (typeof PROVIDER_IDS)[number] => typeof id === 'string' && (PROVIDER_IDS as string[]).includes(id)
-  ipcMain.handle('providers:detect', async (_e, id?: string) => {
-    if (isProvider(id)) return [withLimit(await detectProvider(id))]
-    return (await detectAll()).map(withLimit)
-  })
   ipcMain.handle('checkpoint:diff', (_e, runId: string, path: string) => diffFile(String(runId), String(path)))
   ipcMain.handle('checkpoint:undo', (_e, runId: string, opts?: { paths?: string[]; force?: boolean }) =>
     undoRun(String(runId), { paths: Array.isArray(opts?.paths) ? opts!.paths.map(String) : undefined, force: Boolean(opts?.force) })
   )
-  ipcMain.handle('providers:models', (_e, force?: boolean) => listModels(Boolean(force)))
-  // Agent CLI versions: the newest published one, and the CLI's own updater.
-  ipcMain.handle('providers:latest', async (_e, force?: boolean) => {
-    const list = cachedAll()
-    const out: Partial<Record<ProviderId, string>> = {}
-    await Promise.all(list.filter((s) => s.installed).map(async (s) => (out[s.id] = await latestVersion(s.id, s.version, force === true))))
-    return out
-  })
-  ipcMain.handle('providers:update', async (_e, id: string) => {
-    if (!isProvider(id)) throw new Error('Unknown agent')
-    const status = await ensureStatus(id)
-    if (!status.path) return { ok: false, output: 'Not installed.', manual: MANUAL_UPDATE[id] }
-    const res = await updateCli(id, status.path, status.version)
-    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
-    return res
-  })
-  ipcMain.handle('providers:doctor', async (_e, id?: string) => (isProvider(id) ? [await diagnose(id)] : diagnoseAll()))
-  ipcMain.handle('providers:testSignIn', async (_e, id: string) => {
-    if (!isProvider(id)) throw new Error('Unknown agent')
-    return testSignIn(id)
-  })
-  // Push usage-limit pauses to the UI as they happen (and when they clear after a sign-in test).
-  onLimitsChanged(() => {
-    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
-  })
-
   ipcMain.handle('agent:run', (e, req: RunRequest) => {
     const sender = e.sender
     void startRun(
@@ -354,15 +315,14 @@ function registerIpc() {
         // A long run that ends while Worky is in the background gets a desktop notification.
         if (event.type === 'done' && event.durationMs > 20_000 && event.status !== 'canceled') notifyFinished(req, event.status, labelForRun(req.runId))
       },
-      bridge
+      toolkit
     )
     return true
   })
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
   // DeepSeek: the key is checked against the API, then sealed in the keychain; the UI only sees a hint.
-  const pushStatus = async () => {
-    await detectProvider('deepseek')
-    if (win && !win.isDestroyed()) win.webContents.send('providers:status', cachedAll().map(withLimit))
+  const pushStatus = () => {
+    if (win && !win.isDestroyed()) win.webContents.send('deepseek:changed', { hasKey: hasDeepSeekKey(), hint: keyHint() })
   }
   ipcMain.handle('deepseek:status', () => ({ hasKey: hasDeepSeekKey(), hint: keyHint() }))
   ipcMain.handle('deepseek:setKey', async (_e, key: string) => {
@@ -371,8 +331,7 @@ function registerIpc() {
     try {
       const models = await verifyKey(k)
       setDeepSeekKey(k)
-      await pushStatus()
-      void listModels(true)
+      pushStatus()
       return { ok: true, models }
     } catch (err) {
       return { ok: false, error: err instanceof DeepSeekError ? err.message : String((err as Error)?.message ?? err) }
@@ -380,7 +339,7 @@ function registerIpc() {
   })
   ipcMain.handle('deepseek:clearKey', async () => {
     clearDeepSeekKey()
-    await pushStatus()
+    pushStatus()
   })
   ipcMain.handle('proactive:brief', (_e, input) =>
     proactiveBrief({
@@ -420,7 +379,6 @@ function registerIpc() {
   }
   ipcMain.handle('attach:saveImage', async (_e, bytes: Uint8Array, ext: string) => saveImage(bytes, ext))
   ipcMain.handle('attach:describe', (_e, paths: string[]) => (Array.isArray(paths) ? paths.slice(0, 20).map((p) => describeAttachment(String(p))) : []))
-  ipcMain.handle('local:servers', (_e, force?: boolean) => localServers(getSettings().local, force === true))
   ipcMain.handle('memory:list', () => memorySnapshot())
   ipcMain.handle('memory:add', (_e, scope: 'global' | 'project', text: string, project?: string) => remember(String(text ?? ''), scope === 'project' ? 'project' : 'global', { project: project ?? null, source: 'user' }))
   ipcMain.handle('memory:edit', (_e, id: string, text: string) => editMemory(String(id), String(text ?? '')))
@@ -428,10 +386,6 @@ function registerIpc() {
   ipcMain.handle('memory:clear', (_e, scope: 'global' | 'all') => forgetAll(scope === 'all' ? 'all' : 'global'))
   ipcMain.handle('skills:list', (_e, project?: string | null, force?: boolean) => discoverSkills(project ?? null, force === true))
   ipcMain.handle('usage:get', () => usageSnapshot())
-  ipcMain.handle('usage:refresh', async () => {
-    await refreshLimits(['codex', 'agy'], true)
-    return usageSnapshot()
-  })
   ipcMain.handle('connectors:list', () => connectorSnapshot())
   ipcMain.handle('connectors:connect', async (_e, id: string) => {
     const r = await settle(connect(String(id)))
@@ -586,9 +540,7 @@ if (!app.requestSingleInstanceLock()) {
         })
         .catch(() => callback({}))
     })
-    await bridge.start()
     createWindow()
-    void detectAll().then(() => setTimeout(() => void refreshLimits(), 3000))
     initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -599,7 +551,6 @@ if (!app.requestSingleInstanceLock()) {
     computer.dispose()
     globalShortcut.unregisterAll()
     cancelAll()
-    bridge.stop()
     shutdownConnectors()
   })
   app.on('window-all-closed', () => {

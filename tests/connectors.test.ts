@@ -3,11 +3,9 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CONNECTORS, connectorsMentioned } from '@shared/connectors'
-import { DEFAULT_SETTINGS } from '@shared/types'
 import { asmCandidates, authorizeUrl, discover, exchangeCode, isExpiring, listenForCallback, parseWwwAuthenticate, pkce, prmCandidates, refreshTokens, register } from '../src/main/connectors/oauth'
 import { endpointCandidates, listTools } from '../src/main/connectors/mcp'
 import { startProxy } from '../src/main/connectors/proxy'
-import { planRun } from '../src/main/agent/router'
 
 describe('connector catalog', () => {
   it('has at least 50 connectors with unique, safe ids and https endpoints', () => {
@@ -250,18 +248,5 @@ describe('sign-in and proxy against a fake service', () => {
     } finally {
       proxy.close()
     }
-  })
-})
-
-describe('routing with connectors', () => {
-  const req = { runId: 'r', threadId: 't', prompt: 'Create a Linear issue for this bug' }
-  it('picks an agent that can use connectors when the request names one', () => {
-    const settings = { ...DEFAULT_SETTINGS, defaultProvider: 'auto' as const }
-    expect(planRun(req, settings, ['agy', 'codex'], [], undefined, { connectors: true })!.provider).toBe('codex')
-    expect(planRun({ ...req, lastProvider: 'agy' }, settings, ['agy', 'claude'], [], undefined, { connectors: true })!.provider).toBe('claude')
-  })
-  it('keeps the person’s own pick', () => {
-    const settings = { ...DEFAULT_SETTINGS, defaultProvider: 'agy' as const }
-    expect(planRun(req, settings, ['agy', 'codex'], [], undefined, { connectors: true })!.provider).toBe('agy')
   })
 })

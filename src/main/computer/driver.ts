@@ -1,11 +1,12 @@
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { MAC_KEY_CODES, MODIFIERS, windowsVk, xdotoolKey } from '@shared/computer'
 
 /**
  * Native mouse, keyboard and window access, per platform, without native modules:
  *  - Windows: one long-lived PowerShell that compiles a small C# helper (SendInput, UI Automation).
  *  - macOS: JXA (osascript) with CoreGraphics events and System Events.
- *  - Linux (X11): xdotool and wmctrl.
+ *  - Linux (X11): xdotool and wmctrl; the accessibility tree through AT-SPI (python3-gi) when present.
  * Coordinates here are native screen coordinates (physical pixels on Windows and Linux, points on macOS).
  */
 
@@ -41,8 +42,15 @@ export interface InputDriver {
   open(target: string): Promise<void>
   focus(title: string): Promise<string | null>
   windows(): Promise<WindowInfo[]>
-  /** Interactive elements of the foreground window, or null where the platform can't list them. */
+  /**
+   * Elements of the foreground window (controls and visible text), or null where the platform or
+   * the app doesn't expose them.
+   */
   elements(): Promise<UiElement[] | null>
+  /** Set a field's value directly through accessibility (element index from the last elements()). false if it can't. */
+  setValue(index: number, text: string): Promise<boolean>
+  /** Press (invoke) an element through accessibility, for apps that don't report where it is. false if it can't. */
+  press(index: number): Promise<boolean>
   dispose(): void
 }
 
@@ -110,8 +118,32 @@ public static class WK {
   }
 
   static string Clean(string s) { return (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim(); }
+  static string Cut(string s, int n) { s = Clean(s); return s.Length > n ? s.Substring(0, n) : s; }
+
+  static List<AutomationElement> last = new List<AutomationElement>();
+
+  public static bool SetValue(int i, string v) {
+    if (i < 0 || i >= last.Count) return false;
+    try {
+      object p;
+      if (last[i].TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) { ((ValuePattern)p).SetValue(v); return true; }
+    } catch { }
+    return false;
+  }
+
+  public static bool Press(int i) {
+    if (i < 0 || i >= last.Count) return false;
+    try {
+      object p;
+      if (last[i].TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return true; }
+      if (last[i].TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return true; }
+      if (last[i].TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return true; }
+    } catch { }
+    return false;
+  }
 
   public static string Elements(int limit) {
+    last.Clear();
     var sb = new StringBuilder();
     IntPtr fg = GetForegroundWindow();
     if (fg == IntPtr.Zero) return "";
@@ -129,13 +161,18 @@ public static class WK {
       try {
         var info = el.Current;
         var type = info.ControlType.ProgrammaticName.Replace("ControlType.", "");
-        bool interesting = type == "Button" || type == "Edit" || type == "MenuItem" || type == "TabItem" || type == "Hyperlink" || type == "CheckBox" || type == "RadioButton" || type == "ComboBox" || type == "ListItem" || type == "TreeItem" || type == "SplitButton" || type == "Slider" || type == "Document" || type == "DataItem";
+        bool interesting = type == "Button" || type == "Edit" || type == "MenuItem" || type == "TabItem" || type == "Hyperlink" || type == "CheckBox" || type == "RadioButton" || type == "ComboBox" || type == "ListItem" || type == "TreeItem" || type == "SplitButton" || type == "Slider" || type == "Document" || type == "DataItem" || type == "HeaderItem" || type == "Header" || (type == "Text" && !string.IsNullOrWhiteSpace(info.Name));
         if (pair.Value > 0 && interesting && !info.IsOffscreen) {
           var r = info.BoundingRectangle;
           if (!r.IsEmpty && r.Width > 1 && r.Height > 1) {
             string value = "";
             try { object p; if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) value = ((ValuePattern)p).Current.Value; } catch { }
-            sb.Append(type).Append('\t').Append(Clean(info.Name)).Append('\t').Append(Clean(value).Length > 80 ? Clean(value).Substring(0, 80) : Clean(value)).Append('\t')
+            if (type == "Document" && string.IsNullOrEmpty(value)) {
+              try { object tp; if (el.TryGetCurrentPattern(TextPattern.Pattern, out tp)) value = ((TextPattern)tp).DocumentRange.GetText(4000); } catch { }
+            }
+            try { object tg; if (string.IsNullOrEmpty(value) && el.TryGetCurrentPattern(TogglePattern.Pattern, out tg)) value = ((TogglePattern)tg).Current.ToggleState == ToggleState.On ? "on" : "off"; } catch { }
+            last.Add(el);
+            sb.Append(type).Append('\t').Append(Cut(info.Name, 300)).Append('\t').Append(Cut(value, type == "Document" || type == "Edit" ? 4000 : 300)).Append('\t')
               .Append((int)r.X).Append('\t').Append((int)r.Y).Append('\t').Append((int)r.Width).Append('\t').Append((int)r.Height).Append('\t')
               .Append(info.IsEnabled ? "1" : "0").Append('\t').Append(info.HasKeyboardFocus ? "1" : "0").Append('\n');
             count++;
@@ -291,14 +328,16 @@ class WindowsDriver implements InputDriver {
       })
   }
   async elements() {
-    const out = await this.exec('Write-Output ([WK]::Elements(160))', 20000)
-    return out
-      .split(/\r?\n/)
-      .filter((l) => l.split('\t').length >= 9)
-      .map((l) => {
-        const [role, name, value, x, y, w, h, enabled, focused] = l.split('\t')
-        return { role, name, value: value || undefined, x: +x, y: +y, width: +w, height: +h, enabled: enabled === '1', focused: focused === '1' }
-      })
+    const out = await this.exec('Write-Output ([WK]::Elements(400))', 20000)
+    return parseRows(out)
+  }
+  async setValue(index: number, text: string) {
+    const out = await this.exec(`Write-Output ([WK]::SetValue(${Math.round(index)}, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(text)}'))))`)
+    return /True/.test(out)
+  }
+  async press(index: number) {
+    const out = await this.exec(`Write-Output ([WK]::Press(${Math.round(index)}))`)
+    return /True/.test(out)
   }
   dispose() {
     this.ps?.kill()
@@ -406,10 +445,154 @@ class MacDriver implements InputDriver {
       })
   }
   async elements() {
-    return null
+    const out = await run('osascript', ['-l', 'JavaScript', '-e', MAC_ELEMENTS], 25000).catch(() => null)
+    if (out === null) return null
+    return parseRows(out)
+  }
+  async setValue() {
+    return false
+  }
+  async press() {
+    return false
   }
   dispose() {}
 }
+
+/** JXA: the front window's contents through System Events, one tab-separated row each. */
+const MAC_ELEMENTS = `(function(){
+var se=Application('System Events');
+var p=se.processes.whose({frontmost:true})[0];
+var ws=p.windows();
+if(!ws.length)return '';
+var all=ws[0].entireContents();
+var out=[];var t0=Date.now();
+function c(s){return String(s==null?'':s).replace(/[\\t\\r\\n]+/g,' ').trim()}
+for(var i=0;i<all.length&&out.length<400&&Date.now()-t0<15000;i++){
+ try{
+  var e=all[i];var pr=e.properties();
+  var role=String(pr.role||'').replace(/^AX/,'');
+  if(/^(Group|ScrollArea|SplitGroup|Splitter|Unknown|Toolbar|Window|Sheet|Layout|Matte|Grow)/.test(role))continue;
+  var name=c(pr.title||pr.description||pr.name||'');
+  var v=pr.value;var value=(typeof v==='string'||typeof v==='number')?c(v):'';
+  if(role==='StaticText'&&!name){name=value;value=''}
+  if(!name&&!value&&!/Button|TextField|TextArea|CheckBox|PopUp|ComboBox|MenuItem|Link|Tab|Row|Cell/.test(role))continue;
+  var pos=pr.position||[0,0];var sz=pr.size||[0,0];
+  if(sz[0]<2||sz[1]<2)continue;
+  out.push([role,name.slice(0,300),value.slice(0,role==='TextArea'?4000:300),Math.round(pos[0]),Math.round(pos[1]),Math.round(sz[0]),Math.round(sz[1]),pr.enabled===false?'0':'1',pr.focused?'1':'0'].join('\\t'));
+ }catch(x){}
+}
+return out.join('\\n');
+})()`
+
+function parseRows(out: string): UiElement[] {
+  return out
+    .split(/\r?\n/)
+    .filter((l) => l.split('\t').length >= 9)
+    .map((l) => {
+      const [role, name, value, x, y, w, h, enabled, focused] = l.split('\t')
+      return { role, name, value: value || undefined, x: +x, y: +y, width: +w, height: +h, enabled: enabled === '1', focused: focused === '1' }
+    })
+}
+
+/** AT-SPI walk of the active window (python3-gi). Prints NOATSPI when it isn't available. */
+const LINUX_ELEMENTS = String.raw`
+import sys, time
+try:
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi
+except Exception:
+    print('NOATSPI'); sys.exit(0)
+S = Atspi.StateType
+def clean(s, n):
+    s = ' '.join(str(s or '').split())
+    return s[:n]
+desk = Atspi.get_desktop(0)
+active = None
+for i in range(desk.get_child_count()):
+    app = desk.get_child_at_index(i)
+    if app is None: continue
+    for j in range(app.get_child_count()):
+        w = app.get_child_at_index(j)
+        try:
+            if w is not None and w.get_state_set().contains(S.ACTIVE):
+                active = w; break
+        except Exception: pass
+    if active: break
+# No window manager marks a window active: match the X focus window's title, else the newest window.
+hint = sys.argv[1].strip() if len(sys.argv) > 1 else ''
+if active is None:
+    showing = []
+    for i in range(desk.get_child_count()):
+        app = desk.get_child_at_index(i)
+        if app is None: continue
+        for j in range(app.get_child_count()):
+            w = app.get_child_at_index(j)
+            try:
+                if w is not None and w.get_state_set().contains(S.SHOWING): showing.append(w)
+            except Exception: pass
+    match = [w for w in showing if hint and (w.get_name() or '').strip() == hint]
+    active = match[0] if match else (showing[-1] if showing else None)
+if active is None:
+    print('NOACTIVE'); sys.exit(0)
+SKIP = {'filler', 'panel', 'scroll pane', 'viewport', 'split pane', 'layered pane', 'root pane', 'frame', 'window', 'separator', 'unknown', 'redundant object', 'section', 'tool bar', 'menu bar'}
+out = []; nodes = []; t0 = time.time()
+def walk(e, depth, parent=''):
+    if e is None or len(out) >= 400 or depth > 40 or time.time() - t0 > 12: return
+    try:
+        role = e.get_role_name(); st = e.get_state_set()
+        if not st.contains(S.SHOWING): return
+        if role == 'text': role = 'entry' if st.contains(S.EDITABLE) else 'label'
+        name = clean(e.get_name(), 300); value = ''
+        try:
+            ti = e.get_text_iface()
+            if ti is not None:
+                value = clean(Atspi.Text.get_text(ti, 0, min(4000, Atspi.Text.get_character_count(ti))), 4000)
+        except Exception: pass
+        try:
+            vi = e.get_value_iface()
+            if vi is not None and not value: value = str(Atspi.Value.get_current_value(vi))
+        except Exception: pass
+        if value == name: value = ''
+        if not name and role in ('push button', 'toggle button', 'menu item', 'link', 'check box', 'radio button', 'page tab'):
+            for k in range(min(e.get_child_count(), 5)):
+                c = e.get_child_at_index(k)
+                if c is not None and c.get_name(): name = clean(c.get_name(), 300); break
+                try:
+                    ct = c.get_text_iface() if c is not None else None
+                    if ct is not None:
+                        name = clean(Atspi.Text.get_text(ct, 0, min(300, Atspi.Text.get_character_count(ct))), 300)
+                        if name: break
+                except Exception: pass
+        own = name
+        if role == 'label' and parent and (name or value) in (parent,): name = ''; value = ''
+        if role not in SKIP and (name or value or role in ('push button', 'text', 'entry', 'check box', 'combo box', 'menu item', 'link')):
+            ext = e.get_extents(Atspi.CoordType.SCREEN)
+            if ext.width > 1 and ext.height > 1:
+                if role in ('label', 'static', 'paragraph', 'heading') and not name: name, value = value, ''
+                enabled = st.contains(S.ENABLED) or st.contains(S.SENSITIVE)
+                out.append('\t'.join([role, name, value, str(ext.x), str(ext.y), str(ext.width), str(ext.height), '1' if enabled else '0', '1' if st.contains(S.FOCUSED) else '0']))
+                nodes.append(e)
+        for k in range(min(e.get_child_count(), 300)):
+            walk(e.get_child_at_index(k), depth + 1, own)
+    except Exception: pass
+walk(active, 0)
+# Acting: argv = [title, 'press'|'set', index, text]. The same walk finds the same element.
+if len(sys.argv) > 3:
+    e = nodes[int(sys.argv[3])] if int(sys.argv[3]) < len(nodes) else None
+    ok = False
+    try:
+        if e is not None and sys.argv[2] == 'set':
+            et = e.get_editable_text_iface()
+            if et is not None: ok = Atspi.EditableText.set_text_contents(et, sys.argv[4] if len(sys.argv) > 4 else '')
+        elif e is not None and sys.argv[2] == 'press':
+            ai = e.get_action_iface()
+            if ai is not None and Atspi.Action.get_n_actions(ai) > 0: ok = Atspi.Action.do_action(ai, 0)
+            elif e.get_component_iface() is not None: ok = Atspi.Component.grab_focus(e.get_component_iface())
+    except Exception: ok = False
+    print('OK' if ok else 'FAIL'); sys.exit(0)
+print('\n'.join(out))
+`
 
 // ───────────────────────────── Linux (X11) ─────────────────────────────
 
@@ -484,7 +667,33 @@ class LinuxDriver implements InputDriver {
       })
   }
   async elements() {
-    return null
+    this.title = (await this.xdo(['getactivewindow', 'getwindowname']).catch(() => '')).trim()
+    let out = 'NOATSPI'
+    // The system Python usually has the GObject bindings; a python3 earlier on PATH (pyenv, conda) may not.
+    for (const py of this.py ? [this.py] : ['/usr/bin/python3', 'python3'].filter((p) => p === 'python3' || existsSync(p))) {
+      out = await run(py, ['-c', LINUX_ELEMENTS, this.title], 20000).catch(() => 'NOATSPI')
+      if (!out.trim().startsWith('NOATSPI')) {
+        this.py = py
+        break
+      }
+    }
+    if (/^NO(ATSPI|ACTIVE)/.test(out.trim())) return null
+    return parseRows(out)
+  }
+  private title = ''
+  private py: string | null = null
+  private python() {
+    return this.py ?? 'python3'
+  }
+  private async act(kind: 'press' | 'set', index: number, text = '') {
+    const out = await run(this.python(), ['-c', LINUX_ELEMENTS, this.title, kind, String(index), text], 20000).catch(() => '')
+    return out.trim().endsWith('OK')
+  }
+  async setValue(index: number, text: string) {
+    return this.act('set', index, text)
+  }
+  async press(index: number) {
+    return this.act('press', index)
   }
   dispose() {}
 }

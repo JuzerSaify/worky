@@ -1,4 +1,3 @@
-import type { ProviderId } from './types'
 
 /**
  * Agent skills: folders with a SKILL.md (a name, a description, then instructions), the format
@@ -42,15 +41,6 @@ export const SKILL_DIRS: Array<{ dir: string; source: SkillSource; scope: 'user'
   { dir: '.gemini/skills', source: 'gemini', scope: 'project' }
 ]
 
-/** Skills each agent already loads by itself, so Worky doesn't list them twice. */
-const NATIVE: Record<ProviderId, SkillSource[]> = {
-  claude: ['claude'],
-  codex: ['codex', 'agents'],
-  opencode: ['opencode', 'claude'],
-  agy: ['gemini', 'agents'],
-  deepseek: []
-}
-
 /** Read `name` and `description` from a SKILL.md's YAML front matter (or its first heading/line). */
 export function parseSkill(text: string, fallbackName: string): { name: string; description: string } {
   const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)
@@ -80,21 +70,16 @@ export function parseSkill(text: string, fallbackName: string): { name: string; 
   return { name: name || fallbackName, description: description.replace(/\s+/g, ' ').slice(0, 300) }
 }
 
-/** The skills an agent should be told about: everything it doesn't load natively and isn't turned off. */
-export function skillsForAgent(all: SkillInfo[], provider: ProviderId, disabled: string[] = []): SkillInfo[] {
+/** The skills Worky's agent is told about: every one that isn't turned off, each name once (yours win). */
+export function activeSkills(all: SkillInfo[], disabled: string[] = []): SkillInfo[] {
   const seen = new Set<string>()
   return all.filter((s) => {
-    if (NATIVE[provider].includes(s.source) || disabled.includes(s.path)) return false
+    if (disabled.includes(s.path)) return false
     const k = `${s.scope}:${s.name.toLowerCase()}`
     if (seen.has(k)) return false
     seen.add(k)
     return true
   })
-}
-
-/** The agents that load a skill from this folder by themselves. */
-export function nativeAgents(source: SkillSource): ProviderId[] {
-  return (Object.keys(NATIVE) as ProviderId[]).filter((p) => NATIVE[p].includes(source))
 }
 
 /** "~/.agents/skills/brand-voice/SKILL.md" (yours) or ".claude/skills/x/SKILL.md" (a project's). */

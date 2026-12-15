@@ -171,6 +171,11 @@ const VERBS: Record<string, Verb> = {
   'Ask you': v('notify', 'Asking you', 'Asked you', 'text'),
   'Generate image': v('artifact', 'Generating an image', 'Generated an image', 'text'),
   // Computer use
+  'Read the screen': v('browser', 'Reading the screen', 'Read the screen', 'none'),
+  'Find on screen': v('browser', 'Looking for', 'Found', 'query'),
+  'Read text on screen': v('browser', 'Reading the text on screen', 'Read the text on screen', 'none'),
+  'Fill in': v('browser', 'Filling in', 'Filled in', 'query'),
+  // Older chats (0.9.0) used screenshots.
   'Look at the screen': v('browser', 'Looking at the screen', 'Looked at the screen', 'none'),
   'Zoom in on the screen': v('browser', 'Zooming in', 'Zoomed in on the screen', 'none'),
   'Read window controls': v('browser', 'Reading the window', 'Read the window', 'none'),
@@ -182,7 +187,7 @@ const VERBS: Record<string, Verb> = {
   'Scroll on screen': v('browser', 'Scrolling', 'Scrolled', 'none'),
   Open: v('browser', 'Opening', 'Opened', 'text'),
   'Switch window': v('browser', 'Switching to', 'Switched to', 'text'),
-  Wait: v('browser', 'Waiting', 'Waited', 'none')
+  Wait: v('browser', 'Waiting for', 'Waited for', 'text')
 }
 
 export interface StepView {

@@ -3,8 +3,7 @@ import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
 import type { SkillInfo } from '@shared/skills'
-import type { LocalServer } from '@shared/local'
-import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -18,15 +17,6 @@ const api = {
     get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
     update: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:update', patch),
     reset: (): Promise<Settings> => ipcRenderer.invoke('settings:reset')
-  },
-  providers: {
-    detect: (id?: string): Promise<ProviderStatus[]> => ipcRenderer.invoke('providers:detect', id),
-    models: (force?: boolean): Promise<ProviderModels[]> => ipcRenderer.invoke('providers:models', force),
-    doctor: (id?: string): Promise<DoctorReport[]> => ipcRenderer.invoke('providers:doctor', id),
-    testSignIn: (id: string): Promise<DoctorCheck> => ipcRenderer.invoke('providers:testSignIn', id),
-    latest: (force?: boolean): Promise<Partial<Record<string, string>>> => ipcRenderer.invoke('providers:latest', force),
-    updateCli: (id: string): Promise<{ ok: boolean; version?: string; output: string; manual?: string }> => ipcRenderer.invoke('providers:update', id),
-    onStatus: (cb: (list: ProviderStatus[]) => void) => listen<ProviderStatus[]>('providers:status', cb)
   },
   checkpoint: {
     diff: (runId: string, path: string): Promise<string> => ipcRenderer.invoke('checkpoint:diff', runId, path),
@@ -51,7 +41,8 @@ const api = {
     status: (): Promise<{ hasKey: boolean; hint: string | null }> => ipcRenderer.invoke('deepseek:status'),
     /** Checks the key with DeepSeek, then saves it encrypted. The key never comes back to the renderer. */
     setKey: (key: string): Promise<{ ok: boolean; error?: string; models?: number }> => ipcRenderer.invoke('deepseek:setKey', key),
-    clearKey: (): Promise<void> => ipcRenderer.invoke('deepseek:clearKey')
+    clearKey: (): Promise<void> => ipcRenderer.invoke('deepseek:clearKey'),
+    onChange: (cb: (s: { hasKey: boolean; hint: string | null }) => void) => listen<{ hasKey: boolean; hint: string | null }>('deepseek:changed', cb)
   },
   proactive: {
     brief: (input: { workspace: string | null; recent: Array<{ title: string; status?: string; ago: string }>; hour: number; userName?: string; force?: boolean }): Promise<ProactiveBrief> =>
@@ -65,9 +56,6 @@ const api = {
     clear: (scope: 'global' | 'all'): Promise<void> => ipcRenderer.invoke('memory:clear', scope),
     onChange: (cb: (s: MemorySnapshot) => void) => listen<MemorySnapshot>('memory:changed', cb)
   },
-  local: {
-    servers: (force?: boolean): Promise<LocalServer[]> => ipcRenderer.invoke('local:servers', force)
-  },
   skills: {
     list: (project?: string | null, force?: boolean): Promise<SkillInfo[]> => ipcRenderer.invoke('skills:list', project ?? null, force)
   },
@@ -79,8 +67,6 @@ const api = {
   },
   usage: {
     get: (): Promise<UsageSnapshot> => ipcRenderer.invoke('usage:get'),
-    /** Ask Codex and Antigravity for their plan limits now (neither spends quota on it). */
-    refresh: (): Promise<UsageSnapshot> => ipcRenderer.invoke('usage:refresh'),
     onChange: (cb: (s: UsageSnapshot) => void) => listen<UsageSnapshot>('usage:changed', cb)
   },
   connectors: {

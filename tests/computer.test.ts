@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type ProviderId, type RunRequest, type Settings } from '@shared/types'
+import { DEFAULT_SETTINGS, type RunRequest, type Settings } from '@shared/types'
 import { frameDifference, parseKeys, shotSize, shotToDisplay, toGrey, wantsComputer, windowsVk, xdotoolKey } from '@shared/computer'
-import { classify, planRun } from '../src/main/agent/router'
+import { assignIds, diffScreens, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState, type ScreenWindow } from '@shared/screen'
+import { classify, planTask } from '../src/main/agent/router'
+import { COMPUTER_TOOLS } from '../src/main/computer/tools'
 import { workyInstructions } from '../src/main/agent/prompts'
 
-const ALL: ProviderId[] = ['claude', 'codex', 'agy', 'opencode', 'deepseek']
 const req = (prompt: string, over: Partial<RunRequest> = {}): RunRequest => ({ runId: 'r', threadId: 't', prompt, workMode: 'code', ...over })
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over })
 
@@ -28,38 +29,112 @@ describe('computer use: recognising desktop tasks', () => {
   )
 })
 
-describe('computer use: routing', () => {
-  it('gives desktop tasks to an agent that can see and use Worky tools, with computer use on', () => {
-    const plan = planRun(req('Open Notepad and type hello'), settings(), ALL)!
+describe('computer use: planning', () => {
+  it('turns computer use on for desktop tasks', () => {
+    const plan = planTask(req('Open Notepad and type hello'), settings())
     expect(plan.category).toBe('computer')
     expect(plan.computerUse).toBe(true)
-    expect(['claude', 'codex', 'opencode']).toContain(plan.provider)
-  })
-
-  it('never picks an agent without eyes or tools, even when asked for one', () => {
-    for (const p of ['deepseek', 'agy'] as ProviderId[]) {
-      const plan = planRun(req("What's on my screen?", { provider: p }), settings(), ALL)!
-      expect(plan.provider).not.toBe(p)
-      expect(plan.computerUse).toBe(true)
-      expect(plan.reason).toContain('use your computer')
-    }
   })
 
   it('stays off when the user turned it off', () => {
-    const plan = planRun(req('Open Notepad and type hello'), settings({ computerUse: { enabled: false, stepAside: true, confirmRisky: true } }), ALL)!
+    const plan = planTask(req('Open Notepad and type hello'), settings({ computerUse: { enabled: false, stepAside: true, confirmRisky: true } }))
     expect(plan.computerUse).toBeFalsy()
   })
 
   it('keeps computer use for a short follow-up', () => {
-    const plan = planRun(req('yes, do it', { lastPlan: { category: 'computer', effort: 'high', browserTools: false, computerUse: true } }), settings(), ALL)!
+    const plan = planTask(req('yes, do it', { lastPlan: { category: 'computer', effort: 'high', browserTools: false, computerUse: true } }), settings())
     expect(plan.computerUse).toBe(true)
   })
 
-  it('briefs the agent on the computer tools', () => {
-    const plan = planRun(req('Open Notepad and type hello'), settings(), ALL)!
-    const text = workyInstructions({ mode: 'cowork', cwd: '/tmp', plan, workyTools: true })
+  it('briefs the agent on reading the screen as text, not screenshots', () => {
+    const plan = planTask(req('Open Notepad and type hello'), settings())
+    const text = workyInstructions({ mode: 'cowork', cwd: '/tmp', plan })
     expect(text).toContain('Computer use (')
-    expect(text).toContain('computer_screenshot')
+    expect(text).toContain('computer_observe')
+    expect(text).not.toContain('computer_screenshot')
+  })
+
+  it('gives the agent no picture-only tools', () => {
+    expect(COMPUTER_TOOLS.map((t) => t.name)).not.toContain('computer_screenshot')
+    expect(COMPUTER_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(['computer_observe', 'computer_find', 'computer_read', 'computer_click', 'computer_set_value', 'computer_wait']))
+  })
+})
+
+describe('reading the screen as text', () => {
+  const ids = () => ({ byKey: new Map<string, number>(), next: 1 })
+  const el = (role: string, name: string, x: number, y: number, over: Partial<ScreenElement> = {}): ScreenElement => ({ role, name, x, y, width: 80, height: 24, enabled: true, ...over })
+  const state = (elements: Array<ScreenElement & { id: number }> | null, title = 'Untitled - Notepad', windows: ScreenWindow[] = []): ScreenState => ({
+    windows: [{ title, app: 'notepad', active: true }, ...windows],
+    active: { title, app: 'notepad', active: true },
+    elements,
+    at: 0
+  })
+
+  it('keeps an element’s id while it stays, even when it moves a little or the list reorders', () => {
+    const reg = ids()
+    const first = assignIds([el('Button', 'Save', 100, 40), el('Edit', 'Text editor', 0, 80)], reg)
+    const second = assignIds([el('Edit', 'Text editor', 0, 82), el('Button', 'Save', 300, 40), el('Button', 'Cancel', 400, 40)], reg)
+    expect(second.find((e) => e.name === 'Save')!.id).toBe(first.find((e) => e.name === 'Save')!.id)
+    expect(second.find((e) => e.name === 'Text editor')!.id).toBe(first.find((e) => e.name === 'Text editor')!.id)
+    expect(second.find((e) => e.name === 'Cancel')!.id).toBe(3)
+  })
+
+  it('says what changed after an action: values, focus, new dialogs and windows', () => {
+    const reg = ids()
+    const before = state(assignIds([el('Edit', 'Text editor', 0, 80, { value: '' }), el('Button', 'Save', 100, 40)], reg))
+    const after = state(
+      assignIds([el('Edit', 'Text editor', 0, 80, { value: 'hello', focused: true }), el('Button', 'Save', 100, 40), el('Window', 'Save As', 200, 200), el('Button', 'Don’t save', 220, 300)], reg),
+      '*Untitled - Notepad',
+      [{ title: 'Save As', app: 'notepad' }]
+    )
+    const changes = diffScreens(before, after).join('\n')
+    expect(changes).toContain('Window title is now "*Untitled - Notepad"')
+    expect(changes).toContain('Opened: "Save As".')
+    expect(changes).not.toContain('Closed')
+    expect(changes).toContain('value is now "hello"')
+    expect(changes).toContain('Focus is on [1] field "Text editor"')
+    expect(changes).toMatch(/Appeared \(2\): .*"Save As".*"Don’t save"/)
+  })
+
+  it('reports nothing when nothing changed, and a closed window when it did', () => {
+    const reg = ids()
+    const a = state(assignIds([el('Button', 'OK', 10, 10)], reg))
+    const b = state(assignIds([el('Button', 'OK', 10, 10)], reg))
+    expect(diffScreens(a, b)).toEqual([])
+    expect(diffScreens(a, { ...state(null, 'Desktop'), windows: [] }).join(' ')).toMatch(/closed/)
+  })
+
+  it('finds controls by what they say and what they are', () => {
+    const els = assignIds([el('Button', 'Save', 0, 0), el('Button', 'Save as…', 0, 30), el('Edit', 'Search', 0, 60), el('Text', 'Saved 2 minutes ago', 0, 90)], ids())
+    expect(findElements(els, 'save button')[0].name).toBe('Save')
+    expect(findElements(els, 'search box')[0].name).toBe('Search')
+    expect(findElements(els, 'nothing like this')).toEqual([])
+  })
+
+  it('renders controls with ids and the visible text, and says when an app hides them', () => {
+    const els = assignIds([el('Text', 'Inbox', 0, 0), el('Button', 'Compose', 0, 30), el('Edit', 'Search mail', 0, 60, { value: 'invoice', focused: true }), el('Button', 'Delete', 0, 90, { enabled: false })], ids())
+    const text = renderScreen(state(els, 'Mail'))
+    expect(text).toContain('Active window: "Mail"')
+    expect(text).toContain('[2] button "Compose"')
+    expect(text).toContain('[3] field "Search mail" = "invoice" (focused)')
+    expect(text).toContain('(disabled)')
+    expect(text).toContain('Text on screen: Inbox')
+    expect(renderScreen(state(null))).toMatch(/doesn't expose its controls/)
+  })
+
+  it('reads the window top to bottom and spots text anywhere on screen', () => {
+    const els = assignIds([el('Text', 'Total: 210', 0, 200), el('Text', 'Sales report', 0, 10), el('Edit', 'Notes', 0, 100, { value: 'Q1 looks good' })], ids())
+    const s = state(els, 'Report')
+    expect(readScreen(s).split('\n')).toEqual(['Sales report', '[3] field: Notes = Q1 looks good', 'Total: 210'])
+    expect(screenHas(s, 'total: 210')).toBe(true)
+    expect(screenHas(s, 'report')).toBe(true)
+    expect(screenHas(s, 'missing')).toBe(false)
+  })
+
+  it('normalises roles from Windows, macOS and Linux', () => {
+    expect(['Button', 'AXButton', 'push button', 'SplitButton'].map(normalRole)).toEqual(['button', 'button', 'button', 'button'])
+    expect(['Edit', 'AXTextField', 'entry', 'AXTextArea'].map(normalRole)).toEqual(['field', 'field', 'field', 'field'])
+    expect(['Hyperlink', 'AXLink', 'link'].map(normalRole)).toEqual(['link', 'link', 'link'])
   })
 })
 
@@ -104,12 +179,12 @@ describe('computer use: helpers', () => {
 describe('agent playbooks', () => {
   it('gives debugging and hard coding tasks a higher bar', async () => {
     const { playbook } = await import('../src/main/agent/prompts')
-    const debug = planRun(req('Fix the failing login test, it throws undefined is not a function'), settings(), ALL)!
+    const debug = planTask(req('Fix the failing login test, it throws undefined is not a function'), settings())
     expect(playbook(debug).join(' ')).toMatch(/root cause/)
-    const hard = planRun(req('Refactor the entire codebase to use the new auth module'), settings(), ALL)!
+    const hard = planTask(req('Refactor the entire codebase to use the new auth module'), settings())
     expect(playbook(hard).join(' ')).toMatch(/review your own diff/)
-    const quick = planRun(req('What does HTTP 418 mean?'), settings(), ALL)!
-    expect(playbook(quick)).toEqual([])
+    const quick = planTask(req('What does HTTP 418 mean?'), settings())
+    expect(playbook(quick).join(' ')).toMatch(/answer directly/)
   })
 })
 

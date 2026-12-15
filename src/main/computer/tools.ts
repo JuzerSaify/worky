@@ -1,108 +1,93 @@
 import type { ToolDef } from '../browser/controller'
 
-const point = {
-  x: { type: 'number', description: 'X in screenshot pixels (from the latest computer_screenshot)' },
-  y: { type: 'number', description: 'Y in screenshot pixels' },
-  id: { type: 'number', description: 'Instead of x/y: an element id from the latest computer_snapshot' }
-}
-const shot = { screenshot: { type: 'boolean', description: 'Return a screenshot of the result (default true)' } }
+const id = { id: { type: 'number', description: 'Element id from computer_observe or computer_find' } }
 
-/** Desktop tools: see the user's screen and use the mouse and keyboard, the way a person would. */
+/**
+ * Desktop tools. The agent reads the screen as structured text from the accessibility tree (no
+ * screenshots): every control has an [id], and every action reports what changed on screen.
+ */
 export const COMPUTER_TOOLS: ToolDef[] = [
   {
-    name: 'computer_screenshot',
+    name: 'computer_observe',
     description:
-      "See the user's screen right now. Returns a screenshot (coordinates in its pixels are what the other computer_* tools take), the screen size, the active window and where the mouse is. If nothing changed since your last look it says so instead of sending the same image again.",
-    inputSchema: { type: 'object', properties: { force: { type: 'boolean', description: 'Send the image even if the screen has not changed' } } }
+      "Read the user's screen as text: the active window, the other open windows, every control in the active window with an [id] (buttons, fields, menus, tabs, links, list items) and its value, and the visible text. Call it first, and again whenever you are unsure what is on screen.",
+    inputSchema: { type: 'object', properties: {} }
   },
   {
-    name: 'computer_zoom',
-    description: 'Look closer at part of the screen in full detail (small text, icons, a dense table). Give the region in screenshot pixels.',
-    inputSchema: {
-      type: 'object',
-      properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } },
-      required: ['x', 'y', 'width', 'height']
-    }
+    name: 'computer_find',
+    description: 'Find controls in the active window by what they say or are ("save button", "search", "To field"). Returns the best matches with their ids.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
   },
   {
-    name: 'computer_snapshot',
-    description:
-      'Describe the active window from the accessibility tree: the open windows, then every button, field, menu item, tab and link with an [id], its name, value and position. Clicking by id is far more reliable than guessing pixels. Cheaper than a screenshot; use it before clicking in a native app. (Full detail on Windows; on macOS and Linux it lists windows only, so use screenshots.)',
+    name: 'computer_read',
+    description: 'Read all the text in the active window, in reading order (document contents, messages, table cells, labels). Use it to answer questions about what is on screen.',
     inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'computer_click',
-    description: 'Move the mouse to a point (or element id) and click. Shown to the user with a live cursor. Returns a screenshot of the result.',
+    description: 'Click a control by id (the user sees a live cursor move there). Returns what changed on screen.',
     inputSchema: {
       type: 'object',
       properties: {
-        ...point,
+        ...id,
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
-        double: { type: 'boolean', description: 'Double-click' },
-        modifiers: { type: 'string', description: 'Keys held during the click, e.g. "ctrl" or "shift"' },
-        ...shot
-      }
+        double: { type: 'boolean', description: 'Double-click (open a file or item)' },
+        modifiers: { type: 'string', description: 'Keys held during the click, e.g. "ctrl" or "shift"' }
+      },
+      required: ['id']
     }
   },
   {
-    name: 'computer_move',
-    description: 'Move the mouse without clicking (to reveal a tooltip or hover menu).',
-    inputSchema: { type: 'object', properties: { ...point, ...shot } }
-  },
-  {
-    name: 'computer_drag',
-    description: 'Press at one point, drag to another and release (move a window, select text, drag a file or a slider).',
-    inputSchema: {
-      type: 'object',
-      properties: { from_x: { type: 'number' }, from_y: { type: 'number' }, to_x: { type: 'number' }, to_y: { type: 'number' }, ...shot },
-      required: ['from_x', 'from_y', 'to_x', 'to_y']
-    }
+    name: 'computer_set_value',
+    description: "Replace the text in a field by id (clears what's there first). Set submit=true to press Enter afterwards. Returns what changed.",
+    inputSchema: { type: 'object', properties: { ...id, text: { type: 'string' }, submit: { type: 'boolean' } }, required: ['id', 'text'] }
   },
   {
     name: 'computer_type',
-    description: 'Type text where the keyboard focus is (click the field first). Set submit=true to press Enter afterwards.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string' }, submit: { type: 'boolean' }, ...shot }, required: ['text'] }
+    description: 'Type text where the keyboard focus is (for long text in an editor, or after computer_click on a field). Set submit=true to press Enter afterwards.',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' }, submit: { type: 'boolean' } }, required: ['text'] }
   },
   {
     name: 'computer_key',
-    description: 'Press a key or shortcut, e.g. "Enter", "Escape", "Tab", "ctrl+s", "alt+tab", "cmd+space", "ctrl+shift+t". Use repeat to press it several times.',
-    inputSchema: { type: 'object', properties: { keys: { type: 'string' }, repeat: { type: 'number', description: '1–30, default 1' }, ...shot }, required: ['keys'] }
+    description: 'Press a key or shortcut: "Enter", "Escape", "Tab", "ctrl+s", "alt+tab", "cmd+space", "ctrl+shift+t". repeat presses it several times (1–30).',
+    inputSchema: { type: 'object', properties: { keys: { type: 'string' }, repeat: { type: 'number' } }, required: ['keys'] }
   },
   {
     name: 'computer_scroll',
-    description: 'Scroll at a point (or the screen centre): direction up/down/left/right by amount notches (default 5).',
+    description: 'Scroll a control (by id) or the active window: direction up/down/left/right, amount in notches (default 5). Returns what came into view.',
     inputSchema: {
       type: 'object',
-      properties: { ...point, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'number' }, ...shot },
+      properties: { ...id, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'number' } },
       required: ['direction']
     }
   },
   {
     name: 'computer_open',
     description: 'Open an app by name ("notepad", "Calculator", "Spotify"), a file or folder path, or a URL in the default browser. Faster and surer than clicking through menus.',
-    inputSchema: { type: 'object', properties: { target: { type: 'string' }, ...shot }, required: ['target'] }
+    inputSchema: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'] }
   },
   {
     name: 'computer_focus',
-    description: 'Bring a window to the front by (part of) its title or app name, as listed by computer_snapshot.',
-    inputSchema: { type: 'object', properties: { window: { type: 'string' }, ...shot }, required: ['window'] }
+    description: 'Bring a window to the front by (part of) its title or app name.',
+    inputSchema: { type: 'object', properties: { window: { type: 'string' } }, required: ['window'] }
   },
   {
     name: 'computer_wait',
-    description: 'Wait for something to load or finish (0.5–15 seconds), then look at the screen again.',
-    inputSchema: { type: 'object', properties: { seconds: { type: 'number' } } }
+    description: 'Wait for the screen to settle (a page loading, a dialog opening): up to `seconds` (0.5–20). With `until`, returns as soon as that text shows anywhere on screen. Returns what changed.',
+    inputSchema: { type: 'object', properties: { seconds: { type: 'number' }, until: { type: 'string', description: 'Text to wait for' } } }
   }
 ]
 
-export const COMPUTER_READ_ONLY = new Set(['computer_screenshot', 'computer_zoom', 'computer_snapshot', 'computer_wait'])
+export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 'computer_read', 'computer_wait'])
 
 export const COMPUTER_BRIEF = [
-  "Computer use (the user sees the screen and a live cursor while you work; they can stop you at any time):",
-  '- Look first: computer_screenshot to see the screen, computer_snapshot for the active window\'s controls with [id]s. Click by id when you have one; otherwise by screenshot pixels.',
-  '- Prefer the shortest sure path: computer_open for apps, files and URLs; keyboard shortcuts over menus; computer_type into a focused field.',
-  '- Every action returns a fresh screenshot: check it did what you meant before the next step. If something did not change, try computer_wait, then a different approach rather than repeating the same click.',
-  '- Use computer_zoom to read small text instead of guessing.',
+  "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",
+  '- You read the screen as text, not pictures. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text.',
+  '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
+  '- Every action reports what changed (new window, dialog, values, focus). Read it before the next step. "No visible change" means the action probably did not work: try another way instead of repeating it.',
+  "- Ids stay the same while a control stays on screen; after a big change (a new window or dialog), observe again.",
+  "- Only describe what the tools reported. Never claim something is on screen, or that a step worked, unless a tool result shows it.",
   '- Never type passwords, card numbers or personal details you were not given in this chat. Stop and ask the user for sign-ins, captchas, payments and anything irreversible (sending, deleting, buying).',
-  '- Web pages: if the Worky browser tools (browser_*) are available and the task is only on the web, use them instead; they are faster and more reliable.',
-  '- When you are done, say what you did and what is on the screen now.'
+  '- Web tasks: if the Worky browser tools (browser_*) are available and the task is only on the web, use them instead.',
+  '- When done, say what you did and what the screen shows now.'
 ].join('\n')

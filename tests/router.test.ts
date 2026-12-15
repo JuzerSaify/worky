@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type ProviderId, type RunRequest, type Settings } from '@shared/types'
-import { classify, effortForScore, planRun } from '../src/main/agent/router'
+import { DEFAULT_SETTINGS, type RunRequest, type Settings } from '@shared/types'
+import { classify, effortForScore, planTask } from '../src/main/agent/router'
 
-const ALL: ProviderId[] = ['claude', 'codex', 'agy', 'opencode']
 const req = (prompt: string, over: Partial<RunRequest> = {}): RunRequest => ({ runId: 'r', threadId: 't', prompt, workMode: 'code', ...over })
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over })
 
@@ -31,43 +30,41 @@ describe('effort', () => {
   it('maps scores to levels and never picks max on its own', () => {
     expect([0, 1, 2, 3, 4, 5, 6, 10].map(effortForScore)).toEqual(['low', 'low', 'medium', 'medium', 'high', 'high', 'xhigh', 'xhigh'])
   })
-
-  it('clamps to what the chosen agent supports', () => {
-    const plan = planRun(req('Fix the bug'), settings({ defaultProvider: 'codex', effort: 'max' }), ALL)!
-    expect(plan.provider).toBe('codex')
-    expect(plan.effort).toBe('xhigh')
-  })
 })
 
-describe('routing', () => {
-  it('honours an explicit choice', () => {
-    expect(planRun(req('Explain this function'), settings({ defaultProvider: 'opencode' }), ALL)!.provider).toBe('opencode')
+describe('planning a task', () => {
+  it('answers quick questions fast and thinks hard about architecture', () => {
+    const quick = planTask(req('What does HTTP 418 mean?', { workMode: 'cowork' }), settings())
+    expect(quick.provider).toBe('deepseek')
+    expect(quick.model).toBe('deepseek-chat')
+    const arch = planTask(req('Migrate the entire codebase to a monorepo, carefully. Then update CI. Finally add tests.'), settings())
+    expect(arch.model).toBe('deepseek-reasoner')
+    expect(['high', 'xhigh']).toContain(arch.effort)
   })
 
-  it('keeps a conversation on its agent for context', () => {
-    expect(planRun(req('Now add tests', { lastProvider: 'agy' }), settings(), ALL)!.provider).toBe('agy')
+  it('honours the effort and model the person set', () => {
+    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).effort).toBe('max')
+    expect(planTask(req('What does HTTP 418 mean?'), settings({ effort: 'max' })).model).toBe('deepseek-reasoner')
+    const pinned = settings({ deepseek: { ...DEFAULT_SETTINGS.deepseek, model: 'deepseek-chat' } })
+    expect(planTask(req('Migrate the entire codebase to a monorepo, carefully'), pinned).model).toBe('deepseek-chat')
   })
 
-  it('moves a browser task off an agent that cannot drive the browser', () => {
-    const plan = planRun(req('Open github.com and check the issues', { lastProvider: 'agy' }), settings(), ALL)!
-    expect(plan.provider).not.toBe('agy')
-    expect(plan.browserTools).toBe(true)
-  })
-
-  it('falls back when the requested agent is unavailable and says why', () => {
-    const plan = planRun(req('Fix the bug'), settings({ defaultProvider: 'claude' }), ['codex', 'agy'])!
-    expect(plan.provider).toBe('codex')
-    expect(plan.reason).toMatch(/Claude Code isn't available/)
-  })
-
-  it('skips agents already tried in this run', () => {
-    expect(planRun(req('Fix the failing test'), settings(), ALL, ['codex'])!.provider).toBe('claude')
-    expect(planRun(req('Fix the failing test'), settings(), ['codex'], ['codex'])).toBeNull()
+  it('says why, in plain words', () => {
+    expect(planTask(req('Fix the failing login test, it throws undefined is not a function'), settings()).reason).toMatch(/^Debugging task · DeepSeek/)
   })
 
   it('attaches browser tools only when the task needs the web', () => {
-    expect(planRun(req('Refactor the parser module'), settings(), ALL)!.browserTools).toBe(false)
-    expect(planRun(req('Check the UI renders on localhost:3000'), settings(), ALL)!.browserTools).toBe(true)
+    expect(planTask(req('Refactor the parser module'), settings()).browserTools).toBe(false)
+    expect(planTask(req('Check the UI renders on localhost:3000'), settings()).browserTools).toBe(true)
+    expect(planTask(req('Check the UI renders on localhost:3000'), settings({ browserTools: false })).browserTools).toBe(false)
+  })
+
+  it('keeps the effort and tools of the task a follow-up continues', () => {
+    const first = planTask(req('Open github.com and check the open issues on the worky repo'), settings())
+    const next = planTask(req('yes, go ahead', { lastPlan: first }), settings())
+    expect(next.browserTools).toBe(true)
+    expect(next.category).toBe(first.category)
+    expect(next.reason).toMatch(/^Continuing/)
   })
 })
 
@@ -90,36 +87,27 @@ describe('smarter Auto', () => {
     expect(classify('How does auth work in this repo?', 'code').category).toBe('code')
     expect(classify('What does HTTP 418 mean?', 'code').category).toBe('quick')
   })
+})
 
-  it('picks a light Claude model for quick answers and the strongest for architecture', () => {
-    const s = settings({ defaultProvider: 'auto', effort: 'auto' })
-    const quick = planRun(req('What does HTTP 418 mean?', { workMode: 'cowork' }), s, ['claude'])!
-    expect(quick.model).toBe('haiku')
-    expect(quick.autoModel).toBe(true)
-    const arch = planRun(req('Migrate the entire codebase to a monorepo, carefully'), s, ['claude'])!
-    expect(arch.model).toBe('opus')
+describe('browser tasks', () => {
+  it('marks which browser tools only read', async () => {
+    const { annotate, BROWSER_TOOLS } = await import('../src/main/browser/controller')
+    const tools = annotate(BROWSER_TOOLS)
+    expect(tools.find((t) => t.name === 'browser_snapshot')?.annotations).toMatchObject({ readOnlyHint: true })
+    expect(tools.find((t) => t.name === 'browser_click')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })
   })
 
-  it('never overrides a model you picked, an agent you picked, or after a model was refused', () => {
-    const pinned = settings({ defaultProvider: 'auto', effort: 'auto' })
-    pinned.providers = { ...pinned.providers, claude: { ...pinned.providers.claude, model: 'sonnet' } }
-    expect(planRun(req('Migrate the entire codebase to a monorepo'), pinned, ['claude'])!.model).toBe('sonnet')
-    const picked = planRun(req('Migrate the entire codebase to a monorepo'), settings({ defaultProvider: 'claude' }), ['claude'])!
-    expect(picked.model).toBeUndefined()
-    const refused = planRun(req('Migrate the entire codebase to a monorepo'), settings({ defaultProvider: 'auto' }), ['claude'], [], undefined, { tierModels: false })!
-    expect(refused.model).toBeUndefined()
+  it('tells the agent to do the steps in the browser and hand over sign-ins, or to use WebFetch without it', async () => {
+    const { workyInstructions } = await import('../src/main/agent/prompts')
+    const web = planTask(req('Go to github.com and star the worky repo'), settings())
+    expect(workyInstructions({ mode: 'cowork', cwd: '/w', plan: web })).toMatch(/browser_ask_user/)
+    const plain = planTask(req('Refactor the parser module'), settings())
+    expect(workyInstructions({ mode: 'code', cwd: '/w', plan: plain })).toMatch(/WebFetch/)
   })
 
-  it("doesn't send images to an agent that can't see them", () => {
-    const plan = planRun(req('What is in this picture?', { workMode: 'cowork', images: ['/tmp/a.png'] }), settings({ defaultProvider: 'auto' }), ['deepseek', 'claude'])!
-    expect(plan.provider).toBe('claude')
-  })
-
-  it('tries another agent first when the best one just failed at this kind of work', () => {
-    const plan = planRun(req('Add a settings page component in React'), settings({ defaultProvider: 'auto' }), ['claude', 'codex'], [], undefined, {
-      failed: (p, c) => p === 'claude' && c === 'code'
-    })!
-    expect(plan.provider).toBe('codex')
-    expect(plan.reason).toContain('just failed')
+  it('briefs the agent to stay truthful', async () => {
+    const { workyInstructions } = await import('../src/main/agent/prompts')
+    const text = workyInstructions({ mode: 'code', cwd: '/w', plan: planTask(req('Fix the bug'), settings()) })
+    expect(text).toMatch(/Truthfulness/)
   })
 })

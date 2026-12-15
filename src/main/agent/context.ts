@@ -2,12 +2,11 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
 import { join } from 'node:path'
-import type { ProviderId } from '@shared/types'
 
 /**
  * Compact facts about the project a run works in, so agents start oriented instead of spending
  * their first turns exploring: git state, package manager and its scripts, languages, and the
- * project-notes files (AGENTS.md, CLAUDE.md, GEMINI.md) the running agent wouldn't read by itself.
+ * project-notes files (AGENTS.md, CLAUDE.md, GEMINI.md) written for coding agents.
  */
 
 export interface ProjectFacts {
@@ -21,15 +20,6 @@ function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
     execFile('git', args, { cwd, timeout: 1500, windowsHide: true, maxBuffer: 256 * 1024 }, (err, out) => resolve(err ? '' : String(out).trim()))
   })
-}
-
-/** Which notes file each agent reads natively. */
-const NATIVE_NOTES: Record<ProviderId, string[]> = {
-  claude: ['CLAUDE.md'],
-  codex: ['AGENTS.md'],
-  opencode: ['AGENTS.md', 'CLAUDE.md'],
-  agy: ['GEMINI.md', 'AGENTS.md'],
-  deepseek: []
 }
 
 const MANAGERS: Array<[string, string]> = [
@@ -57,7 +47,7 @@ const LANGS: Array<[string, string]> = [
 ]
 
 /** Pure part, for tests: facts from what's in the folder. */
-export function factsFromFiles(has: (f: string) => boolean, read: (f: string) => string | null, provider: ProviderId): string[] {
+export function factsFromFiles(has: (f: string) => boolean, read: (f: string) => string | null): string[] {
   const lines: string[] = []
   const pm = MANAGERS.find(([f]) => has(f))?.[1]
   const langs = [...new Set(LANGS.filter(([f]) => has(f)).map(([, l]) => l))]
@@ -80,13 +70,13 @@ export function factsFromFiles(has: (f: string) => boolean, read: (f: string) =>
   }
   if (pm) lines.unshift(`Package manager: ${pm}`)
   if (langs.length) lines.unshift(`Stack: ${langs.join(', ')}`)
-  const notes = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'].filter((f) => has(f) && !NATIVE_NOTES[provider].includes(f))
-  if (notes.length) lines.push(`Project notes to read first: ${notes.join(', ')} (conventions written for other agents)`)
+  const notes = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules'].filter((f) => has(f))
+  if (notes.length) lines.push(`Project notes to read first: ${notes.join(', ')} (the project's conventions for coding agents)`)
   return lines
 }
 
-export async function projectFacts(cwd: string, provider: ProviderId): Promise<ProjectFacts> {
-  const k = `${cwd}\u0000${provider}`
+export async function projectFacts(cwd: string): Promise<ProjectFacts> {
+  const k = cwd
   const hit = cache.get(k)
   if (hit && Date.now() - hit.at < TTL) return hit.facts
   const lines: string[] = []
@@ -99,7 +89,7 @@ export async function projectFacts(cwd: string, provider: ProviderId): Promise<P
         return null
       }
     }
-    lines.push(...factsFromFiles(has, read, provider))
+    lines.push(...factsFromFiles(has, read))
     if (has('.git')) {
       const [branch, status, last] = await Promise.all([git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']), git(cwd, ['status', '--porcelain']), git(cwd, ['log', '-1', '--format=%s (%cr)'])])
       const dirty = status ? status.split('\n').length : 0

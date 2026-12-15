@@ -1,21 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type ProviderId, type RunPlan } from '@shared/types'
+import type { HistoryEntry, RunPlan } from '@shared/types'
 import { explicitMemory, findDuplicate, looksSensitive, memoryLines, type MemoryItem } from '@shared/memory'
-import { nativeAgents, parseSkill, skillPath, skillsForAgent, type SkillInfo } from '@shared/skills'
-import {
-  agentsForServer,
-  localModelId,
-  localModelOptions,
-  parseLmStudioModels,
-  parseLocalModelId,
-  parseOllamaShow,
-  parseOllamaTags,
-  type LocalServer
-} from '@shared/local'
+import { activeSkills, parseSkill, skillPath, type SkillInfo } from '@shared/skills'
 import { factsFromFiles } from '../src/main/agent/context'
-import { ADAPTERS, claudeLocalEnv, opencodeLocalConfig, type AdapterContext } from '../src/main/providers/adapters'
-import { planRun } from '../src/main/agent/router'
-import { handoffPrompt, workyInstructions } from '../src/main/agent/prompts'
+import { historyMessages, workyInstructions } from '../src/main/agent/prompts'
 
 const item = (text: string, updatedAt = 1, over: Partial<MemoryItem> = {}): MemoryItem => ({ id: text, text, createdAt: updatedAt, updatedAt, source: 'user', ...over })
 
@@ -48,8 +36,8 @@ describe('memory', () => {
   })
 
   it('tells agents what it remembers and how to save more', () => {
-    const plan: RunPlan = { provider: 'codex', effort: 'medium', category: 'code', reason: '', browserTools: false }
-    const text = workyInstructions({ mode: 'code', cwd: '/w', plan, memory: { global: ['- Uses pnpm'], project: ['- Deploys from release'] }, canRemember: true, workyTools: true })
+    const plan: RunPlan = { provider: 'deepseek', effort: 'medium', category: 'code', reason: '', browserTools: false }
+    const text = workyInstructions({ mode: 'code', cwd: '/w', plan, memory: { global: ['- Uses pnpm'], project: ['- Deploys from release'] }, canRemember: true })
     expect(text).toContain('About the user:\n- Uses pnpm')
     expect(text).toContain('About this project:\n- Deploys from release')
     expect(text).toContain('worky_remember')
@@ -63,13 +51,11 @@ describe('skills', () => {
     expect(parseSkill('# Title\nDo the thing well.', 'my-skill')).toEqual({ name: 'my-skill', description: 'Do the thing well.' })
   })
 
-  it('lists for each agent only the skills it does not load itself, minus the ones turned off', () => {
+  it('uses skills written for any agent, once each, minus the ones turned off', () => {
     const s = (name: string, source: SkillInfo['source']): SkillInfo => ({ name, description: '', path: `/h/.${source}/skills/${name}/SKILL.md`, source, scope: 'user' })
-    const all = [s('a', 'claude'), s('b', 'codex'), s('c', 'agents'), s('d', 'gemini')]
-    expect(skillsForAgent(all, 'claude').map((x) => x.name)).toEqual(['b', 'c', 'd'])
-    expect(skillsForAgent(all, 'codex').map((x) => x.name)).toEqual(['a', 'd'])
-    expect(skillsForAgent(all, 'agy', [all[0].path]).map((x) => x.name)).toEqual(['b'])
-    expect(nativeAgents('claude')).toEqual(['claude', 'opencode'])
+    const all = [s('a', 'claude'), s('b', 'codex'), s('c', 'agents'), s('A', 'gemini')]
+    expect(activeSkills(all).map((x) => x.name)).toEqual(['a', 'b', 'c'])
+    expect(activeSkills(all, [all[0].path]).map((x) => x.name)).toEqual(['b', 'c', 'A'])
   })
 })
 
@@ -82,127 +68,36 @@ describe('project context', () => {
       'AGENTS.md': '# notes',
       'CLAUDE.md': '# notes'
     }
-    const facts = factsFromFiles((f) => f in files, (f) => files[f] ?? null, 'claude')
+    const facts = factsFromFiles((f) => f in files, (f) => files[f] ?? null)
     expect(facts).toContain('Stack: TypeScript, react, vitest')
     expect(facts).toContain('Package manager: pnpm')
     expect(facts).toContain('Commands: pnpm run dev, pnpm run build, pnpm test')
-    // Claude Code reads CLAUDE.md itself; AGENTS.md is new to it.
-    expect(facts.find((f) => f.startsWith('Project notes'))).toBe('Project notes to read first: AGENTS.md (conventions written for other agents)')
+    expect(facts.find((f) => f.startsWith('Project notes'))).toMatch(/AGENTS\.md.*CLAUDE\.md/)
   })
 })
 
-const ollama = (version: string, models = parseOllamaTags({ models: [{ name: 'qwen3-coder:30b', size: 18e9, details: { parameter_size: '30.5B', quantization_level: 'Q4_K_M' } }] })): LocalServer => ({
-  server: 'ollama',
-  url: 'http://127.0.0.1:11434',
-  running: true,
-  version,
-  models
-})
+describe('chat history', () => {
+  const h = (role: 'user' | 'assistant', text: string, over: Partial<HistoryEntry> = {}): HistoryEntry => ({ role, text, ...over })
 
-describe('local models', () => {
-  it('reads what Ollama and LM Studio have, leaving out embedding models', () => {
-    const tags = parseOllamaTags({ models: [{ name: 'llama3.2:3b', details: { parameter_size: '3.2B' } }, { name: 'nomic-embed-text:latest', details: { family: 'nomic-bert' } }] })
-    expect(tags.map((m) => m.id)).toEqual(['local:ollama:llama3.2:3b'])
-    const lm = parseLmStudioModels({
-      data: [
-        { id: 'qwen2.5-vl-7b', type: 'vlm', quantization: 'Q4_K_M', max_context_length: 32768, capabilities: ['tool_use'] },
-        { id: 'text-embedding-nomic', type: 'embeddings' }
-      ]
-    })
-    expect(lm).toEqual([{ id: 'local:lmstudio:qwen2.5-vl-7b', server: 'lmstudio', name: 'qwen2.5-vl-7b', quant: 'Q4_K_M', tools: true, vision: true, context: 32768 }])
-    expect(parseOllamaShow({ capabilities: ['completion', 'tools'], model_info: { 'qwen3moe.context_length': 262144 } })).toEqual({ tools: true, vision: false, context: 262144 })
+  it('replays the chat as alternating turns, starting with the user', () => {
+    const msgs = historyMessages([h('assistant', 'Welcome!'), h('user', 'one'), h('user', 'two'), h('assistant', 'reply', { files: ['src/a.ts'] })])
+    expect(msgs.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(msgs[0].content).toBe('one\n\ntwo')
+    expect(msgs[1].content).toContain('Files changed in that turn: src/a.ts')
   })
 
-  it('round-trips model ids, including names with colons', () => {
-    expect(parseLocalModelId(localModelId('ollama', 'qwen3-coder:30b'))).toEqual({ server: 'ollama', name: 'qwen3-coder:30b' })
-    expect(parseLocalModelId('gpt-5.5')).toBeNull()
+  it('keeps recent turns whole, shortens old ones and drops the oldest past the budget', () => {
+    const long = 'x'.repeat(5000)
+    const many = Array.from({ length: 10 }, (_, i) => [h('user', `q${i} ${long}`), h('assistant', `a${i}`)]).flat()
+    const msgs = historyMessages(many, 12_000)
+    expect(msgs.at(-1)!.content).toBe('a9')
+    expect(msgs.some((m) => String(m.content).startsWith('q0'))).toBe(false)
+    const shortened = historyMessages(many, 1_000_000)
+    expect(String(shortened[0].content)).toContain('(shortened)')
   })
 
-  it('offers Claude Code only on Ollama with the Anthropic API, and never a model without tool calls', () => {
-    expect(agentsForServer(ollama('0.13.5'))).toEqual(['opencode', 'codex'])
-    expect(agentsForServer(ollama('0.15.2'))).toEqual(['opencode', 'codex', 'claude'])
-    expect(agentsForServer({ ...ollama('0.15.2'), running: false })).toEqual([])
-    const noTools = ollama('0.15.2', [{ id: 'local:ollama:gemma:2b', server: 'ollama', name: 'gemma:2b', tools: false }])
-    expect(localModelOptions([noTools], 'opencode')).toEqual([])
-    const opts = localModelOptions([ollama('0.15.2')], 'claude')
-    expect(opts[0]).toMatchObject({ id: 'local:ollama:qwen3-coder:30b', label: 'qwen3-coder:30b', description: 'Ollama · 30.5B · Q4_K_M', efforts: [], local: 'ollama' })
-  })
-
-  const local = { server: 'ollama' as const, name: 'qwen3-coder:30b', url: 'http://127.0.0.1:11434' }
-  const ctx = (provider: ProviderId, over: Partial<AdapterContext> = {}): AdapterContext => ({
-    runId: 'r1',
-    prompt: 'hi',
-    instructions: 'brief',
-    foldInstructions: false,
-    plan: { provider, effort: 'high', category: 'quick', reason: '', browserTools: false, model: 'local:ollama:qwen3-coder:30b' },
-    cwd: '/work',
-    autonomy: 'balanced',
-    argsSafe: true,
-    local,
-    ...over
-  })
-
-  it('points Claude Code at Ollama for every model slot', () => {
-    const inv = ADAPTERS.claude.build(ctx('claude'))
-    expect(inv.args).toEqual(expect.arrayContaining(['--model', 'qwen3-coder:30b']))
-    expect(inv.args).not.toContain('--effort')
-    expect(inv.env).toMatchObject(claudeLocalEnv(local))
-    expect(inv.env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434', ANTHROPIC_API_KEY: '', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'qwen3-coder:30b' })
-  })
-
-  it("runs Codex in its open-source mode against the local server", () => {
-    const inv = ADAPTERS.codex.build(ctx('codex'))
-    const i = inv.args.indexOf('--oss')
-    expect(inv.args.slice(i, i + 5)).toEqual(['--oss', '--local-provider', 'ollama', '-m', 'qwen3-coder:30b'])
-    expect(inv.args.join(' ')).not.toContain('model_reasoning_effort')
-    expect(inv.env).toBeUndefined()
-    const custom = ADAPTERS.codex.build(ctx('codex', { local: { ...local, url: 'http://10.0.0.5:11434' } }))
-    expect(custom.env).toEqual({ CODEX_OSS_BASE_URL: 'http://10.0.0.5:11434/v1' })
-  })
-
-  it('gives OpenCode the server as an OpenAI-compatible provider', () => {
-    const inv = ADAPTERS.opencode.build(ctx('opencode', { flags: ['--variant', '--model'] }))
-    expect(inv.args).toEqual(expect.arrayContaining(['-m', 'ollama/qwen3-coder:30b']))
-    expect(inv.args).not.toContain('--variant')
-    const config = JSON.parse(inv.env!.OPENCODE_CONFIG_CONTENT)
-    expect(config).toEqual(opencodeLocalConfig(local))
-    expect(config.provider.ollama.options.baseURL).toBe('http://127.0.0.1:11434/v1')
-  })
-
-  const quick = { model: 'local:ollama:qwen3-coder:30b', label: 'qwen3-coder:30b', agents: ['opencode', 'codex'] as ProviderId[] }
-
-  it('answers quick questions on Auto with the local model when one is set', () => {
-    const p = planRun({ runId: 'r', threadId: 't', prompt: 'what does HTTP 418 mean?' }, DEFAULT_SETTINGS, ['claude', 'codex'], [], undefined, { local: quick })!
-    expect(p).toMatchObject({ provider: 'codex', model: quick.model })
-    expect(p.reason).toContain('on your computer')
-  })
-
-  it('keeps real work, web tasks, picked agents and long chats on the cloud models', () => {
-    const run = (prompt: string, over: object = {}, settings = DEFAULT_SETTINGS) => planRun({ runId: 'r', threadId: 't', prompt, ...over }, settings, ['claude', 'codex'], [], undefined, { local: quick })!
-    // Auto may pick a stronger cloud model for real work (Opus for a refactor), never a local one.
-    expect(run('Refactor the auth module to use sessions and add tests').model ?? '').not.toMatch(/^local:/)
-    expect(run('what is on the front page of news.ycombinator.com right now?').model ?? '').not.toMatch(/^local:/)
-    expect(run('what does HTTP 418 mean?', {}, { ...DEFAULT_SETTINGS, defaultProvider: 'claude' }).model).toBeUndefined()
-    expect(run('what does HTTP 418 mean?', { history: Array(12).fill({ role: 'user', text: 'x' }) }).model ?? '').not.toMatch(/^local:/)
-    expect(planRun({ runId: 'r', threadId: 't', prompt: 'what does HTTP 418 mean?' }, DEFAULT_SETTINGS, ['claude', 'codex'], [], undefined, { local: quick, noLocal: true })!.model ?? '').not.toMatch(/^local:/)
-  })
-
-  it('drops a local default model when its server is down, keeping the agent', () => {
-    const settings = { ...DEFAULT_SETTINGS, providers: { ...DEFAULT_SETTINGS.providers, opencode: { ...DEFAULT_SETTINGS.providers.opencode, model: 'local:ollama:x' } } }
-    const p = planRun({ runId: 'r', threadId: 't', prompt: 'hello', provider: 'opencode' }, settings, ['opencode'], [], undefined, { noLocal: true })!
-    expect(p).toMatchObject({ provider: 'opencode', model: undefined })
-  })
-
-  it('treats a local turn as one the agent did not see in its own session', () => {
-    const history = [
-      { role: 'user' as const, text: 'first' },
-      { role: 'assistant' as const, text: 'cloud reply', agent: 'codex' as const },
-      { role: 'user' as const, text: 'quick one' },
-      { role: 'assistant' as const, text: 'local reply', agent: 'codex' as const, local: true }
-    ]
-    const prompt = handoffPrompt('next', 'codex', true, history)
-    expect(prompt).toContain('Codex (local model): local reply')
-    expect(prompt).not.toContain('cloud reply')
+  it('never leaves the chat ending on an unanswered user turn', () => {
+    expect(historyMessages([h('user', 'hello')]).map((m) => m.role)).toEqual(['user', 'assistant'])
   })
 })
 

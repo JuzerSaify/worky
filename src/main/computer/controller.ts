@@ -1,8 +1,9 @@
 import { desktopCapturer, globalShortcut, screen, type BrowserWindow, type NativeImage } from 'electron'
-import { DESKTOP_RISK, frameDifference, parseKeys, shotSize, shotToDisplay, toGrey } from '@shared/computer'
+import { DESKTOP_RISK, frameDifference, parseKeys, shotSize, toGrey } from '@shared/computer'
+import { assignIds, diffScreens, elementLine, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
 import type { ComputerActivity, ComputerState } from '@shared/types'
 import type { ToolResult } from '../browser/controller'
-import { createDriver, sleep, type Button, type InputDriver, type UiElement } from './driver'
+import { createDriver, sleep, type Button, type InputDriver, type WindowInfo } from './driver'
 import { ComputerOverlay } from './overlay'
 
 /** What the app supplies: settings, the approval card, the run's chat and agent. */
@@ -19,26 +20,24 @@ export interface ComputerHooks {
   stop(runId: string): void
 }
 
-interface Shot {
-  width: number
-  height: number
-  /** The display in DIPs. */
-  bounds: { x: number; y: number; width: number; height: number }
-  scale: number
-}
-
 export const STOP_HOTKEY = process.platform === 'darwin' ? 'Command+Shift+Escape' : 'Control+Alt+Escape'
 export const STOP_HOTKEY_LABEL = process.platform === 'darwin' ? '⌘⇧Esc' : 'Ctrl+Alt+Esc'
 
-const MAX_EDGE = 1280
+/** Whether the app told us where this element is (some report every element at 0,0). */
+function placed(e: ScreenElement): boolean {
+  return !(e.x <= 0 && e.y <= 0)
+}
 
 export class ComputerController {
   private driver: InputDriver | null = null
   private ready: string | null | undefined = undefined
   private overlay = new ComputerOverlay(() => this.userStop())
-  private lastShot: Shot | null = null
   private lastGrey: Uint8Array | null = null
-  private elements = new Map<number, { el: UiElement; center: { x: number; y: number } }>()
+  /** The last look at the screen, its elements by id, and each id's index in the driver's list. */
+  private screen: ScreenState | null = null
+  private elements = new Map<number, ScreenElement & { id: number }>()
+  private index = new Map<number, number>()
+  private ids = { byKey: new Map<string, number>(), next: 1 }
   private active: string | null = null
   private minimized = false
   private consented = new Set<string>()
@@ -96,24 +95,6 @@ export class ComputerController {
     return src.thumbnail
   }
 
-  /** Capture and compare with the last frame the agent actually saw (it only becomes that once sent). */
-  private async capture(): Promise<{ image: NativeImage; shot: Shot; changed: number; grey: Uint8Array }> {
-    const d = this.display()
-    const want = shotSize(d.size, MAX_EDGE)
-    const image = await this.grab(want.width, want.height)
-    const size = image.getSize()
-    const shot: Shot = { width: size.width, height: size.height, bounds: d.bounds, scale: d.scaleFactor }
-    const grey = toGrey(new Uint8Array(image.resize({ width: 64, height: Math.max(1, Math.round((64 * size.height) / size.width)) }).toBitmap()))
-    const changed = frameDifference(this.lastGrey, grey)
-    this.lastShot = shot
-    return { image, shot, changed, grey }
-  }
-
-  private cursorInShot(shot: Shot): { x: number; y: number } {
-    const p = screen.getCursorScreenPoint()
-    return { x: Math.round(((p.x - shot.bounds.x) * shot.width) / shot.bounds.width), y: Math.round(((p.y - shot.bounds.y) * shot.height) / shot.bounds.height) }
-  }
-
   /** DIP → the driver's native coordinates. */
   private native(p: { x: number; y: number }): { x: number; y: number } {
     if (process.platform === 'win32') return screen.dipToScreenPoint(p)
@@ -133,10 +114,6 @@ export class ComputerController {
     return p
   }
 
-  private toShot(p: { x: number; y: number }, shot: Shot) {
-    return { x: Math.round(((p.x - shot.bounds.x) * shot.width) / shot.bounds.width), y: Math.round(((p.y - shot.bounds.y) * shot.height) / shot.bounds.height) }
-  }
-
   // ───────────── session ─────────────
 
   private async begin(runId: string): Promise<string | null> {
@@ -153,7 +130,7 @@ export class ComputerController {
         ask = this.hooks
           .confirm(runId, {
             title: `Let ${this.hooks.label(runId)} use your computer`,
-            detail: `It will see your screen and use the mouse and keyboard until this task is done. Press ${STOP_HOTKEY_LABEL} or Stop at the top of the screen to take back control at any time.`
+            detail: `It will read what's on your screen and use the mouse and keyboard until this task is done. Press ${STOP_HOTKEY_LABEL} or Stop at the top of the screen to take back control at any time.`
           })
           .then((answer) => answer === 'allowed')
           .finally(() => this.asking.delete(thread))
@@ -212,6 +189,9 @@ export class ComputerController {
     globalShortcut.unregister(STOP_HOTKEY)
     this.restore()
     this.elements.clear()
+    this.index.clear()
+    this.screen = null
+    this.lastGrey = null
     this.send('computer:state', this.state())
   }
 
@@ -244,42 +224,74 @@ export class ComputerController {
     return { content: [{ type: 'text', text }], isError }
   }
 
-  private async look(runId: string, lead: string, opts: { force?: boolean; image?: boolean; windows?: boolean } = {}): Promise<ToolResult> {
-    const { image, shot, changed, grey } = await this.capture()
-    const cursor = this.cursorInShot(shot)
-    // Listing windows costs a little; only a full look reports the active one.
-    const active = opts.windows
-      ? await this.input
-          .windows()
-          .then((ws) => ws.find((w) => w.active))
-          .catch(() => undefined)
-      : undefined
-    const facts = [`Screen ${shot.width}×${shot.height} (screenshot pixels).`, `Mouse at (${cursor.x}, ${cursor.y}).`, active ? `Active window: "${active.title}"${active.app ? ` (${active.app})` : ''}.` : '']
-      .filter(Boolean)
-      .join(' ')
-    const small = image.resize({ width: 480, quality: 'good' })
-    this.activity(runId, lead, 'data:image/jpeg;base64,' + small.toJPEG(70).toString('base64'))
-    if (opts.image === false) return this.text(`${lead}\n${facts}`)
-    if (!opts.force && changed < 0.35) return this.text(`${lead}\nThe screen looks the same as in your last screenshot. ${facts}`)
-    this.lastGrey = grey
-    return {
-      content: [
-        { type: 'text', text: `${lead}\n${facts}` },
-        { type: 'image', data: image.toJPEG(72).toString('base64'), mimeType: 'image/jpeg' }
-      ]
+  /** Read the screen through the accessibility tree; ids stay stable across looks. */
+  private async observe(): Promise<ScreenState> {
+    const windows = await this.input.windows().catch(() => [] as WindowInfo[])
+    const raw = await this.input.elements().catch(() => null)
+    const elements = raw
+      ? assignIds(
+          raw.map((e) => {
+            const tl = this.dip({ x: e.x, y: e.y })
+            const br = this.dip({ x: e.x + e.width, y: e.y + e.height })
+            return { ...e, x: tl.x, y: tl.y, width: Math.max(1, br.x - tl.x), height: Math.max(1, br.y - tl.y) }
+          }),
+          this.ids
+        )
+      : null
+    this.index = new Map((elements ?? []).map((e, i) => [e.id, i]))
+    this.elements = new Map((elements ?? []).map((e) => [e.id, e]))
+    return { windows: windows.map((w) => ({ title: w.title, app: w.app, active: w.active })), active: windows.find((w) => w.active), elements, at: Date.now() }
+  }
+
+  /** A small picture for the user's Screen tab (never sent to the agent), and whether the screen moved. */
+  private async glance(): Promise<{ thumb?: string; moved: number }> {
+    try {
+      const d = this.display()
+      const want = shotSize(d.size, 480)
+      const img = await this.grab(want.width, want.height)
+      const size = img.getSize()
+      const grey = toGrey(new Uint8Array(img.resize({ width: 64, height: Math.max(1, Math.round((64 * size.height) / size.width)) }).toBitmap()))
+      const moved = frameDifference(this.lastGrey, grey)
+      this.lastGrey = grey
+      return { thumb: 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64'), moved }
+    } catch {
+      return { moved: 0 }
     }
   }
 
-  /** A target from {id} or {x,y} (screenshot pixels), in DIPs, with its label when known. */
-  private async target(args: any): Promise<{ x: number; y: number; label?: string } | string> {
-    if (args.id != null && args.id !== '') {
-      const hit = this.elements.get(Number(args.id))
-      if (!hit) return `No element [${args.id}]. Call computer_snapshot again: ids change when the window changes.`
-      return { ...hit.center, label: `${hit.el.role} "${hit.el.name}"` }
-    }
-    if (typeof args.x !== 'number' || typeof args.y !== 'number') return 'Give x and y (screenshot pixels) or an element id.'
-    if (!this.lastShot) await this.capture()
-    return shotToDisplay({ x: args.x, y: args.y }, this.lastShot!, this.lastShot!.bounds)
+  /** After an action: look again and say what changed. */
+  private async report(runId: string, lead: string, settleMs = 450): Promise<ToolResult> {
+    await sleep(settleMs)
+    const before = this.screen
+    const [after, look] = await Promise.all([this.observe(), this.glance()])
+    this.screen = after
+    this.activity(runId, lead, look.thumb)
+    const changes = diffScreens(before, after)
+    const lines = [lead + '.']
+    if (changes.length) lines.push('What changed:', ...changes.map((c) => `- ${c}`))
+    else if (look.moved >= 0.35) lines.push('The screen changed, but no control or text that Worky can read did (an animation, a picture or a custom-drawn area). Observe again if you need to check.')
+    else lines.push('No visible change on screen. The action may not have worked; check before going on, and try another way rather than repeating it.')
+    const bigChange = !before || before.active?.title !== after.active?.title || (before.elements === null) !== (after.elements === null)
+    if (bigChange) lines.push('', renderScreen(after, 80))
+    return this.text(lines.join('\n'))
+  }
+
+  private element(args: any): (ScreenElement & { id: number }) | string {
+    const id = Number(args?.id)
+    if (!Number.isFinite(id)) return 'Give the id of an element from computer_observe or computer_find.'
+    const el = this.elements.get(id)
+    if (!el) return `No element [${id}] on screen now. It may have closed or changed: call computer_observe again.`
+    return el
+  }
+
+  private center(el: ScreenElement): { x: number; y: number } {
+    return { x: Math.round(el.x + el.width / 2), y: Math.round(el.y + el.height / 2) }
+  }
+
+  /** Move the live cursor there, then act (the user always sees where the agent is working). */
+  private async point(p: { x: number; y: number }) {
+    void this.overlay.move(p.x, p.y)
+    await sleep(320)
   }
 
   /** Clicks on things that buy, send or delete pause for the user's OK. */
@@ -297,141 +309,138 @@ export class ComputerController {
       const blocked = await this.begin(runId)
       if (blocked) return this.text(blocked, true)
       this.steps++
-      const shotWanted = args?.screenshot !== false
+      args = args ?? {}
       switch (name) {
-        case 'computer_screenshot':
-          return await this.look(runId, 'Looked at the screen', { force: args?.force === true, windows: true })
+        case 'computer_observe': {
+          if (!this.screen) await sleep(350) // Worky just stepped aside
+          this.screen = await this.observe()
+          const look = await this.glance()
+          this.activity(runId, 'Read the screen', look.thumb)
+          return this.text(renderScreen(this.screen))
+        }
+        case 'computer_find': {
+          const q = String(args.query ?? '').trim()
+          if (!q) return this.text('query is required', true)
+          this.screen = await this.observe()
+          if (!this.screen.elements) return this.text(renderScreen(this.screen), true)
+          const hits = findElements(this.screen.elements, q)
+          this.activity(runId, `Looked for “${q}”`)
+          if (!hits.length) return this.text(`Nothing matching "${q}" in "${this.screen.active?.title ?? 'the active window'}". It may be in a menu, another tab or further down: try computer_observe, open the menu, or scroll.`)
+          return this.text([`Matches for "${q}":`, ...hits.map((e) => `  ${elementLine(e)}`)].join('\n'))
+        }
+        case 'computer_read': {
+          this.screen = await this.observe()
+          this.activity(runId, 'Read the text on screen')
+          if (!this.screen.elements) return this.text(renderScreen(this.screen), true)
+          const text = readScreen(this.screen)
+          return this.text(`Text in "${this.screen.active?.title ?? 'the active window'}":\n${text || '(no readable text)'}`)
+        }
         case 'computer_wait': {
-          const s = Math.max(0.5, Math.min(15, Number(args?.seconds) || 2))
-          await sleep(s * 1000)
-          return await this.look(runId, `Waited ${s}s`)
-        }
-        case 'computer_zoom': {
-          if (!this.lastShot) await this.capture()
-          const shot = this.lastShot!
-          const d = this.display()
-          const full = await this.grab(Math.round(d.size.width * d.scaleFactor), Math.round(d.size.height * d.scaleFactor))
-          const fs = full.getSize()
-          const k = fs.width / shot.width
-          const x = Math.max(0, Math.round(Number(args.x) * k))
-          const y = Math.max(0, Math.round(Number(args.y) * k))
-          const width = Math.max(8, Math.min(fs.width - x, Math.round(Number(args.width) * k)))
-          const height = Math.max(8, Math.min(fs.height - y, Math.round(Number(args.height) * k)))
-          let crop = full.crop({ x, y, width, height })
-          if (width > MAX_EDGE || height > MAX_EDGE) crop = crop.resize(width >= height ? { width: MAX_EDGE } : { height: MAX_EDGE })
-          this.activity(runId, 'Zoomed in to read the screen')
-          return {
-            content: [
-              { type: 'text', text: `Region (${args.x}, ${args.y}) ${args.width}×${args.height} of the screenshot, at full detail. Coordinates for clicks are still screenshot pixels.` },
-              { type: 'image', data: crop.toJPEG(85).toString('base64'), mimeType: 'image/jpeg' }
-            ]
+          const secs = Math.max(0.5, Math.min(20, Number(args.seconds) || (args.until ? 10 : 2)))
+          const until = typeof args.until === 'string' ? args.until.trim() : ''
+          if (until) {
+            const end = Date.now() + secs * 1000
+            const before = this.screen
+            while (Date.now() < end) {
+              await sleep(700)
+              const now = await this.observe()
+              if (screenHas(now, until)) {
+                this.screen = before
+                return await this.report(runId, `“${until}” is on screen`, 0)
+              }
+            }
+            this.screen = before
+            return this.text(`Waited ${secs}s; "${until}" did not appear. Observe the screen to see what is there instead.`)
           }
+          await sleep(secs * 1000)
+          return await this.report(runId, `Waited ${secs}s`, 0)
         }
-        case 'computer_snapshot': {
-          const shot = this.lastShot ?? (await this.capture()).shot
-          const windows = await this.input.windows().catch(() => [])
-          const els = await this.input.elements().catch(() => null)
-          this.elements.clear()
-          const lines = ['Open windows:', ...(windows.length ? windows.slice(0, 30).map((w) => `  ${w.active ? '▶' : '·'} "${w.title}"${w.app ? ` (${w.app})` : ''}`) : ['  (none found)'])]
-          if (els === null) {
-            lines.push('', 'This platform does not expose window controls to Worky. Use computer_screenshot and click by pixels.')
+        case 'computer_click': {
+          const el = this.element(args)
+          if (typeof el === 'string') return this.text(el, true)
+          const label = `${normalRole(el.role)} "${el.name || el.value || ''}"`
+          const no = await this.risky(runId, el.name, 'Click')
+          if (no) return this.text(no, true)
+          const button = (['left', 'right', 'middle'].includes(args.button) ? args.button : 'left') as Button
+          const index = this.index.get(el.id)
+          if (!placed(el)) {
+            // The app doesn't say where its controls are: press it through accessibility instead.
+            if (index === undefined || button !== 'left' || !(await this.input.press(index).catch(() => false))) {
+              return this.text(`Could not click ${label}: this app does not report where it is. Try the keyboard (Tab to it, then Enter or Space).`, true)
+            }
           } else {
-            lines.push('', `Controls in the active window (${els.length}), as [id] role "name" value @(x,y) in screenshot pixels:`)
-            els.forEach((el, i) => {
-              const id = i + 1
-              const c = this.dip({ x: el.x + el.width / 2, y: el.y + el.height / 2 })
-              this.elements.set(id, { el, center: c })
-              const p = this.toShot(c, shot)
-              lines.push(`[${id}] ${el.role} "${el.name.slice(0, 80)}"${el.value ? ` value="${el.value}"` : ''} @(${p.x},${p.y})${el.enabled ? '' : ' [disabled]'}${el.focused ? ' [focused]' : ''}`)
-            })
-            if (!els.length) lines.push('  (none: the app may draw its own UI; use computer_screenshot)')
-          }
-          this.activity(runId, 'Read the window’s controls')
-          return this.text(lines.join('\n'))
-        }
-        case 'computer_click':
-        case 'computer_move': {
-          const t = await this.target(args ?? {})
-          if (typeof t === 'string') return this.text(t, true)
-          const verb = name === 'computer_move' ? 'Moved to' : args.double ? 'Double-clicked' : args.button === 'right' ? 'Right-clicked' : 'Clicked'
-          if (name === 'computer_click') {
-            const no = await this.risky(runId, t.label, 'Click')
-            if (no) return this.text(no, true)
-          }
-          void this.overlay.move(t.x, t.y)
-          await sleep(380)
-          const n = this.native(t)
-          if (name === 'computer_move') await this.input.move(n.x, n.y)
-          else {
-            void this.overlay.click(t.x, t.y)
+            const c = this.center(el)
+            await this.point(c)
+            void this.overlay.click(c.x, c.y)
+            const n = this.native(c)
             const mods = args.modifiers ? parseKeys(String(args.modifiers)) : []
-            await this.input.click(n.x, n.y, (['left', 'right', 'middle'].includes(args.button) ? args.button : 'left') as Button, args.double ? 2 : 1, mods)
+            await this.input.click(n.x, n.y, button, args.double ? 2 : 1, mods)
           }
-          await sleep(450)
-          const where = t.label ?? (args.x != null ? `(${args.x}, ${args.y})` : '')
-          return await this.look(runId, `${verb} ${where}`.trim(), { image: shotWanted })
+          return await this.report(runId, `${args.double ? 'Double-clicked' : button === 'right' ? 'Right-clicked' : 'Clicked'} ${label}`)
         }
-        case 'computer_drag': {
-          if (!this.lastShot) await this.capture()
-          const s = this.lastShot!
-          const a = shotToDisplay({ x: Number(args.from_x), y: Number(args.from_y) }, s, s.bounds)
-          const b = shotToDisplay({ x: Number(args.to_x), y: Number(args.to_y) }, s, s.bounds)
-          void this.overlay.move(a.x, a.y)
-          await sleep(380)
-          const na = this.native(a)
-          const nb = this.native(b)
-          void this.overlay.move(b.x, b.y)
-          await this.input.drag(na.x, na.y, nb.x, nb.y)
-          await sleep(400)
-          return await this.look(runId, `Dragged from (${args.from_x}, ${args.from_y}) to (${args.to_x}, ${args.to_y})`, { image: shotWanted })
+        case 'computer_set_value': {
+          const el = this.element(args)
+          if (typeof el === 'string') return this.text(el, true)
+          const text = String(args.text ?? '')
+          const c = this.center(el)
+          await this.point(c)
+          const index = this.index.get(el.id)
+          const direct = index !== undefined && (await this.input.setValue(index, text).catch(() => false))
+          if (!direct && !placed(el)) return this.text(`Could not fill ${normalRole(el.role)} "${el.name}": this app does not let Worky set it or say where it is. Focus it with Tab, then use computer_type.`, true)
+          if (!direct) {
+            const n = this.native(c)
+            void this.overlay.click(c.x, c.y)
+            await this.input.click(n.x, n.y, 'left', 1, [])
+            await sleep(120)
+            await this.input.keys([process.platform === 'darwin' ? 'meta' : 'ctrl', 'a'], 1)
+            if (text) await this.input.type(text)
+            else await this.input.keys(['backspace'], 1)
+          }
+          if (args.submit) await this.input.keys(['enter'], 1)
+          return await this.report(runId, `Filled ${normalRole(el.role)} "${el.name}" with ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`)
         }
         case 'computer_type': {
-          const text = String(args?.text ?? '')
+          const text = String(args.text ?? '')
           if (!text) return this.text('text is required', true)
           await this.input.type(text)
           if (args.submit) await this.input.keys(['enter'], 1)
-          await sleep(350)
-          return await this.look(runId, `Typed ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`, { image: shotWanted })
+          return await this.report(runId, `Typed ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`, 350)
         }
         case 'computer_key': {
-          const keys = parseKeys(String(args?.keys ?? ''))
+          const keys = parseKeys(String(args.keys ?? ''))
           if (!keys.length) return this.text('keys is required, e.g. "ctrl+s"', true)
           const repeat = Math.max(1, Math.min(30, Math.round(Number(args.repeat) || 1)))
           await this.input.keys(keys, repeat)
-          await sleep(400)
-          return await this.look(runId, `Pressed ${keys.join('+')}${repeat > 1 ? ` ×${repeat}` : ''}`, { image: shotWanted })
+          return await this.report(runId, `Pressed ${keys.join('+')}${repeat > 1 ? ` ×${repeat}` : ''}`, 400)
         }
         case 'computer_scroll': {
-          const dir = (['up', 'down', 'left', 'right'].includes(args?.direction) ? args.direction : 'down') as 'up' | 'down' | 'left' | 'right'
-          let t: { x: number; y: number }
-          if (args.id != null || typeof args.x === 'number') {
-            const r = await this.target(args)
-            if (typeof r === 'string') return this.text(r, true)
-            t = r
+          const dir = (['up', 'down', 'left', 'right'].includes(args.direction) ? args.direction : 'down') as 'up' | 'down' | 'left' | 'right'
+          let at: { x: number; y: number }
+          const target = args.id != null ? this.element(args) : null
+          if (typeof target === 'string') return this.text(target, true)
+          if (target && placed(target)) {
+            at = this.center(target)
           } else {
             const b = this.display().bounds
-            t = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+            at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
           }
           const amount = Math.max(1, Math.min(30, Math.round(Number(args.amount) || 5)))
-          void this.overlay.move(t.x, t.y)
-          const n = this.native(t)
+          await this.point(at)
+          const n = this.native(at)
           await this.input.scroll(n.x, n.y, dir, amount)
-          await sleep(350)
-          return await this.look(runId, `Scrolled ${dir}`, { image: shotWanted })
+          return await this.report(runId, `Scrolled ${dir}`, 350)
         }
         case 'computer_open': {
-          const target = String(args?.target ?? '').trim()
+          const target = String(args.target ?? '').trim()
           if (!target) return this.text('target is required', true)
           await this.input.open(target)
-          await sleep(1600)
-          return await this.look(runId, `Opened ${target}`, { image: shotWanted })
+          return await this.report(runId, `Opened ${target}`, 1600)
         }
         case 'computer_focus': {
-          const title = String(args?.window ?? '').trim()
+          const title = String(args.window ?? '').trim()
           const hit = title ? await this.input.focus(title) : null
-          if (!hit) return this.text(`No window matches "${title}". Call computer_snapshot to list the open windows.`, true)
-          await sleep(400)
-          return await this.look(runId, `Switched to "${hit}"`, { image: shotWanted })
+          if (!hit) return this.text(`No window matches "${title}". Call computer_observe to list the open windows.`, true)
+          return await this.report(runId, `Switched to "${hit}"`, 400)
         }
       }
       return this.text(`Unknown tool ${name}`, true)
