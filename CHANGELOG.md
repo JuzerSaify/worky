@@ -40,7 +40,18 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - **Doesn't stop halfway.** If the reply comes while its own to-do list still has open items, or a final check finds part of the request undone, Worky carries on. It waits and retries through dropped connections and busy servers instead of giving up. A task that is still making progress gets more steps.
 - **Never loses the thread on long tasks.** The goal, the to-do list with each item's status, and notes Worky saves along the way stay in view on every step. Older steps are folded into a summary instead of being dropped. Say "continue" after a stop and it picks up the same plan.
 
-See [docs/voice.md](docs/voice.md) for how voice works and where it differs from OpenAI's Skydive, and [docs/perf.md](docs/perf.md) for step timings before and after.
+### Also in this release: everything from 0.9.4
+0.9.4 wasn't released on its own, so updating from 0.9.3 also brings:
+- **Fixed: Worky stuck running with no window.** Clicking Worky's icon always brings its window back. Closing the window quits Worky by default; if a task is still running, Worky asks whether to quit, keep running in the tray, or cancel. **Settings → Preferences → When you close the window → Keep in tray** keeps it running for scheduled bots and the quick-ask shortcut.
+- **Edits that land, and work that's checked.** Edits survive small differences in spacing. Before Worky says it's done, it runs the project's tests, type check or build and fixes what fails. In a code project it starts from a map of the folders.
+- **Review changes before they're made.** Turn on **Review file changes first** to see each file change as a diff, then **Apply**, or **Skip and say why…**.
+- **Projects and pins in the sidebar**, which you can make wider or narrower.
+- **Follow the agent** in the Files tab, with previews of Word, Excel and PDF files.
+- **Ctrl+/** shows every shortcut. Text meets WCAG AA contrast in light and dark, and empty panels say what comes next.
+
+[The 0.9.4 notes](https://github.com/JuzerSaify/worky/blob/main/CHANGELOG.md#094) have the details.
+
+See [docs/voice.md](https://github.com/JuzerSaify/worky/blob/main/docs/voice.md) for how voice works and where it differs from OpenAI's Skydive, and [docs/perf.md](https://github.com/JuzerSaify/worky/blob/main/docs/perf.md) for step timings before and after.
 
 ## 0.9.4
 
