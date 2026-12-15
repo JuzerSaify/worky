@@ -90,11 +90,6 @@ export interface DeepSeekSettings {
   maxSteps: number
   /** Check each final answer against what the tools actually returned, and correct it. */
   factCheck: boolean
-  /**
-   * Show the plan and wait for a yes before acting: 'auto' for tasks that change things on your
-   * computer or take many steps, 'always', or 'off'.
-   */
-  planFirst: 'auto' | 'always' | 'off'
   /** The language Worky answers in: 'auto' follows your message, or a language name. */
   language: string
   /** A monthly spending limit in US dollars for the cost meter (0: none). */
@@ -148,6 +143,8 @@ export interface RunPlan {
   browserTools: boolean
   /** The agent may see the screen and use the mouse and keyboard (computer_* tools). */
   computerUse?: boolean
+  /** A short follow-up that continues the previous task in this chat. */
+  continues?: boolean
 }
 
 export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'computer' | 'writing' | 'files'
@@ -357,7 +354,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, onClose: 'quit', newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
-  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0, reviewEdits: false },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, factCheck: true, language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
   computerUse: { enabled: true, stepAside: true, confirmRisky: true },

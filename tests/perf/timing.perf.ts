@@ -207,7 +207,11 @@ describe(`agent loop (${LABEL})`, () => {
       planInView: last.includes('Write the summary table'),
       earlyFactInView: last.includes('region 3 is 1003'),
       notedFactInView: last.includes('Region 3 total is 1003'),
-      part140InView: last.includes('region 140 is 1140')
+      part140InView: last.includes('region 140 is 1140'),
+      // Since 0.9.5: older steps fold into a task state shown with the newest message.
+      folds: r.events.filter((e: any) => e.type === 'log' && /^Folded/.test(e.line)).length,
+      stateInView: last.includes('<task-state>'),
+      currentPlanStatusInView: /\[>\] Collect every region total/.test(last)
     }
   })
 

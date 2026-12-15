@@ -1,5 +1,5 @@
 import type { AgentEvent, Autonomy } from '@shared/types'
-import { callSignature, compact, evidenceLine, isParallelSafe, parseArgs, parseProposedPlan, parseVerdict, worthChecking, type LoopMessage, type ProposedPlan } from '@shared/agent'
+import { callSignature, compact, evidenceLine, isParallelSafe, parseArgs, parseVerdict, worthChecking, type LoopMessage } from '@shared/agent'
 import { DeepSeekError, complete, streamChat, type ToolCallOut, type ToolSpec } from '../deepseek/api'
 import { readRpc } from '../connectors/mcp'
 import { INIT_REQUEST } from '../connectors/oauth'
@@ -9,12 +9,32 @@ import type { PromptResult } from './approvals'
 import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type NativeContext, type ToolOutput } from './native'
 import { prettyToolName, toolTitle } from './naming'
 import type { Thinking } from '@shared/models'
+import {
+  SUMMARY_SYSTEM,
+  fold,
+  foldRange,
+  missingPrompt,
+  newTaskState,
+  noteStep,
+  openItemsPrompt,
+  parseCompletion,
+  renderState,
+  shouldFold,
+  transcriptOf,
+  unfinished,
+  type TaskState
+} from './taskstate'
 
 /**
  * Worky's agent: one loop, run inside the app against DeepSeek. Each turn streams the model's
  * thinking and text, runs the tools it asked for (read-only ones in parallel), and feeds the
- * results back until it answers without tools. Around the loop sit the guards that keep it
- * honest and on track:
+ * results back until it answers without tools. There is no script: the model decides each next
+ * step from the goal and what it sees, and rewrites its own plan when it needs another way.
+ * Around the loop sit the guards that keep it honest, on track and going until the task is done:
+ *  - a task state (goal, the agent's plan, its notes, the latest steps) is shown before every step,
+ *    and older history is folded into a summary instead of dropped, so long tasks keep their thread;
+ *  - before it finishes, open plan items and a check of the work against the request send it back
+ *    to work rather than letting it stop half done;
  *  - arguments are repaired when the model sends slightly broken JSON, and refused clearly when not;
  *  - the same call repeated with the same arguments is stopped, with a nudge to change approach;
  *  - the conversation is trimmed (oldest tool output first) before it outgrows the context window;
@@ -47,6 +67,12 @@ export interface EngineRun {
   system: string
   /** The chat so far and the new request, oldest first. */
   messages: LoopMessage[]
+  /** The task in the person's words, kept in view for the whole run (defaults to the last message). */
+  goal?: string
+  /** Plan, notes and summary carried over from the task this run continues. */
+  seed?: Partial<TaskState>
+  /** The task state as the run ends, so a follow-up ("continue") picks up where it stopped. */
+  onState?: (state: TaskState) => void
   toolkit: Toolkit | null
   connectors: RunConnector[]
   maxSteps: number
@@ -55,16 +81,24 @@ export interface EngineRun {
   signal: AbortSignal
   send: (e: AgentEvent) => void
   approve: (tool: string, input: Record<string, unknown>) => Promise<PromptResult>
-  /** Plan then run: propose the steps and wait for the person's yes before acting. */
-  planFirst?: boolean
   /** Review before apply: each file change waits for Apply. */
   reviewEdits?: boolean
-  confirmPlan?: (plan: ProposedPlan) => Promise<'allowed' | 'denied' | 'expired'>
+  /** Token sizes where older steps are folded, and where old output is trimmed (tests set them small). */
+  budget?: { foldAt?: number; hardLimit?: number }
 }
 
-/** DeepSeek's window is 128K tokens; leave room for the reply and the tools' schemas. */
-const CONTEXT_BUDGET = 96_000
+/**
+ * DeepSeek's window is 1M tokens, but a focused conversation is cheaper, faster and steadier: past
+ * FOLD_AT the older steps are folded into a summary in the task state. HARD_LIMIT is the last
+ * resort, where old tool output is trimmed if folding alone isn't enough.
+ */
+const FOLD_AT = 110_000
+const HARD_LIMIT = 400_000
 const CHECK_MODEL = 'deepseek-flash'
+/** Waits before retrying a dropped connection, an overloaded server or a rate limit. */
+const RETRY_WAITS = [2_000, 6_000, 15_000, 30_000, 60_000]
+const STATE_OPEN = '\n\n<task-state>\n'
+const STATE_CLOSE = '\n</task-state>'
 
 const fnName = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
 
@@ -153,7 +187,8 @@ Flag only concrete, checkable problems:
 3. Specific facts, numbers, quotes, names, file paths, line numbers or URLs presented as found, that appear nowhere in the evidence and are not common knowledge.
 4. Parts of the user's request the answer says are done but the evidence shows are not.
 Do not flag: style, tone, plans or suggestions, opinions, general knowledge, clearly hedged statements, or things the answer says it could not do.
-Answer only JSON: {"ok": true} when there is nothing to fix, otherwise {"ok": false, "problems": ["<one specific problem per item, quoting the claim>"]}.`
+Also judge completion: is every part of the user's request done? "done": false only when part of it is left that the agent could still do itself with its tools; if it is blocked on the user (a decision, a login, a permission refused) or says plainly that something can't be done, that counts as done.
+Answer only JSON: {"ok": true|false, "problems": ["<one specific problem per item, quoting the claim>"], "done": true|false, "missing": ["<each part of the request still not done>"]}.`
 
 /** Runs the agent loop. Resolves how it ended; errors are sent as 'error' events. */
 export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
@@ -172,6 +207,9 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
 
   const messages: LoopMessage[] = [{ role: 'system', content: run.system }, ...run.messages]
   const userRequest = [...run.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
+  // The person's request: nothing at or before it is ever folded.
+  const requestIndex = messages.length - 1
+  const state = newTaskState(run.goal || userRequest.slice(-2000), run.seed)
   const native: NativeContext = { cwd: run.cwd, autonomy: run.autonomy, approvals: run.approvals, signal, approve: run.approve, readFiles: new Set(), reviewEdits: run.reviewEdits }
   const evidence: string[] = []
   const seen = new Map<string, number>()
@@ -179,46 +217,30 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let thinking: Thinking = run.thinking
   let model = run.model
   let maxSteps = run.maxSteps
+  // Steps added past the limit while the task was clearly progressing.
+  let extraSteps = 0
+  let extensions = 0
   // DeepSeek refused thinking once in this run: stay off whatever the effort says.
   let thinkingRefused = false
   let steps = 0
   let checks = 0
   let continuations = 0
   let verifies = 0
+  let openNudges = 0
+  let emptyNudges = 0
   let wroteText = false
+  // Whether each recent step failed, and steps refused as repeats: is the task getting anywhere?
+  const outcomes: boolean[] = []
   // Code files changed since a command last ran: the answer is checked before it's final.
   const track: Track = { unverified: new Set() }
-
-  // ── plan then run: the steps first, and nothing happens until the person says yes ──
-  if (run.planFirst && run.confirmPlan && !signal.aborted) {
-    const proposed = await proposePlan(run, userRequest, tools).catch((e) => {
-      send({ type: 'log', runId, line: `Couldn't draft a plan first: ${(e as Error).message}` })
-      return null
-    })
-    if (proposed && !signal.aborted) {
-      const todos = proposed.plan.steps.map((content) => ({ content, status: 'pending' }))
-      const toolId = `plan-${Date.now().toString(36)}`
-      send({ type: 'tool', runId, toolId, name: prettyToolName('TodoWrite'), title: 'Plan', input: JSON.stringify({ todos }, null, 2), status: 'running' })
-      send({ type: 'tool', runId, toolId, name: prettyToolName('TodoWrite'), output: proposed.plan.steps.map((s) => `☐ ${s}`).join('\n'), status: 'done' })
-      if (proposed.usage) send({ type: 'usage', runId, inputTokens: proposed.usage.prompt_tokens, outputTokens: proposed.usage.completion_tokens, cachedTokens: proposed.usage.prompt_cache_hit_tokens })
-      const answer = await run.confirmPlan(proposed.plan)
-      if (signal.aborted) return 'error'
-      if (answer !== 'allowed') {
-        send({
-          type: 'text',
-          runId,
-          delta: answer === 'denied' ? 'Okay, I haven’t started. Tell me what to change in the plan, or say “go ahead” when it looks right.' : 'I haven’t started, since the plan wasn’t approved. Say “go ahead” when you’re ready.'
-        })
-        return 'ok'
-      }
-      const last = messages[messages.length - 1]
-      if (last?.role === 'user')
-        last.content += `\n\nYou proposed this plan and the user approved it. Follow it, keep your to-do list (TodoWrite) in step with it, and tell the user if you have to depart from it:\n${proposed.plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
-    }
+  const end = (o: EngineOutcome): EngineOutcome => {
+    stripState(messages)
+    run.onState?.(state)
+    return o
   }
 
   for (;;) {
-    if (signal.aborted) return 'error'
+    if (signal.aborted) return end('error')
     // The effort may have changed since the last step: take the new model and thinking now.
     if (run.live) {
       const now = run.live()
@@ -230,10 +252,25 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         thinking = want
       }
     }
-    const trimmed = compact(messages, CONTEXT_BUDGET)
+    // Keep the conversation focused: fold older steps into the task state, never just drop them.
+    stripState(messages)
+    if (shouldFold(messages, run.budget?.foldAt ?? FOLD_AT)) {
+      const range = foldRange(messages, requestIndex)
+      if (range) {
+        const summary = await summarise(state, messages.slice(range[0], range[1]), signal).catch((e) => {
+          send({ type: 'log', runId, line: `Couldn't summarise the older steps: ${(e as Error).message}` })
+          return ''
+        })
+        if (signal.aborted) return end('error')
+        const n = fold(messages, range, summary, state)
+        send({ type: 'log', runId, line: `Folded ${n} older messages into the task state (goal, plan, notes and a summary stay in view).` })
+      }
+    }
+    const trimmed = compact(messages, run.budget?.hardLimit ?? HARD_LIMIT)
     if (trimmed) send({ type: 'log', runId, line: `Trimmed ${trimmed} older messages to stay within the context window.` })
+    attachState(messages, state, requestIndex)
 
-    // ── one model turn, with retries for dropped connections and rate limits ──
+    // ── one model turn, with retries for dropped connections, overloads and rate limits ──
     let result: Awaited<ReturnType<typeof streamChat>> | undefined
     for (let attempt = 0; ; attempt++) {
       let streamed = false
@@ -256,7 +293,12 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         )
         break
       } catch (err) {
-        if (signal.aborted) return 'error'
+        if (signal.aborted) return end('error')
+        // A reply cut off mid-stream is dropped and asked for again: the task carries on.
+        if (streamed) {
+          send({ type: 'retract', runId })
+          wroteText = false
+        }
         if (err instanceof DeepSeekError) {
           // If DeepSeek won't take the reasoning as sent, finish the run with thinking off
           // (which needs no reasoning back) rather than failing it.
@@ -268,69 +310,93 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
             continue
           }
           const transient = err.kind === 'network' || err.kind === 'server' || err.kind === 'rate'
-          if (transient && attempt < 3 && !streamed) {
-            const wait = [2_000, 6_000, 15_000][attempt]
-            send({ type: 'log', runId, line: `${err.message} Retrying in ${wait / 1000}s.` })
+          if (transient && attempt < RETRY_WAITS.length) {
+            const wait = RETRY_WAITS[attempt]
+            send({ type: 'log', runId, line: `${err.message} Retrying in ${wait / 1000}s (try ${attempt + 2} of ${RETRY_WAITS.length + 1}); the task carries on from where it is.` })
             await sleep(wait, signal)
             continue
           }
           send({ type: 'error', runId, message: err.message, code: err.kind })
-          if (err.kind === 'balance' || err.kind === 'rate') return 'limit'
-          return err.kind === 'auth' ? 'auth' : 'error'
+          if (err.kind === 'balance' || err.kind === 'rate') return end('limit')
+          return end(err.kind === 'auth' ? 'auth' : 'error')
         }
-        if (!streamed && attempt < 2) {
-          await sleep(2_000, signal)
+        if (attempt < 3) {
+          await sleep(RETRY_WAITS[attempt], signal)
           continue
         }
         send({ type: 'error', runId, message: `The connection to DeepSeek dropped: ${(err as Error).message}`, code: 'network' })
-        return 'error'
+        return end('error')
       }
     }
-    if (!result) return 'error'
+    if (!result) return end('error')
     if (result.usage) {
       send({ type: 'usage', runId, inputTokens: result.usage.prompt_tokens, outputTokens: result.usage.completion_tokens, cachedTokens: result.usage.prompt_cache_hit_tokens })
     }
+    stripState(messages)
 
-    // ── a final answer ──
+    // ── the model wants to finish: only when the task is really done ──
     if (!result.toolCalls.length) {
-      if (result.finish === 'length' && continuations < 2) {
+      const reply = result
+      if (reply.finish === 'length' && continuations < 2) {
         continuations++
-        messages.push(withReasoning({ role: 'assistant', content: result.content }, result.reasoning, thinking))
+        messages.push(withReasoning({ role: 'assistant', content: reply.content }, reply.reasoning, thinking))
         messages.push({ role: 'user', content: 'Your reply was cut off by the output limit. Continue exactly where it stopped, without repeating anything.' })
         continue
       }
-      const answer = result.content
-      if (track.unverified.size && verifies < 1 && run.autonomy !== 'readonly' && !signal.aborted) {
-        verifies++
-        const files = [...track.unverified].slice(0, 6)
+      const answer = reply.content
+      /** Set this answer aside and send the agent back to work with a note. */
+      const backToWork = (prompt: string, line?: string) => {
         send({ type: 'retract', runId })
-        send({ type: 'log', runId, line: 'Checking the changes before finishing…' })
-        messages.push(withReasoning({ role: 'assistant', content: answer }, result.reasoning, thinking))
-        messages.push({ role: 'user', content: verifyPrompt(files, track.unverified.size) })
+        if (line) send({ type: 'log', runId, line })
+        messages.push(withReasoning({ role: 'assistant', content: answer }, reply.reasoning, thinking))
+        messages.push({ role: 'user', content: prompt })
         wroteText = false
+      }
+      // Stopping with nothing to say isn't an ending.
+      if (!answer.trim() && emptyNudges < 2) {
+        emptyNudges++
+        backToWork('You stopped without a reply. Carry on with the task from where it stands; when it is done and checked, write the final answer.', 'Stopped without an answer; carrying on…')
         continue
       }
-      if (run.factCheck && checks < 1 && worthChecking(answer, evidence.length) && !signal.aborted) {
+      // Its own plan still has open items.
+      const open = unfinished(state)
+      if (open.length && openNudges < 2) {
+        openNudges++
+        backToWork(openItemsPrompt(open), `The plan still has ${open.length} open item${open.length === 1 ? '' : 's'}; carrying on…`)
+        continue
+      }
+      // Code changed and nothing ran since.
+      if (track.unverified.size && verifies < 1 && run.autonomy !== 'readonly') {
+        verifies++
+        backToWork(verifyPrompt([...track.unverified].slice(0, 6), track.unverified.size), 'Checking the changes before finishing…')
+        continue
+      }
+      // Is every part of the request done, and does the answer match what the tools found?
+      // (Worth a call for real work: a few steps, a plan, or an answer the fact check covers.)
+      const worth = (run.factCheck && worthChecking(answer, evidence.length)) || steps >= 3 || state.todos.length > 0
+      if (steps > 0 && worth && checks < 2 && !signal.aborted) {
         checks++
-        send({ type: 'log', runId, line: 'Checking the answer against the evidence…' })
-        const verdict = await factCheck(userRequest, evidence, answer, signal).catch((e) => {
-          send({ type: 'log', runId, line: `The fact check didn't run: ${(e as Error).message}` })
+        send({ type: 'log', runId, line: 'Checking the work against your request and the evidence…' })
+        const verdict = await finalCheck(userRequest, state, evidence, answer, signal).catch((e) => {
+          send({ type: 'log', runId, line: `The final check didn't run: ${(e as Error).message}` })
           return null
         })
-        if (verdict && !verdict.ok) {
-          send({ type: 'retract', runId })
+        if (signal.aborted) return end('error')
+        if (verdict && !verdict.done && verdict.missing.length) {
+          send({ type: 'notice', runId, level: 'info', message: `Worky checked its work against your request and is carrying on: ${verdict.missing.length === 1 ? 'one part isn’t' : `${verdict.missing.length} parts aren’t`} done yet.` })
+          backToWork(missingPrompt(verdict.missing))
+          continue
+        }
+        if (verdict && run.factCheck && !verdict.ok && verdict.problems.length && worthChecking(answer, evidence.length)) {
           send({ type: 'notice', runId, level: 'info', message: `Worky double-checked its answer against what it actually found and is correcting ${verdict.problems.length === 1 ? 'a detail' : `${verdict.problems.length} details`}.` })
-          messages.push(withReasoning({ role: 'assistant', content: answer }, result.reasoning, thinking))
-          messages.push({
-            role: 'user',
-            content: `A check of your answer against the tool results found these problems:\n${verdict.problems.map((p) => `- ${p}`).join('\n')}\n\nVerify with tools where needed and fix anything actually wrong. Then write the complete final answer again; the user will see only this new version. Claim only what the tool results support, and say plainly what you could not do or confirm.`
-          })
-          wroteText = false
+          backToWork(
+            `A check of your answer against the tool results found these problems:\n${verdict.problems.map((p) => `- ${p}`).join('\n')}\n\nVerify with tools where needed and fix anything actually wrong. Then write the complete final answer again; the user will see only this new version. Claim only what the tool results support, and say plainly what you could not do or confirm.`
+          )
           continue
         }
       }
-      if (result.finish === 'length') send({ type: 'notice', runId, level: 'warn', message: 'The reply reached the output limit, so it may be cut short. Say “continue” to get the rest.' })
-      return 'ok'
+      if (reply.finish === 'length') send({ type: 'notice', runId, level: 'warn', message: 'The reply reached the output limit, so it may be cut short. Say “continue” to get the rest.' })
+      return end('ok')
     }
 
     // ── tool calls ──
@@ -342,54 +408,80 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     const outputs: string[] = new Array(calls.length)
     let i = 0
     while (i < calls.length) {
-      if (signal.aborted) return 'error'
+      if (signal.aborted) return end('error')
       let j = i + 1
       if (isParallelSafe(calls[i].function.name)) while (j < calls.length && isParallelSafe(calls[j].function.name)) j++
       const batch = calls.slice(i, j)
-      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track)))
+      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track, state, outcomes)))
       done.forEach((text, k) => (outputs[i + k] = text))
       i = j
     }
     calls.forEach((c, k) => messages.push({ role: 'tool', tool_call_id: c.id, content: outputs[k] }))
     steps++
+    state.steps = steps
 
-    if (steps >= maxSteps) {
-      send({ type: 'notice', runId, level: 'warn', message: `Worky stopped after ${steps} steps (the limit in Settings → Agent). Say “continue” to let it go on.` })
+    if (steps >= maxSteps + extraSteps) {
+      // Still getting somewhere (most recent steps worked): give it more room, twice at most.
+      const window = outcomes.slice(-12)
+      const failed = window.filter(Boolean).length
+      if (extensions < 2 && window.length >= 6 && failed <= window.length / 3) {
+        extensions++
+        const more = Math.max(10, Math.round(maxSteps / 2))
+        extraSteps += more
+        send({ type: 'log', runId, line: `Reached the step limit while still making progress; allowing ${more} more steps.` })
+        continue
+      }
+      send({ type: 'notice', runId, level: 'warn', message: `Worky stopped after ${steps} steps (the limit in Settings → Agent). Say “continue” to pick up where it stopped.` })
+      attachState(messages, state, requestIndex)
       messages.push({ role: 'user', content: 'You have reached the step limit. Stop using tools now. Summarize what you did, what you verified, and exactly what is left.' })
       try {
         await streamChat({ model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
       } catch {
         /* the summary is a courtesy */
       }
-      return 'ok'
+      messages.pop()
+      return end('ok')
     }
   }
 }
 
-const PLAN_SYSTEM = `You plan a task for Worky, a desktop agent, before it starts. The user will see your plan and approve it before anything happens.
-Reply only with JSON: {"act": boolean, "summary": string, "steps": [string]}.
-- act: false when the request is a question to answer, chit-chat, or a single obvious step; then leave steps empty.
-- summary: one plain sentence on the approach.
-- steps: 2 to 7 short steps, in order, each starting with a verb and naming what is acted on (the file, folder, app or site). Include a final step that checks the result.
-- Write the summary and steps in the language of the request (or the one Worky's notes set for replies).
-- Say what will change on the user's computer (files moved, renamed or deleted, messages sent, forms submitted) so they can judge it. Never invent file names or facts you don't have; describe them ("the PDFs in Downloads").`
+/** Remove the task state from wherever it was attached last time. */
+function stripState(messages: LoopMessage[]) {
+  for (let i = messages.length - 1; i >= Math.max(0, messages.length - 4); i--) {
+    const m = messages[i]
+    if ((m.role === 'tool' || m.role === 'user') && m.content.includes(STATE_OPEN)) {
+      const at = m.content.lastIndexOf(STATE_OPEN)
+      m.content = m.content.slice(0, at)
+    }
+  }
+}
 
-async function proposePlan(run: EngineRun, request: string, tools: ToolSpec[]): Promise<{ plan: ProposedPlan; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number } } | null> {
-  const toolNames = tools.map((t) => t.function.name).join(', ')
-  const { text, usage } = await complete(
+/**
+ * Show the task state with the newest message (a tool result, or the request on a continued task):
+ * it stays inside the current turn, and only the last message changes between steps, so DeepSeek's
+ * prompt cache still covers everything before it.
+ */
+function attachState(messages: LoopMessage[], state: TaskState, requestIndex: number) {
+  const fresh = state.steps === 0 && !state.todos.length && !state.notes.length && !state.summary
+  if (fresh) return
+  const last = messages[messages.length - 1]
+  if (messages.length - 1 < requestIndex || (last.role !== 'tool' && last.role !== 'user')) return
+  last.content += `${STATE_OPEN}${renderState(state)}${STATE_CLOSE}`
+}
+
+async function summarise(state: TaskState, folded: LoopMessage[], signal: AbortSignal): Promise<string> {
+  const { text } = await complete(
     {
       model: CHECK_MODEL,
-      json: true,
-      max_tokens: 700,
+      max_tokens: 1500,
       messages: [
-        { role: 'system', content: PLAN_SYSTEM },
-        { role: 'user', content: `What Worky knows about the user's setup:\n${run.system.slice(0, 5000)}\n\nTools Worky can use: ${toolNames.slice(0, 2500)}\n\nThe request:\n${request.slice(-6000)}` }
+        { role: 'system', content: SUMMARY_SYSTEM },
+        { role: 'user', content: `The task: ${state.goal}\n\n${state.summary ? `Already summarised from before:\n${state.summary}\n\n` : ''}The part to compress:\n${transcriptOf(folded)}` }
       ]
     },
-    run.signal
+    signal
   )
-  const plan = parseProposedPlan(text)
-  return plan ? { plan, usage } : null
+  return text.trim().slice(0, 4000)
 }
 
 /**
@@ -434,29 +526,42 @@ export function verifyPrompt(files: string[], total: number): string {
   return `Before you finish: you changed code (${list}) and haven't run anything since. If the project has tests, a type check, a build, or a quick way to run this code, run the relevant one now: keep it fast and targeted. Fix anything that fails and run it again. Then write your final answer in full, saying what you ran and what it showed. If there is genuinely nothing you can run, write the same final answer again and say the change wasn't run. The user sees only the answer you write now.`
 }
 
-async function factCheck(request: string, evidence: string[], answer: string, signal: AbortSignal) {
+/** One check at the end: is every part of the request done, and does the answer match the evidence? */
+async function finalCheck(request: string, state: TaskState, evidence: string[], answer: string, signal: AbortSignal) {
   // Keep the newest evidence when there is a lot of it: the answer is about where the work ended.
   let log = evidence.join('\n')
   if (log.length > 40_000) log = `… (earlier steps omitted)\n${log.slice(-40_000)}`
+  const plan = state.todos.length ? `\n\nThe agent's plan:\n${state.todos.map((t) => `- [${t.status}] ${t.content}`).join('\n')}` : ''
+  const notes = state.notes.length ? `\n\nThe agent's notes:\n${state.notes.map((n) => `- ${n}`).join('\n')}` : ''
   const { text } = await complete(
     {
       model: CHECK_MODEL,
       json: true,
-      max_tokens: 700,
+      max_tokens: 800,
       messages: [
         { role: 'system', content: CHECK_SYSTEM },
-        { role: 'user', content: `User request:\n${request.slice(0, 6000)}\n\nEvidence (tool calls in order, outputs abbreviated):\n${log}\n\nAgent's final answer:\n${answer.slice(0, 12_000)}` }
+        { role: 'user', content: `User request:\n${request.slice(0, 6000)}${plan}${notes}\n\nEvidence (tool calls in order, outputs abbreviated):\n${log}\n\nAgent's final answer:\n${answer.slice(0, 12_000)}` }
       ]
     },
     signal
   )
-  return parseVerdict(text)
+  return { ...parseVerdict(text), ...parseCompletion(text) }
 }
 
 const LOOK = /^(Read|LS|Glob|Grep|WebSearch|WebFetch|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)$/
 const LOOK_SIG = /^(Read|LS|Glob|Grep|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)\b/
 
-async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, RemoteTool>, native: NativeContext, seen: Map<string, number>, evidence: string[], track?: Track): Promise<string> {
+async function runTool(
+  run: EngineRun,
+  call: ToolCallOut,
+  remote: Map<string, RemoteTool>,
+  native: NativeContext,
+  seen: Map<string, number>,
+  evidence: string[],
+  track?: Track,
+  state?: TaskState,
+  outcomes?: boolean[]
+): Promise<string> {
   const { send, runId } = run
   const name = call.function.name
   const tool = remote.get(name)
@@ -464,6 +569,7 @@ async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, Re
   const pretty = prettyToolName(display)
   const args = parseArgs(call.function.arguments)
   if (!args) {
+    outcomes?.push(true)
     send({ type: 'tool', runId, toolId: call.id, name: pretty, status: 'error', output: 'The arguments were not valid JSON.' })
     return `Your arguments for ${name} were not valid JSON, so nothing ran. Send them again as one JSON object: ${call.function.arguments.slice(0, 200)}`
   }
@@ -501,6 +607,8 @@ async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, Re
   }
   evidence.push(evidenceLine(name, args, out.text, Boolean(out.error)))
   if (track) noteProgress(track, name, args, Boolean(out.error))
+  if (state) noteStep(state, name, args, out.text, Boolean(out.error))
+  outcomes?.push(Boolean(out.error))
   send({ type: 'tool', runId, toolId: call.id, name: pretty, connector: tool?.connector, output: clip(out.text, 8000), status: out.error ? 'error' : 'done' })
   return out.error ? `${out.text}\n[This step failed. Read the message above and adjust; do not claim it worked.]` : out.text
 }

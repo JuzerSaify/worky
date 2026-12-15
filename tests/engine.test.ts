@@ -231,33 +231,6 @@ describe('agent loop', () => {
     expect(bodies[0].model).toBe('deepseek-flash')
   })
 
-  it('shows the plan first and starts only after a yes', async () => {
-    const plan = { act: true, summary: 'Tidy the notes.', steps: ['Read notes.txt', 'Rewrite it as a list', 'Check the result'] }
-    stubFetch(json(plan), () => sse([delta({ content: 'Done.' }, 'stop')]))
-    const confirmPlan = vi.fn(async () => 'allowed' as const)
-    const { events, done } = run({ planFirst: true, confirmPlan, factCheck: false })
-    expect(await done).toBe('ok')
-    expect(confirmPlan).toHaveBeenCalledWith({ summary: 'Tidy the notes.', steps: plan.steps })
-    // The plan shows as the to-do list, and the agent is told to follow it.
-    expect(events.some((e) => e.type === 'tool' && e.name === 'Update plan' && e.status === 'done')).toBe(true)
-    expect(bodies[1].messages.at(-1).content).toContain('1. Read notes.txt')
-  })
-
-  it('does nothing when the plan isn’t approved', async () => {
-    stubFetch(json({ act: true, summary: '', steps: ['Delete old files', 'Empty the bin'] }))
-    const { events, done } = run({ planFirst: true, confirmPlan: async () => 'denied', factCheck: false })
-    expect(await done).toBe('ok')
-    expect(bodies).toHaveLength(1)
-    expect(events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toMatch(/haven’t started/)
-  })
-
-  it('goes straight ahead when the planner says no plan is needed', async () => {
-    stubFetch(json({ act: false, steps: [] }), () => sse([delta({ content: 'Paris.' }, 'stop')]))
-    const confirmPlan = vi.fn(async () => 'allowed' as const)
-    expect(await run({ planFirst: true, confirmPlan, factCheck: false }).done).toBe('ok')
-    expect(confirmPlan).not.toHaveBeenCalled()
-  })
-
   it('edits files exactly once and refuses ambiguous edits', async () => {
     writeFileSync(join(dir, 'b.txt'), 'const a = 1\nconst b = 1\n')
     stubFetch(
@@ -300,10 +273,13 @@ describe('agent loop', () => {
       () => sse(toolCall('c1', 'Edit', { file_path: 'calc.js', old_string: '= 1', new_string: '= 2' })),
       () => sse(toolCall('c2', 'Bash', { command: 'node -e "require(\'./calc.js\')"' })),
       () => sse(toolCall('c3', 'Edit', { file_path: 'notes.md', old_string: '# Notes', new_string: '# Notes\n- calc is 2' })),
-      () => sse([delta({ content: 'Done.' }, 'stop')])
+      () => sse([delta({ content: 'Done.' }, 'stop')]),
+      json({ ok: true, done: true })
     )
     expect(await run().done).toBe('ok')
-    expect(bodies).toHaveLength(4)
+    // No verify nudge: four model calls, then only the final check of a three-step task.
+    expect(bodies).toHaveLength(5)
+    expect(bodies[4].stream).toBeFalsy()
   })
 
   it('never writes in Read only mode', async () => {
@@ -411,6 +387,195 @@ describe('agent loop', () => {
     expect(await done).toBe('ok')
     expect(events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toBe('Part one, part two.')
     expect(bodies[1].messages.at(-1).content).toMatch(/Continue exactly where it stopped/)
+  })
+})
+
+describe('never ends unfinished (a)', () => {
+  const plan = (a: string, b: string) => ({ todos: [{ content: 'Rename the photos', status: a }, { content: 'Make the index page', status: b }] })
+  const texts = (events: AgentEvent[]) => events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')
+
+  it('sends the agent back to work when its plan still has open items', async () => {
+    stubFetch(
+      () => sse(toolCall('p1', 'TodoWrite', plan('in_progress', 'pending'))),
+      () => sse([delta({ content: 'I renamed the photos.' }, 'stop')]),
+      () => sse(toolCall('p2', 'TodoWrite', plan('completed', 'completed'))),
+      () => sse([delta({ content: 'Renamed the photos and made the index page.' }, 'stop')]),
+      json({ ok: true, done: true })
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(bodies[2].messages.at(-1).content).toMatch(/unfinished items:\n- Rename the photos\n- Make the index page/)
+    expect(events.some((e) => e.type === 'retract')).toBe(true)
+    expect(texts(events)).toContain('made the index page')
+  })
+
+  it('carries on when the check of the work finds parts of the request not done', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    stubFetch(
+      () => sse(toolCall('c1', 'LS', { path: '.' })),
+      () => sse(toolCall('c2', 'Read', { file_path: 'a.txt' })),
+      () => sse(toolCall('c3', 'Glob', { pattern: '*.txt' })),
+      () => sse([delta({ content: 'Looked at the files.' }, 'stop')]),
+      json({ ok: true, done: false, missing: ['Write the summary to summary.md'] }),
+      () => sse(toolCall('c4', 'Write', { file_path: 'summary.md', content: 'one file: a.txt' })),
+      () => sse([delta({ content: 'Wrote summary.md listing a.txt.' }, 'stop')]),
+      json({ ok: true, done: true })
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(readFileSync(join(dir, 'summary.md'), 'utf8')).toBe('one file: a.txt')
+    expect(bodies[5].messages.at(-1).content).toMatch(/aren't done yet:\n- Write the summary to summary.md/)
+    expect(events.some((e) => e.type === 'notice' && /carrying on/.test(e.message))).toBe(true)
+  })
+
+  it('doesn’t take a blank reply as the end', async () => {
+    stubFetch(
+      () => sse([delta({ content: '' }, 'stop')]),
+      () => sse([delta({ content: 'Paris.' }, 'stop')])
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(texts(events)).toBe('Paris.')
+  })
+
+  it('stops nudging after two tries, so it can never loop forever', async () => {
+    stubFetch(
+      () => sse(toolCall('p1', 'TodoWrite', plan('in_progress', 'pending'))),
+      () => sse([delta({ content: 'Partly done.' }, 'stop')]),
+      () => sse([delta({ content: 'Partly done.' }, 'stop')]),
+      () => sse([delta({ content: 'I can’t make the index page: the photos folder is read-only.' }, 'stop')]),
+      json({ ok: true, done: true })
+    )
+    expect(await run().done).toBe('ok')
+    expect(bodies).toHaveLength(5)
+  })
+
+  it('rides out a long outage instead of quitting the task', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      stubFetch(
+        () => new Response('busy', { status: 503 }),
+        () => new Response('busy', { status: 503 }),
+        () => new Response('busy', { status: 503 }),
+        () => new Response('busy', { status: 503 }),
+        () => sse([delta({ content: 'Back.' }, 'stop')])
+      )
+      const { events, done } = run()
+      await vi.advanceTimersByTimeAsync(2_000 + 6_000 + 15_000 + 30_000 + 100)
+      expect(await done).toBe('ok')
+      expect(events.filter((e) => e.type === 'log' && /Retrying/.test(e.line))).toHaveLength(4)
+      expect(events.some((e) => e.type === 'error')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks again for a reply cut off mid-stream, dropping the half that arrived', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const broken = () => {
+        let sent = false
+        const body = new ReadableStream<Uint8Array>({
+          pull(ctrl) {
+            if (sent) return ctrl.error(new Error('socket hang up'))
+            sent = true
+            ctrl.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta({ content: 'Half an ans' }))}\n\n`))
+          }
+        })
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }
+      stubFetch(broken, () => sse([delta({ content: 'The whole answer.' }, 'stop')]))
+      const { events, done } = run()
+      await vi.advanceTimersByTimeAsync(2_100)
+      expect(await done).toBe('ok')
+      expect(events.some((e) => e.type === 'retract')).toBe(true)
+      expect(events.some((e) => e.type === 'error')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes past the step limit while the steps keep working, and stops when they don’t', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    const reads = Array.from({ length: 16 }, (_, i) => () => sse(toolCall(`r${i}`, i % 2 ? 'Read' : 'LS', i % 2 ? { file_path: 'a.txt', offset: i } : { path: `.` + '/'.repeat(i) })))
+    stubFetch(...reads, () => sse([delta({ content: 'Done.' }, 'stop')]), json({ ok: true, done: true }))
+    const { events, done } = run({ maxSteps: 10 })
+    expect(await done).toBe('ok')
+    expect(events.some((e) => e.type === 'log' && /allowing \d+ more steps/.test(e.line))).toBe(true)
+    expect(events.some((e) => e.type === 'notice' && /stopped after/.test(e.message))).toBe(false)
+  })
+})
+
+describe('long tasks keep their thread (c)', () => {
+  it('folds older steps into the task state and keeps goal, plan and notes in view', async () => {
+    for (let i = 0; i < 30; i++) writeFileSync(join(dir, `part${i}.txt`), `${'filler '.repeat(400)}\nRegion ${i} total is ${1000 + i}.\n`)
+    const states: any[] = []
+    const script: Array<() => Response> = [
+      () => sse(toolCall('plan', 'TodoWrite', { todos: [{ content: 'Collect every region total', status: 'in_progress' }, { content: 'Write the table', status: 'pending' }] })),
+      () => sse(toolCall('note', 'TaskNote', { note: 'Region 3 total is 1003' })),
+      ...Array.from({ length: 30 }, (_, i) => () => sse(toolCall(`r${i}`, 'Read', { file_path: `part${i}.txt` })))
+    ]
+    let summaries = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init!.body))
+        bodies.push(body)
+        if (!body.stream) {
+          if (/compress the earlier part/.test(body.messages[0].content)) {
+            summaries++
+            return new Response(JSON.stringify({ choices: [{ message: { content: `- summary ${summaries}: parts read so far` } }] }), { status: 200 })
+          }
+          return json({ ok: true, done: true })()
+        }
+        const next = script.shift()
+        return next ? next() : sse([delta({ content: 'All totals collected.' }, 'stop')])
+      })
+    )
+    const { events, done } = run({ messages: [{ role: 'user', content: 'GOAL-7f3: add up the region totals' }], maxSteps: 60, budget: { foldAt: 6_000 }, onState: (s) => states.push(s) })
+    expect(await done).toBe('ok')
+    expect(summaries).toBeGreaterThan(0)
+    expect(events.some((e) => e.type === 'log' && /Folded \d+ older messages/.test(e.line))).toBe(true)
+    const chat = bodies.filter((b) => b.stream)
+    const last = chat.at(-1)
+    const all = JSON.stringify(last.messages)
+    // The request itself, the goal, the plan, the note and the summary are all still there…
+    expect(last.messages[1]).toEqual({ role: 'user', content: 'GOAL-7f3: add up the region totals' })
+    for (const part of ['Collect every region total', 'Region 3 total is 1003', 'summary 1: parts read so far']) expect(all).toContain(part)
+    // …while the conversation stayed small, with the state attached once, to the newest message.
+    expect(JSON.stringify(last.messages).length).toBeLessThan(60_000)
+    for (const b of chat) expect(JSON.stringify(b.messages).split('<task-state>').length - 1).toBeLessThanOrEqual(1)
+    expect(String(last.messages.at(-1).content)).toContain('<task-state>')
+    // No tool result lost the call that asked for it.
+    for (const b of chat) {
+      const ids = new Set(b.messages.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.id)))
+      for (const m of b.messages) if (m.role === 'tool') expect(ids.has(m.tool_call_id)).toBe(true)
+    }
+    expect(states.at(-1).notes).toEqual(['Region 3 total is 1003'])
+  })
+
+  it('starts a continued task with the plan and notes it stopped with', async () => {
+    stubFetch(
+      () => sse(toolCall('p1', 'TodoWrite', { todos: [{ content: 'Make the index page', status: 'completed' }] })),
+      () => sse([delta({ content: 'Made the index page.' }, 'stop')]),
+      json({ ok: true, done: true })
+    )
+    expect(await run({ seed: { todos: [{ content: 'Make the index page', status: 'pending' }], notes: ['42 photos renamed'] }, maxSteps: 5 }).done).toBe('ok')
+    const first = JSON.stringify(bodies[0].messages)
+    expect(first).toContain('[ ] Make the index page')
+    expect(first).toContain('42 photos renamed')
+  })
+})
+
+describe('no fixed steps (e)', () => {
+  it('starts acting at once, with no plan to approve first', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'x')
+    stubFetch(() => sse(toolCall('c1', 'Read', { file_path: 'a.txt' })), () => sse([delta({ content: 'It holds x.' }, 'stop')]))
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(bodies[0].stream).toBe(true)
+    expect(bodies[0].tools.some((t: any) => t.function.name === 'TaskNote')).toBe(true)
+    expect(events.some((e) => e.type === 'approval')).toBe(false)
   })
 })
 

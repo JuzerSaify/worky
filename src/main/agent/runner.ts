@@ -2,7 +2,6 @@ import { powerSaveBlocker } from 'electron'
 import { homedir } from 'node:os'
 import type { AgentEvent, ApprovalRequest, EffortLevel, RunPlan, RunRequest, Settings } from '@shared/types'
 import { confirmAction, endApprovals, requestApproval, startApprovals, type PromptResult } from './approvals'
-import { shouldPlanFirst } from '@shared/agent'
 import { getSettings } from '../settings'
 import { CATEGORY_LABEL, planReason, planTask } from './router'
 import { beginCheckpoint, endCheckpoint } from '../checkpoints'
@@ -17,6 +16,7 @@ import { discoverSkills } from '../skills'
 import { activeSkills } from '@shared/skills'
 import { environmentLine, projectFacts } from './context'
 import { runEngine, type Toolkit as EngineToolkit } from './engine'
+import { goalFor, seedFrom, type TaskState } from './taskstate'
 import { registerConnectors } from './naming'
 import { EFFORT_META, effortSettings, estimateCost, formatCost, normalizeEffort, stepBudget } from '@shared/models'
 import { hasDeepSeekKey } from '../deepseek/key'
@@ -43,6 +43,18 @@ interface ActiveRun {
 }
 
 const runs = new Map<string, ActiveRun>()
+
+/**
+ * Where each chat's last task stopped (its plan, notes and summary), so "continue" after a step
+ * limit or a stop picks up the same plan instead of starting over. Kept for the newest 50 chats.
+ */
+const lastState = new Map<string, TaskState>()
+function keepState(threadId: string, state: TaskState) {
+  lastState.delete(threadId)
+  lastState.set(threadId, state)
+  while (lastState.size > 50) lastState.delete(lastState.keys().next().value as string)
+}
+
 
 // Keep the computer from sleeping while the agent works: long runs shouldn't stall overnight.
 let awake: number | null = null
@@ -267,11 +279,10 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       // Review before apply works in any mode that changes files, but needs someone there to
       // say yes, so not for bots' unattended runs.
       reviewEdits: settings.deepseek?.reviewEdits === true && autonomy !== 'readonly' && !req.fromBot,
-      // Plan then run, when someone is there to approve: not for bots (saved tasks, often on a
-      // schedule) or Read only chats (which change nothing).
-      planFirst: !req.fromBot && autonomy !== 'readonly' && shouldPlanFirst(settings.deepseek?.planFirst, plan, plan.reason.startsWith('Continuing')),
-      confirmPlan: (p) =>
-        confirmAction(req.runId, { tool: 'plan', kind: 'plan', title: 'Here’s the plan', detail: p.summary, steps: p.steps }, send)
+      // The goal stays in view for the whole task; a short follow-up keeps the task it continues.
+      goal: goalFor(req.prompt, req.history, plan.continues === true),
+      seed: seedFrom(lastState.get(req.threadId), plan.continues === true),
+      onState: (s) => keepState(req.threadId, s)
     })
     await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
   } catch (err: any) {
@@ -295,6 +306,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     releaseAwake()
   }
 }
+
 
 export function cancelRun(runId: string) {
   const run = runs.get(runId)

@@ -1,6 +1,6 @@
 /**
  * Live checks against the real DeepSeek API: the models Worky names still exist, streaming,
- * thinking with tools across turns, a whole run that writes a file, the plan step, and the
+ * thinking with tools across turns, a whole run that writes a file, a multi-part task, and the
  * balance. They catch what the stubbed tests can't, like a retired model or a changed field.
  *
  * They run only with DEEPSEEK_API_KEY set (npm run test:live), and each call is kept small:
@@ -14,7 +14,6 @@ import { join } from 'node:path'
 import { DEFAULT_SETTINGS, type AgentEvent } from '@shared/types'
 import { DEEPSEEK_MODELS, apiModel } from '@shared/models'
 import { TOOL_NAMES } from '@shared/steps'
-import type { ProposedPlan } from '@shared/agent'
 
 const KEY = process.env.DEEPSEEK_API_KEY?.trim() ?? ''
 const BASE = process.env.DEEPSEEK_BASE_URL?.trim()
@@ -204,20 +203,15 @@ describe.skipIf(!KEY)('DeepSeek, live', () => {
     expect(readFileSync(join(proj, 'test.js'), 'utf8')).toContain('rounds to whole cents')
   })
 
-  it('proposes a plan first and does nothing when it isn’t approved', async () => {
-    let proposed: ProposedPlan | null = null
-    const { events, done } = run('Organize the files in this folder: make a folder named notes, move every .txt file into it, and then list what is inside.', {
-      planFirst: true,
-      confirmPlan: async (p) => {
-        proposed = p
-        return 'denied'
-      }
+  it('finishes every part of a multi-part request, and the final check reads its JSON', async () => {
+    for (const n of ['a', 'b', 'c']) writeFileSync(join(dir, `${n}.txt`), `note ${n}\n`)
+    const { events, done } = run('Organize the files in this folder: make a folder named notes, move every .txt file into it, then write notes/index.md listing the files in notes. Check the result.', {
+      maxSteps: 14
     })
-    await done
-    expect(proposed, 'a plan should be proposed').not.toBeNull()
-    expect(proposed!.summary.length).toBeGreaterThan(5)
-    expect(proposed!.steps.length).toBeGreaterThanOrEqual(2)
-    expect(events.some((e) => e.type === 'tool' && !String(e.toolId).startsWith('plan-')), 'no tool should run').toBe(false)
+    expect(await done).toBe('ok')
+    for (const n of ['a', 'b', 'c']) expect(readFileSync(join(dir, 'notes', `${n}.txt`), 'utf8')).toBe(`note ${n}\n`)
+    expect(readFileSync(join(dir, 'notes', 'index.md'), 'utf8')).toMatch(/a\.txt[\s\S]*b\.txt[\s\S]*c\.txt/)
+    expect(events.some((e) => e.type === 'log' && /final check didn.t run/.test(e.line)), 'the check should parse').toBe(false)
   })
 })
 

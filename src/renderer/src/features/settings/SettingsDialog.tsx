@@ -312,26 +312,6 @@ function AgentSettings() {
         ))}
       </div>
 
-      <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Show the plan first</h3>
-      <div>
-        <Segmented<'auto' | 'always' | 'off'>
-          value={ds.planFirst ?? 'auto'}
-          onChange={(v) => setDs({ planFirst: v })}
-          options={[
-            { value: 'auto', label: 'Auto' },
-            { value: 'always', label: 'Always' },
-            { value: 'off', label: 'Off' }
-          ]}
-        />
-        <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-          {(ds.planFirst ?? 'auto') === 'auto'
-            ? 'For tasks that work on your computer, its files or the web, and the hardest code work, Worky shows its steps and waits for your OK before it starts.'
-            : ds.planFirst === 'always'
-              ? 'Every task that does something waits for your OK on its plan. Questions and writing are answered straight away.'
-              : 'Worky starts right away. You can still stop it at any time.'}
-        </p>
-      </div>
-
       <h3 className="pt-3 text-[12.5px] font-medium text-muted-foreground">Language</h3>
       <Group>
         <Field label="Answer in" description="Worky writes its replies, plans and notes in this language.">

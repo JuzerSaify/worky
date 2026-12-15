@@ -161,6 +161,7 @@ export function planTask(req: RunRequest, settings: Settings): RunPlan {
     category: cls.category,
     browserTools,
     ...(computerUse ? { computerUse } : {}),
+    ...(followUp ? { continues: true } : {}),
     reason: planReason(followUp ? 'Continuing' : CATEGORY_LABEL[cls.category], effort, model.label)
   }
 }

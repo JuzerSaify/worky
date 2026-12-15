@@ -31,7 +31,7 @@ function merge(raw: Partial<Settings>): Settings {
     prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },
     // One effort control since 0.9.5: Auto and the separate model pin are read into it.
     effort: migrateEffort(raw.effort as string | undefined, (raw.deepseek as { model?: string } | undefined)?.model),
-    deepseek: withoutKeys({ ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) }, ['model']),
+    deepseek: withoutKeys({ ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) }, ['model', 'planFirst']),
     proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) },
     quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) }
   }

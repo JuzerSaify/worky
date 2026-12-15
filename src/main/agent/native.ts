@@ -129,11 +129,17 @@ export const NATIVE_TOOLS: ToolSpec[] = [
       }
     },
     ['todos']
+  ),
+  fn(
+    'TaskNote',
+    'Save a fact you will need later in this task: a number, a total, a path, an ID, a decision and why. On long tasks older messages are folded away; your notes and plan stay in view to the end. Keep each note short and specific.',
+    { note: { type: 'string', description: 'One fact, e.g. "Region 3 total is 1003 (data/part3.txt)"' } },
+    ['note']
   )
 ]
 
 export const NATIVE_NAMES = new Set(NATIVE_TOOLS.map((t) => t.function.name))
-const READ_ONLY = new Set(['Read', 'LS', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite'])
+const READ_ONLY = new Set(['Read', 'LS', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'TaskNote'])
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.venv', 'venv', '__pycache__', 'target', '.turbo', '.cache', 'coverage', '.idea', '.vscode'])
 
 /** Commands that only read or build: Balanced mode runs them without asking. */
@@ -540,6 +546,10 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
       if (!todos.length) return { text: 'todos is empty.', error: true }
       const mark = (s: string) => (s === 'completed' ? '☑' : s === 'in_progress' ? '▶' : '☐')
       return { text: `Plan updated:\n${todos.map((t: { content?: string; status?: string }) => `${mark(String(t.status))} ${t.content}`).join('\n')}` }
+    }
+    case 'TaskNote': {
+      const note = String(a.note ?? '').trim()
+      return note ? { text: `Noted: ${note.slice(0, 300)}` } : { text: 'note is empty.', error: true }
     }
   }
   return { text: `Unknown tool ${name}.`, error: true }

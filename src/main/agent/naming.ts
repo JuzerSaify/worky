@@ -52,6 +52,8 @@ export function toolTitle(name: string, input: any): string {
       return short(i.query)
     case 'TodoWrite':
       return Array.isArray(i.todos) ? `${i.todos.length} items` : ''
+    case 'TaskNote':
+      return short(i.note)
     case 'browser_find':
       return short(i.text)
     case 'browser_read':

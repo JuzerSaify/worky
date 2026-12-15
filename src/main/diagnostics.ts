@@ -116,7 +116,6 @@ export function diagnosticsSnapshot(): DiagnosticsSnapshot {
     settings: {
       Effort: s.effort,
       Permissions: s.autonomy,
-      'Plan first': s.deepseek?.planFirst ?? 'auto',
       'Computer use': s.computerUse?.enabled === false ? 'off' : 'on',
       'Custom API endpoint': s.deepseek?.baseUrl && !/^https:\/\/api\.deepseek\.com\/?$/.test(s.deepseek.baseUrl) ? 'yes' : 'no'
     },

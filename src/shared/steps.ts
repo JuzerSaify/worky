@@ -67,6 +67,7 @@ export const TOOL_NAMES: Record<string, string> = {
   browser_subagent: 'Browser agent',
   // Planning and helpers
   TodoWrite: 'Update plan',
+  TaskNote: 'Note',
   todowrite: 'Update plan',
   todoread: 'Read plan',
   update_plan: 'Update plan',
