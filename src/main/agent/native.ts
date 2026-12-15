@@ -42,7 +42,7 @@ const fn = (name: string, description: string, properties: Record<string, unknow
 export const NATIVE_TOOLS: ToolSpec[] = [
   fn(
     'Read',
-    'Read a file with line numbers. PDF, Word (.docx), Excel (.xlsx) and CSV files come back as their text, with pages, sheets and tables marked. Paths may be relative to the workspace. Large files: read a window with offset/limit (1-based lines). Always read a file before you edit it, and quote what it actually says rather than what you expect.',
+    'Read a file with line numbers. PDF, Word (.docx) and Excel (.xlsx) files come back as their text, with pages, sheets and tables marked. Paths may be relative to the workspace. Large files: read a window with offset/limit (1-based lines). Always read a file before you edit it, and quote what it actually says rather than what you expect.',
     { file_path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } },
     ['file_path']
   ),
@@ -467,7 +467,7 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
     case 'Edit': {
       const file = resolvePath(cwd, a.file_path)
       if (!existsSync(file)) return { text: `No file at ${file}. Use Write to create it.`, error: true }
-      if (isDocument(file) && !/\.(csv|tsv)$/i.test(file)) return { text: `${rel(cwd, file)} is a document, not plain text. Read it, then write a new version with WriteDocument.`, error: true }
+      if (isDocument(file)) return { text: `${rel(cwd, file)} is a document, not plain text. Read it, then write a new version with WriteDocument.`, error: true }
       let text = readFileSync(file, 'utf8')
       const edits: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> = Array.isArray(a.edits) && a.edits.length ? a.edits : [{ old_string: a.old_string, new_string: a.new_string, replace_all: a.replace_all }]
       for (let i = 0; i < edits.length; i++) {

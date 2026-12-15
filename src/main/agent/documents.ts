@@ -12,8 +12,9 @@ import { csvToRows, htmlToMarkdown, rowsToCsv, rowsToTable, type Cell } from '@s
 export const READABLE = new Set(['.pdf', '.docx', '.xlsx', '.csv', '.tsv'])
 export const WRITABLE = new Set(['.docx', '.xlsx', '.csv'])
 
+/** Files Read has to convert to text. CSV is already text, so Read shows it as-is (and Edit can change it). */
 export function isDocument(file: string): boolean {
-  return READABLE.has(extname(file).toLowerCase())
+  return ['.pdf', '.docx', '.xlsx'].includes(extname(file).toLowerCase())
 }
 
 /** The text of a document, with pages, sheets and tables marked. Throws with a readable message. */
