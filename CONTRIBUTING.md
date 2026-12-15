@@ -23,7 +23,7 @@ npm test
 npm run build
 ```
 
-CI runs the same three steps on every push and pull request.
+CI runs the same three steps on every push and pull request. Before a release it also runs `npm run test:live`, a few real calls to the DeepSeek API; you can run it yourself with your own key ([docs/live-testing.md](docs/live-testing.md)).
 
 - Keep a pull request to one change, and say what it changes and why.
 - Add or update tests in `tests/` for changes to the agent loop, the planner, step names or screen reading.

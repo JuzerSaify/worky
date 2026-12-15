@@ -103,10 +103,11 @@ npm install
 npm run dev        # run with hot reload
 npm run typecheck
 npm test           # agent loop, planner, screen and step tests
+npm run test:live  # real DeepSeek calls; needs DEEPSEEK_API_KEY (docs/live-testing.md)
 npm run dist:win   # Windows installer + portable exe in release/
 ```
 
-Every push and pull request is typechecked, tested and built by GitHub Actions. A push to `main` (or a `v*` tag) also builds the Windows installer and publishes a release for the version in `package.json`, with notes from `CHANGELOG.md`.
+Every push and pull request is typechecked, tested and built by GitHub Actions. A push to `main` (or a `v*` tag) also runs a few real calls against the DeepSeek API ([docs/live-testing.md](docs/live-testing.md)), then builds the Windows installer and publishes a release for the version in `package.json`, with notes from `CHANGELOG.md`.
 
 ## Contributing
 

@@ -1,0 +1,50 @@
+name: Live DeepSeek checks
+
+# Real calls to the DeepSeek API: the models Worky names still exist, streaming, thinking with
+# tools, a whole run that writes a file, the plan step and the balance. They run before each
+# release (from build.yml), every night, and by hand from the Actions tab. They need the
+# DEEPSEEK_API_KEY repository secret (docs/live-testing.md); without it they're skipped.
+# A full run costs well under one US cent.
+
+on:
+  workflow_call:
+    secrets:
+      DEEPSEEK_API_KEY:
+        required: false
+  workflow_dispatch:
+  schedule:
+    # Every night, outside DeepSeek's peak-price hours. Catches a retired model or a changed
+    # API between releases, before anyone installs a build that can't talk to it.
+    - cron: '37 20 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live DeepSeek checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          # The checks run in Node, so Electron itself isn't needed.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Run the live checks
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::notice title=Live DeepSeek checks skipped::Add a DEEPSEEK_API_KEY repository secret to run them. See docs/live-testing.md."
+            echo "Skipped: there's no DEEPSEEK_API_KEY secret yet. See docs/live-testing.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm run test:live
+          echo "Live DeepSeek checks passed." >> "$GITHUB_STEP_SUMMARY"
