@@ -2,6 +2,31 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.4
+
+### A more capable agent
+- **Edits that land.** When the text Worky means to replace differs from the file only in indentation or trailing spaces, and matches in exactly one place, the edit is made and indented to fit. When nothing matches, Worky is shown the closest lines with their numbers, so its next try is right without reading the file again. After an edit it sees the changed lines as they now read.
+- **Checks its work before saying it's done.** When code changed and nothing has run since, Worky runs the project's tests, type check or build (or the code itself), fixes what fails, and tells you what it ran.
+- **Knows the project's layout.** In a code project, Worky starts with a map of the top-level folders and what's inside `src`, `app`, `lib`, `tests` and the like, so it finds the right files sooner.
+
+### Review changes before they're made
+- **See the diff, then Apply.** Turn on **Review file changes first** (Settings → Agent, or the permissions menu under the message box). Every file Worky writes or edits shows up in the chat first as a before/after diff with the lines added and removed. Nothing is written until you choose **Apply**.
+- **Skip, and say why.** **Skip and say why…** sends Worky a note (*"use the helper we already have"*), and it does that instead. **Apply all changes in this chat** stops asking for the rest of the chat.
+
+### Projects and pins in the sidebar
+- **Chats grouped by project.** Each project folder has its own section with its chats under it. Fold it away, start a new chat in it, or add instructions every chat in it follows.
+- **Pin any chat** to keep it at the top.
+- **Make the sidebar wider or narrower** by dragging its edge. Double-click the edge to reset it.
+
+### Watch the work in the side panel
+- **Follow the agent.** With **Follow** on in the Files tab, each file Worky writes or edits opens there as it happens.
+- **Word, Excel and PDF previews.** Open a `.docx`, `.xlsx` or `.pdf` in the Files tab to read its text, with headings, lists, sheets as tables and a heading per page.
+
+### Polish
+- **Keyboard shortcuts.** Press **Ctrl+/** (⌘/ on macOS) for a sheet of every shortcut.
+- **Easier to read.** Every text colour is now checked against WCAG AA contrast on every background, in light and dark. Status colours and faint grey text that fell short are darker.
+- **Clearer empty panels.** Empty tabs say what will appear there and offer the next step, such as **Open folder**.
+
 ## 0.9.3
 
 ### Set up DeepSeek in two minutes

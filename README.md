@@ -11,7 +11,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 [![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.3](CHANGELOG.md#093) · [Build from source](#build-from-source)
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.4](CHANGELOG.md#094) · [Build from source](#build-from-source)
 
 </div>
 
@@ -21,12 +21,14 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 - **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel.
 - **Thinks as hard as the task needs.** Auto runs on `deepseek-flash`: simple questions get a quick answer with thinking off, and hard bugs, architecture and multi-step work get DeepSeek's thinking mode. Heavy switches to `deepseek-v4-pro` at full reasoning. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
+- **Checks its own work.** In a code project Worky starts from a map of its folders, makes edits that survive small differences in spacing, and before it says it's done it runs the tests, type check or build and fixes what fails.
+- **Review changes before they're made.** With **Review file changes first** on, each file change appears as a diff in the chat and is written only when you choose **Apply**. Skip one and say why, and Worky does that instead.
 - **Plan first, then run.** For work on your files, apps and websites, Worky shows a short plan and waits for **Run this plan** before it changes anything.
 - **Ask from anywhere.** Press Ctrl+Shift+Space in any app to open a quick-ask bar; Enter starts the task in Worky.
 - **Office files.** Worky reads PDF, Word and Excel files, and writes Word documents, Excel workbooks (with formulas) and CSV files, offline.
 - **Grounded answers.** Before a reply is shown, Worky checks its claims against the evidence its tools returned, and corrects anything unsupported. A failed step is never reported as done. Repeated calls are stopped, and long tasks are summarised instead of running out of room.
 - **Computer use without screenshots.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), clicks and fills in controls by id, and sees what changed after every action. It asks once per chat, shows a glowing edge and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
-- **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats in a simple sidebar, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them.
+- **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats grouped by project in a sidebar you can resize and pin chats to, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them; with **Follow** on, the Files tab opens each file as Worky changes it, and previews Word, Excel and PDF files. Every shortcut is one **Ctrl+/** away.
 - **Bots and workflows.** A bot keeps a name, standing instructions, a project, one ongoing chat and an optional schedule. Start from a template like Morning brief or Code reviewer, turn any chat into a bot, or save a task that worked as a workflow and run it again on a schedule.
 - **Connected apps.** Sign in to Linear, Notion, Jira, Sentry, GitHub, Vercel, Stripe and 50 more on their own pages. Tokens stay encrypted in your keychain, and Worky uses the apps' tools when a request names them.
 - **Every change can be undone.** Worky snapshots your folder before each run, so you can review or undo what it changed.
@@ -39,6 +41,10 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 <tr>
 <td><img src="docs/screenshots/chat.png" alt="Worky finds and fixes a flaky test, with each step it took" /></td>
 <td><img src="docs/screenshots/screen.png" alt="Worky writes notes in Notepad, with the Overview panel open" /></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/review.png" alt="A file change shown as a diff, waiting for Apply or Skip" /></td>
+<td><img src="docs/screenshots/projects.png" alt="Chats grouped by project, with a pinned chat" /></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/onboarding.png" alt="Getting started" /></td>
