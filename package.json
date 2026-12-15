@@ -63,5 +63,12 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "zustand": "^5.1.0"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
+    "read-excel-file": "^9.3.28",
+    "unpdf": "^3.1.0"
   }
 }

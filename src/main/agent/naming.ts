@@ -37,6 +37,7 @@ export function toolTitle(name: string, input: any): string {
     case 'Read':
     case 'Edit':
     case 'Write':
+    case 'WriteDocument':
       return short(i.file_path)
     case 'Grep':
     case 'Glob':

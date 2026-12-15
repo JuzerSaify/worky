@@ -68,12 +68,12 @@ export function describeAction(tool: string, input: Record<string, unknown>): Om
       ...(prefix ? { rule: `${tool}(${prefix}:*)`, ruleLabel: `Always allow \`${prefix}\` in this chat` } : {})
     }
   }
-  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(tool)) {
+  if (['Edit', 'MultiEdit', 'Write', 'WriteDocument', 'NotebookEdit'].includes(tool)) {
     const path = str(input.file_path ?? input.notebook_path ?? input.path)
     return {
       tool,
       kind: 'edit',
-      title: `${tool === 'Write' ? 'Write' : 'Edit'} ${basename(path) || 'a file'}`,
+      title: `${tool === 'Write' || tool === 'WriteDocument' ? 'Write' : 'Edit'} ${basename(path) || 'a file'}`,
       detail: path,
       reason,
       rule: tool,

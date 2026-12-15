@@ -38,6 +38,7 @@ export const TOOL_NAMES: Record<string, string> = {
   Write: 'Write file',
   write: 'Write file',
   write_to_file: 'Write file',
+  WriteDocument: 'Write document',
   // Finding
   Grep: 'Search code',
   grep: 'Search code',
@@ -174,6 +175,7 @@ const VERBS: Record<string, Verb> = {
   'Edit files': v('edit', 'Editing', 'Edited', 'text'),
   'Edit notebook': v('edit', 'Editing', 'Edited', 'file'),
   'Write file': v('write', 'Writing', 'Wrote', 'file'),
+  'Write document': v('write', 'Creating', 'Created', 'file'),
   'Run command': v('command', 'Running', 'Ran', 'command'),
   'Check command': v('command', 'Checking', 'Checked', 'text'),
   'Send input': v('command', 'Sending input', 'Sent input', 'text'),

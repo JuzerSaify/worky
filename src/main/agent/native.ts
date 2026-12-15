@@ -5,6 +5,7 @@ import type { Autonomy } from '@shared/types'
 import { formatHits, htmlTitle, htmlToText, parseBing, parseDuckDuckGo } from '@shared/web'
 import type { ToolSpec } from '../deepseek/api'
 import type { PromptResult } from './approvals'
+import { isDocument, readDocument, writeDocument, WRITABLE } from './documents'
 
 /**
  * Worky's own tool pack: files, commands, the web and the plan, run inside Worky. Every tool
@@ -41,8 +42,22 @@ const fn = (name: string, description: string, properties: Record<string, unknow
 export const NATIVE_TOOLS: ToolSpec[] = [
   fn(
     'Read',
-    'Read a text file with line numbers. Paths may be relative to the workspace. Large files: read a window with offset/limit (1-based lines). Always read a file before you edit it, and quote what it actually says rather than what you expect.',
+    'Read a file with line numbers. PDF, Word (.docx), Excel (.xlsx) and CSV files come back as their text, with pages, sheets and tables marked. Paths may be relative to the workspace. Large files: read a window with offset/limit (1-based lines). Always read a file before you edit it, and quote what it actually says rather than what you expect.',
     { file_path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } },
+    ['file_path']
+  ),
+  fn(
+    'WriteDocument',
+    'Create a Word, Excel or CSV file (the format comes from the extension: .docx, .xlsx, .csv). For .docx give content as Markdown: # headings, - bullets, **bold**, *italic* and | pipe | tables |. For .xlsx and .csv give sheets: [{ name, rows: [[header, ...], [value, ...]] }]; numbers stay numbers, and a cell starting with "=" is a formula (e.g. "=SUM(B2:B9)"). It replaces any file at that path, so pick a new name unless asked to overwrite.',
+    {
+      file_path: { type: 'string' },
+      content: { type: 'string', description: 'For .docx: the document as Markdown' },
+      sheets: {
+        type: 'array',
+        description: 'For .xlsx and .csv: one or more sheets (CSV uses the first)',
+        items: { type: 'object', properties: { name: { type: 'string' }, rows: { type: 'array', items: { type: 'array', items: {} } } }, required: ['rows'] }
+      }
+    },
     ['file_path']
   ),
   fn('LS', 'List a folder (folders end with /, files show their size).', { path: { type: 'string', description: 'Defaults to the workspace' } }),
@@ -319,7 +334,7 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
   // for writes outside the workspace; Full access never asks.
   if (!READ_ONLY.has(name)) {
     if (ctx.autonomy === 'readonly') return { text: 'This chat is in Read only mode, so files can’t be changed and commands can’t run. Explain what you would do instead.', error: true }
-    const outside = (name === 'Write' || name === 'Edit') && !inside(cwd, resolvePath(cwd, a.file_path))
+    const outside = (name === 'Write' || name === 'Edit' || name === 'WriteDocument') && !inside(cwd, resolvePath(cwd, a.file_path))
     const risky = name === 'Bash' ? isRiskyCommand(String(a.command ?? '')) : outside
     if (ctx.autonomy === 'balanced' && ctx.approvals && risky) {
       const answer = await ctx.approve(name, name === 'Bash' ? { command: a.command, description: a.description } : { file_path: resolvePath(cwd, a.file_path) })
@@ -333,6 +348,20 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
       const st = statSync(file)
       if (st.isDirectory()) return { text: `${file} is a folder; use LS.`, error: true }
       if (st.size > 25_000_000) return { text: `${file} is ${size(st.size)}, too large to read. Use Grep or Bash (head, tail) on it.`, error: true }
+      if (isDocument(file)) {
+        try {
+          const text = await readDocument(file)
+          ctx.readFiles.add(file)
+          const lines = text.split('\n')
+          const from = Math.max(1, Number(a.offset) || 1)
+          const count = Math.min(Number(a.limit) || 1500, 4000)
+          const body = lines.slice(from - 1, from - 1 + count).join('\n')
+          const more = from - 1 + count < lines.length ? `\n… (${lines.length - (from - 1 + count)} more lines; continue with offset=${from + count})` : ''
+          return { text: clip(body + more, 70_000) }
+        } catch (err) {
+          return { text: `Couldn’t read ${file} as a document: ${(err as Error).message}`, error: true }
+        }
+      }
       const raw = readFileSync(file)
       if (raw.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${size(st.size)}).`, error: true }
       ctx.readFiles.add(file)
@@ -419,9 +448,26 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
       ctx.readFiles.add(file)
       return { text: `${existed ? 'Replaced' : 'Created'} ${rel(cwd, file)} (${content.split('\n').length} lines).` }
     }
+    case 'WriteDocument': {
+      const file = resolvePath(cwd, a.file_path)
+      const ext = file.slice(file.lastIndexOf('.')).toLowerCase()
+      if (!WRITABLE.has(ext)) return { text: `WriteDocument makes .docx, .xlsx and .csv files. For other text files use Write.`, error: true }
+      try {
+        const bytes = await writeDocument(file, { content: a.content, sheets: Array.isArray(a.sheets) ? a.sheets : undefined })
+        const existed = existsSync(file)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, bytes)
+        ctx.readFiles.add(file)
+        const what = ext === '.docx' ? 'Word document' : ext === '.xlsx' ? `Excel workbook (${(a.sheets ?? []).length || 1} sheet${(a.sheets ?? []).length > 1 ? 's' : ''})` : 'CSV file'
+        return { text: `${existed ? 'Replaced' : 'Created'} ${rel(cwd, file)}: a ${what}, ${size(bytes.length)}. Read it back to check the content if it matters.` }
+      } catch (err) {
+        return { text: `Couldn’t write ${file}: ${(err as Error).message}`, error: true }
+      }
+    }
     case 'Edit': {
       const file = resolvePath(cwd, a.file_path)
       if (!existsSync(file)) return { text: `No file at ${file}. Use Write to create it.`, error: true }
+      if (isDocument(file) && !/\.(csv|tsv)$/i.test(file)) return { text: `${rel(cwd, file)} is a document, not plain text. Read it, then write a new version with WriteDocument.`, error: true }
       let text = readFileSync(file, 'utf8')
       const edits: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> = Array.isArray(a.edits) && a.edits.length ? a.edits : [{ old_string: a.old_string, new_string: a.new_string, replace_all: a.replace_all }]
       for (let i = 0; i < edits.length; i++) {
