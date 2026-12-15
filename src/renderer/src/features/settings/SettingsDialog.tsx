@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Settings2, BookMarked, Brain, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Monitor, Moon, Palette, Sun, User, X } from '@/components/icons'
+import { Settings2, BookMarked, Brain, Bug, Cpu, ExternalLink, Folder, Gauge, Globe, Info, Monitor, Moon, Palette, Sun, User, X } from '@/components/icons'
 import { UsageSettings } from '../usage/UsageSettings'
 import { MemorySettings } from '../memory/MemorySettings'
 import { SkillsSettings } from '../skills/SkillsSettings'
@@ -233,6 +233,9 @@ function Preferences() {
         </Field>
         <Field label="Check spelling" description="Underline misspelled words as you type.">
           <Switch checked={p.spellcheck} onCheckedChange={(v) => set({ spellcheck: v })} aria-label="Check spelling" />
+        </Field>
+        <Field label="Offer to report crashes" description="After a crash, show what happened and offer a report. Nothing is sent unless you choose to.">
+          <Switch checked={p.crashPrompt !== false} onCheckedChange={(v) => set({ crashPrompt: v })} aria-label="Offer to report crashes" />
         </Field>
       </Group>
       <ProactivePrefs />
@@ -617,6 +620,7 @@ function About() {
   const close = useApp((s) => s.closeSettings)
   const clearAll = useThreads((s) => s.clearAll)
   const toast = useApp((s) => s.toast)
+  const openReport = useApp((s) => s.openReport)
   useEffect(() => {
     void window.worky.app.info().then(setInfo)
   }, [])
@@ -627,6 +631,18 @@ function About() {
           <span className="font-mono text-xs text-muted-foreground">{info ? `${info.version} · Electron ${info.electron} · ${info.platform}-${info.arch}` : '…'}</span>
         </Field>
         <Updates version={info?.version} />
+        <Field label="Report a problem" description="Describe what went wrong. You see the whole report before it goes anywhere.">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              close()
+              openReport()
+            }}
+          >
+            <Bug /> Report
+          </Button>
+        </Field>
         <Field label="Source code" description="Open source on GitHub.">
           <Button size="sm" variant="ghost" onClick={() => window.worky.shell.openExternal('https://github.com/JuzerSaify/worky')}>
             GitHub <ExternalLink />

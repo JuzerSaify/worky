@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { CrashRecord } from '@shared/diagnostics'
 import { useThreads } from './threads'
 import { toast as sonner } from 'sonner'
 import type { Settings, UpdateState } from '@shared/types'
@@ -11,6 +12,13 @@ interface Toast {
   title: string
   description?: string
   tone?: 'default' | 'success' | 'danger'
+}
+
+/** Where a problem report starts: a title and description to fill in, or crashes to report. */
+export interface ReportStart {
+  title?: string
+  what?: string
+  crashes?: CrashRecord[]
 }
 
 interface AppState {
@@ -37,6 +45,10 @@ interface AppState {
   setConnectorsOpen(open: boolean): void
   /** The update dialog: an update on offer, or what's new after one. */
   updateDialog: 'offer' | 'whatsnew' | null
+  /** The problem report dialog, with anything to start it from (a failed reply, a crash). */
+  report: ReportStart | null
+  openReport(start?: ReportStart): void
+  closeReport(): void
   settingsOpen: boolean
   settingsSection: SettingsSection
   paletteOpen: boolean
@@ -117,6 +129,13 @@ export const useApp = create<AppState>((set, get) => ({
   browserPage: null,
   projectDialog: null,
   updateDialog: null,
+  report: null,
+  openReport(start) {
+    set({ report: start ?? {} })
+  },
+  closeReport() {
+    set({ report: null })
+  },
   connectorsOpen: false,
   setConnectorsOpen(open) {
     set({ connectorsOpen: open })

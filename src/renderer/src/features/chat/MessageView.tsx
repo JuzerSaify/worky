@@ -340,7 +340,10 @@ function usageDetail(u?: { inputTokens?: number; outputTokens?: number; cachedTo
 /** A failed run: what went wrong in plain words, the next step, and the raw details folded away. */
 function FailureCard({ threadId, message, code }: { threadId: string; message: string; code?: FailureCode }) {
   const openSettings = useApp((s) => s.openSettings)
+  const openReport = useApp((s) => s.openReport)
   const f = describeFailure(code, message)
+  // Problems with the person's own key, credit, budget or connection aren't Worky bugs.
+  const reportable = !code || code === 'server' || code === 'bad_request' || code === 'unknown'
   const [open, setOpen] = useState(false)
   return (
     <div className="rise-in w-full max-w-[88%] rounded-[20px] border border-destructive/20 bg-destructive/[0.04] p-4">
@@ -371,9 +374,19 @@ function FailureCard({ threadId, message, code }: { threadId: string; message: s
             </Button>
           )
         )}
-        <button onClick={() => setOpen((o) => !o)} className="ml-auto text-[12px] text-muted-foreground hover:text-foreground">
-          {open ? 'Hide details' : 'Details'}
-        </button>
+        <div className="ml-auto flex items-center gap-3">
+          {reportable && (
+            <button
+              onClick={() => openReport({ title: `Reply failed: ${f.title}`, what: `A reply failed with this message:\n\n> ${message.slice(0, 1500).replace(/\n/g, '\n> ')}\n\nWhat I was doing: ` })}
+              className="text-[12px] text-muted-foreground hover:text-foreground"
+            >
+              Report this
+            </button>
+          )}
+          <button onClick={() => setOpen((o) => !o)} className="text-[12px] text-muted-foreground hover:text-foreground">
+            {open ? 'Hide details' : 'Details'}
+          </button>
+        </div>
       </div>
       {open && (
         <pre className="selectable scroll-thin mt-3 max-h-44 overflow-auto rounded-xl bg-background/60 p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{message}</pre>

@@ -20,6 +20,7 @@ import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout
 const SettingsDialog = lazy(() => import('@/features/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })))
 const ConnectorsDialog = lazy(() => import('@/features/connectors/ConnectorsSettings').then((m) => ({ default: m.ConnectorsDialog })))
 const UpdateDialog = lazy(() => import('@/features/updates/UpdateDialog').then((m) => ({ default: m.UpdateDialog })))
+const ReportDialog = lazy(() => import('@/features/report/ReportDialog').then((m) => ({ default: m.ReportDialog })))
 const Onboarding = lazy(() => import('@/features/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 /** Mounts a lazy screen once it's first wanted, then keeps it (so its closing animation plays). */
@@ -54,6 +55,24 @@ function useAutoSidebar() {
   }, [sidebarOpen])
 }
 
+/** After a crash, offers to report it: on the next start, or at once if the window survived. */
+function useCrashPrompt() {
+  useEffect(() => {
+    const offer = (crashes: import('@shared/diagnostics').CrashRecord[]) => {
+      const s = useApp.getState()
+      if (!crashes.length || s.settings?.prefs?.crashPrompt === false || s.report) return
+      s.openReport({ crashes })
+    }
+    // Give the window a moment to settle first, so it doesn't open over the first paint.
+    const t = setTimeout(() => void window.worky.diagnostics.pending().then(offer), 1500)
+    const off = window.worky.diagnostics.onCrash((c) => offer([c]))
+    return () => {
+      clearTimeout(t)
+      off()
+    }
+  }, [])
+}
+
 /** Opening any chat (from search, a notification, a bot) brings the chat view back. */
 function useChatFollowsActive() {
   useEffect(
@@ -78,7 +97,9 @@ function Shell() {
   const settingsOpen = useApp((s) => s.settingsOpen)
   const connectorsOpen = useApp((s) => s.connectorsOpen)
   const updateDialog = useApp((s) => s.updateDialog)
+  const report = useApp((s) => s.report)
   useShortcuts()
+  useCrashPrompt()
   useAutoSidebar()
   useChatFollowsActive()
   useBotScheduler()
@@ -102,6 +123,9 @@ function Shell() {
       </Later>
       <Later when={connectorsOpen}>
         <ConnectorsDialog />
+      </Later>
+      <Later when={report !== null}>
+        <ReportDialog />
       </Later>
       <CommandPalette />
     </div>

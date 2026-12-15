@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun } from '@/components/icons'
+import { FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { botList, useBots } from '@/store/bots'
@@ -108,6 +108,9 @@ export function CommandPalette() {
           </CommandItem>
           <CommandItem onSelect={run(() => void app.update({ theme: 'system' }))}>
             <Monitor /> System theme
+          </CommandItem>
+          <CommandItem onSelect={run(() => app.openReport())}>
+            <Bug /> Report a problem
           </CommandItem>
         </CommandGroup>
       </CommandList>

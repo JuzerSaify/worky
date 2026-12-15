@@ -8,6 +8,7 @@ import { getSettings, updateSettings, resetSettings } from './settings'
 import { clearDeepSeekKey, getDeepSeekKey, hasDeepSeekKey, keyHint, setDeepSeekKey } from './deepseek/key'
 import { keyHintOf, looksLikeDeepSeekKey } from '@shared/balance'
 import { DeepSeekError, getBalance, verifyKey } from './deepseek/api'
+import { redactLocal, diagnosticsSnapshot, initDiagnostics, markCrashesSeen, noteError, unseenCrashes, watchWindow } from './diagnostics'
 import { proactiveBrief } from './proactive'
 import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
@@ -217,6 +218,7 @@ function createWindow() {
       spellcheck: true
     }
   })
+  watchWindow(win)
 
   // After a quiet update, reopen the way Worky was left: minimized, or shown without taking focus.
   const mode = startupWindowMode()
@@ -315,6 +317,8 @@ function registerIpc() {
       req,
       (event) => {
         if (!sender.isDestroyed()) sender.send('agent:event', event)
+        // Failures are remembered (redacted, on this computer) for the next problem report.
+        if (event.type === 'error') noteError(event.code ?? 'run', event.message)
         // The run is over: give the computer back (overlay off, Worky restored).
         if (event.type === 'done') computer.end(req.runId)
         // A long run that ends while Worky is in the background gets a desktop notification.
@@ -329,6 +333,16 @@ function registerIpc() {
   const pushStatus = () => {
     if (win && !win.isDestroyed()) win.webContents.send('deepseek:changed', { hasKey: hasDeepSeekKey(), hint: keyHint() })
   }
+  // Problem reports: the window reads a redacted summary and the crashes it hasn't shown yet.
+  ipcMain.handle('diagnostics:snapshot', () => diagnosticsSnapshot())
+  ipcMain.handle('diagnostics:pending', () => (getSettings().prefs?.crashPrompt === false ? [] : unseenCrashes()))
+  ipcMain.handle('diagnostics:seen', () => markCrashesSeen())
+  ipcMain.handle('diagnostics:redact', (_e, text: unknown) => redactLocal(String(text ?? '')))
+  let pageErrors = 0
+  setInterval(() => (pageErrors = 0), 60_000).unref?.()
+  ipcMain.on('diagnostics:pageError', (_e, message: unknown) => {
+    if (++pageErrors <= 5) noteError('window', String(message ?? '').slice(0, 600))
+  })
   ipcMain.handle('deepseek:status', () => ({ hasKey: hasDeepSeekKey(), hint: keyHint() }))
   const connectKey = async (key: string) => {
     const k = String(key ?? '').trim()
@@ -548,6 +562,9 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = getSettings().theme
     nativeTheme.on('updated', () => applyTheme(getSettings().theme))
     app.on('web-contents-created', (_e, contents) => guardWebview(contents))
+    initDiagnostics((c) => {
+      if (win && !win.isDestroyed() && c.kind !== 'window' && getSettings().prefs?.crashPrompt !== false) win.webContents.send('diagnostics:crash', c)
+    })
     initCheckpoints(app.getPath('userData'))
     initArtifactProtocol()
     initConnectors((snap) => win?.webContents.send('connectors:changed', snap))

@@ -17,6 +17,7 @@ import {
   Atom02Icon,
   Attachment01Icon,
   BookOpen01Icon,
+  Bug01Icon,
   BookOpen02Icon,
   BookBookmark01Icon,
   BotIcon,
@@ -173,6 +174,7 @@ export const Bell = icon(Notification01Icon as IconNode, 'Bell')
 export const BookOpen = icon(BookOpen01Icon as IconNode, 'BookOpen')
 export const BookMarked = icon(BookBookmark01Icon as IconNode, 'BookMarked')
 export const BookOpenText = icon(BookOpen02Icon as IconNode, 'BookOpenText')
+export const Bug = icon(Bug01Icon as IconNode, 'Bug')
 export const Bot = icon(BotIcon as IconNode, 'Bot')
 export const Brain = icon(BrainIcon as IconNode, 'Brain')
 export const Camera = icon(Camera01Icon as IconNode, 'Camera')

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { Balance } from '@shared/balance'
+import type { CrashRecord, DiagnosticsSnapshot } from '@shared/diagnostics'
 
 type KeyResult = { ok: boolean; error?: string; kind?: string; models?: number; balance?: Balance | null }
 import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
@@ -39,6 +40,14 @@ const api = {
     seen: (): Promise<void> => ipcRenderer.invoke('updater:seen'),
     notes: (version: string): Promise<string | undefined> => ipcRenderer.invoke('updater:notes', version),
     onState: (cb: (s: UpdateState) => void) => listen<UpdateState>('updater:state', cb)
+  },
+  diagnostics: {
+    snapshot: (): Promise<DiagnosticsSnapshot> => ipcRenderer.invoke('diagnostics:snapshot'),
+    pending: (): Promise<CrashRecord[]> => ipcRenderer.invoke('diagnostics:pending'),
+    seen: (): Promise<void> => ipcRenderer.invoke('diagnostics:seen'),
+    redact: (text: string): Promise<string> => ipcRenderer.invoke('diagnostics:redact', text),
+    pageError: (message: string): void => ipcRenderer.send('diagnostics:pageError', message),
+    onCrash: (cb: (c: CrashRecord) => void) => listen<CrashRecord>('diagnostics:crash', cb)
   },
   deepseek: {
     status: (): Promise<{ hasKey: boolean; hint: string | null }> => ipcRenderer.invoke('deepseek:status'),

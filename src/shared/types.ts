@@ -75,6 +75,8 @@ export interface Preferences {
   /** Open on a new chat instead of the last one. */
   newChatOnLaunch: boolean
   spellcheck: boolean
+  /** After a crash, offer to report it on the next start. Nothing is sent without the person's click. */
+  crashPrompt: boolean
 }
 
 export interface DeepSeekSettings {
@@ -340,7 +342,7 @@ export const DEFAULT_SETTINGS: Settings = {
   projects: {},
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
-  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true },
+  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
   deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0 },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
