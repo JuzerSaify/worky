@@ -145,7 +145,7 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
   let plan: RunPlan | undefined
   try {
     if (!hasDeepSeekKey()) {
-      send({ type: 'error', runId: req.runId, message: 'Worky needs a DeepSeek API key to work. Add one in Settings → Agent (create it at platform.deepseek.com).' })
+      send({ type: 'error', runId: req.runId, message: 'Worky needs a DeepSeek API key to work. Add one in Settings → Agent (create it at platform.deepseek.com).', code: 'no_key' })
       await finish('error')
       return
     }

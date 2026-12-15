@@ -1,4 +1,5 @@
 // Types shared by the main process, the preload bridge and the renderer.
+import type { FailureCode } from './failures'
 
 /** Worky runs one agent, on DeepSeek. Chats from before 0.9.1 may name other agents (kept as text). */
 export type ProviderId = 'deepseek'
@@ -276,7 +277,7 @@ export type AgentEvent =
   | { type: 'approval'; runId: string; request: ApprovalRequest }
   | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string }
   | { type: 'log'; runId: string; line: string }
-  | { type: 'error'; runId: string; message: string }
+  | { type: 'error'; runId: string; message: string; code?: FailureCode }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
 
 export interface UpdateState {

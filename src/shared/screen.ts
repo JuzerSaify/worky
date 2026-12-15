@@ -280,3 +280,16 @@ export function screenHas(s: ScreenState, text: string): boolean {
   if (s.windows.some((w) => w.title.toLowerCase().includes(q))) return true
   return Boolean(s.elements?.some((e) => e.name.toLowerCase().includes(q) || (e.value ?? '').toLowerCase().includes(q)))
 }
+
+/** Whether the window in front is hung: Windows adds "(Not Responding)" to its title, macOS shows the spinning wheel and some apps say so. */
+export function isUnresponsive(state: ScreenState | null): boolean {
+  const title = state?.active?.title ?? ''
+  return /\((?:not responding|keine rückmeldung|ne répond pas|no responde|non risponde)\)/i.test(title) || /\bnot responding\b/i.test(title)
+}
+
+/** How long to wait before looking again after an action, and whether to look again at all. */
+export function nextLook(attempt: number, state: { hung: boolean; quiet: boolean }): number | null {
+  if (state.hung) return attempt < 4 ? 2_000 : null // a hung app gets up to ~8 s to come back
+  if (state.quiet) return attempt < 2 ? [600, 1_200][attempt] : null // a slow app gets two more looks
+  return null
+}

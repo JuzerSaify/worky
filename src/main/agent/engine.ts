@@ -248,7 +248,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
             await sleep(wait, signal)
             continue
           }
-          send({ type: 'error', runId, message: err.message })
+          send({ type: 'error', runId, message: err.message, code: err.kind })
           if (err.kind === 'balance' || err.kind === 'rate') return 'limit'
           return err.kind === 'auth' ? 'auth' : 'error'
         }
@@ -256,7 +256,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
           await sleep(2_000, signal)
           continue
         }
-        send({ type: 'error', runId, message: `The connection to DeepSeek dropped: ${(err as Error).message}` })
+        send({ type: 'error', runId, message: `The connection to DeepSeek dropped: ${(err as Error).message}`, code: 'network' })
         return 'error'
       }
     }

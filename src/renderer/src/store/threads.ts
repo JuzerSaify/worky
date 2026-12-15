@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { titleFromPrompt } from '@shared/composer'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
+import type { FailureCode } from '@shared/failures'
 import { uid } from '@/lib/utils'
 
 export interface ToolCall {
@@ -59,6 +60,7 @@ export interface Message {
   plan?: RunPlan
   status?: RunStatus
   error?: string
+  errorCode?: FailureCode
   durationMs?: number
   usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
   logs?: string[]
@@ -388,6 +390,7 @@ export const useThreads = create<ThreadState>()(
                 break
               case 'error':
                 m.error = m.error ? `${m.error}\n\n${e.message}` : e.message
+                if (e.code && !m.errorCode) m.errorCode = e.code
                 break
               case 'done':
                 m.status = e.status

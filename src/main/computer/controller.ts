@@ -1,6 +1,6 @@
 import { desktopCapturer, globalShortcut, screen, type BrowserWindow, type NativeImage } from 'electron'
 import { DESKTOP_RISK, frameDifference, parseKeys, shotSize, toGrey } from '@shared/computer'
-import { assignIds, diffScreens, elementLine, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
+import { assignIds, diffScreens, elementLine, isUnresponsive, nextLook, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
 import type { ComputerActivity, ComputerState } from '@shared/types'
 import type { ToolResult } from '../browser/controller'
 import { createDriver, sleep, type Button, type InputDriver, type WindowInfo } from './driver'
@@ -227,7 +227,9 @@ export class ComputerController {
   /** Read the screen through the accessibility tree; ids stay stable across looks. */
   private async observe(): Promise<ScreenState> {
     const windows = await this.input.windows().catch(() => [] as WindowInfo[])
-    const raw = await this.input.elements().catch(() => null)
+    let raw = await this.input.elements().catch(() => null)
+    // A busy app can miss one accessibility read; one more try usually gets it.
+    if (!raw) raw = await sleep(500).then(() => this.input.elements().catch(() => null))
     const elements = raw
       ? assignIds(
           raw.map((e) => {
@@ -259,18 +261,38 @@ export class ComputerController {
     }
   }
 
-  /** After an action: look again and say what changed. */
+  /**
+   * After an action: look again and say what changed. A slow app gets two more looks before
+   * Worky calls it "no change", and a hung one gets several seconds to come back, so the agent
+   * doesn't repeat an action that was only late.
+   */
   private async report(runId: string, lead: string, settleMs = 450): Promise<ToolResult> {
     await sleep(settleMs)
     const before = this.screen
-    const [after, look] = await Promise.all([this.observe(), this.glance()])
+    let after: ScreenState
+    let moved = 0
+    let thumb: string | undefined
+    let changes: string[]
+    let waited = 0
+    for (let attempt = 0; ; attempt++) {
+      const [state, look] = await Promise.all([this.observe(), this.glance()])
+      after = state
+      moved = Math.max(moved, look.moved)
+      thumb = look.thumb ?? thumb
+      changes = diffScreens(before, after)
+      const wait = nextLook(attempt, { hung: isUnresponsive(after), quiet: !changes.length && moved < 0.35 })
+      if (wait === null) break
+      waited += wait
+      await sleep(wait)
+    }
     this.screen = after
-    this.activity(runId, lead, look.thumb)
-    const changes = diffScreens(before, after)
+    this.activity(runId, lead, thumb)
     const lines = [lead + '.']
+    if (isUnresponsive(after))
+      lines.push(`"${after.active?.title}" is not responding (Worky waited ${Math.round(waited / 1000)} s). Wait a little and call computer_observe, rather than clicking again; if it stays hung, tell the user.`)
     if (changes.length) lines.push('What changed:', ...changes.map((c) => `- ${c}`))
-    else if (look.moved >= 0.35) lines.push('The screen changed, but no control or text that Worky can read did (an animation, a picture or a custom-drawn area). Observe again if you need to check.')
-    else lines.push('No visible change on screen. The action may not have worked; check before going on, and try another way rather than repeating it.')
+    else if (moved >= 0.35) lines.push('The screen changed, but no control or text that Worky can read did (an animation, a picture or a custom-drawn area). Observe again if you need to check.')
+    else lines.push(`No visible change on screen${waited ? `, even after waiting ${(waited / 1000).toFixed(1)} s more` : ''}. The action may not have worked; check before going on, and try another way rather than repeating it.`)
     const bigChange = !before || before.active?.title !== after.active?.title || (before.elements === null) !== (after.elements === null)
     if (bigChange) lines.push('', renderScreen(after, 80))
     return this.text(lines.join('\n'))

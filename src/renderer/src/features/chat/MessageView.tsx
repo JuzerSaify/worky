@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react'
-import { Ban, Brain, Check, CircleAlert, Copy, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert } from '@/components/icons'
+import { Ban, Brain, Check, CircleAlert, Copy, ExternalLink, FileText, Info, Pencil, Rocket, RotateCw, TriangleAlert } from '@/components/icons'
+import { describeFailure, type FailureCode } from '@shared/failures'
 import { EFFORT_META } from '@shared/models'
 import { useThreads, type Message, type Part } from '@/store/threads'
 import { Markdown } from '@/components/markdown'
@@ -209,7 +210,6 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
   const plan = message.plan
   const blocks = toBlocks(message.parts)
   const [copied, setCopied] = useState(false)
-  const openSettings = useApp((s) => s.openSettings)
   const workspace = useThreads((s) => s.threads[threadId]?.workspace ?? null)
 
   const waitingForWords = running && blocks.every((b) => b.kind !== 'text')
@@ -251,24 +251,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
         </div>
       )}
 
-      {message.error && (
-        <div className="w-full max-w-[88%] rounded-[20px] border border-destructive/25 bg-destructive/5 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-destructive">
-            <CircleAlert className="size-4" /> Something went wrong
-          </div>
-          <pre className="selectable scroll-thin mt-2 max-h-44 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
-            {message.error}
-          </pre>
-          <div className="mt-3 flex gap-2">
-            <Button size="sm" variant="outline" className="rounded-full" onClick={() => retryLast(threadId)}>
-              <RotateCw /> Try again
-            </Button>
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => openSettings('agent')}>
-              Agent settings
-            </Button>
-          </div>
-        </div>
-      )}
+      {message.error && <FailureCard threadId={threadId} message={message.error} code={message.errorCode} />}
 
       {!running && message.runId && message.changes && message.changes.length > 0 && (
         <div className="w-full max-w-[88%]">
@@ -340,4 +323,45 @@ function usageDetail(u?: { inputTokens?: number; outputTokens?: number; cachedTo
   if (!u?.outputTokens) return undefined
   const cached = u.cachedTokens ? ` (${formatTokens(u.cachedTokens)} from cache)` : ''
   return `${formatTokens(u.inputTokens)} in${cached} · ${formatTokens(u.outputTokens)} out`
+}
+
+/** A failed run: what went wrong in plain words, the next step, and the raw details folded away. */
+function FailureCard({ threadId, message, code }: { threadId: string; message: string; code?: FailureCode }) {
+  const openSettings = useApp((s) => s.openSettings)
+  const f = describeFailure(code, message)
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="rise-in w-full max-w-[88%] rounded-[20px] border border-destructive/20 bg-destructive/[0.04] p-4">
+      <div className="flex items-start gap-2.5">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-medium">{f.title}</div>
+          <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{f.hint}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5">
+        {f.actions.map((a, i) =>
+          a === 'retry' ? (
+            <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => retryLast(threadId)}>
+              <RotateCw /> Try again
+            </Button>
+          ) : a === 'settings' ? (
+            <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => openSettings('agent')}>
+              Open agent settings
+            </Button>
+          ) : (
+            <Button key={a} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full" onClick={() => void window.worky.shell.openExternal('https://platform.deepseek.com/top_up')}>
+              Top up DeepSeek <ExternalLink />
+            </Button>
+          )
+        )}
+        <button onClick={() => setOpen((o) => !o)} className="ml-auto text-[12px] text-muted-foreground hover:text-foreground">
+          {open ? 'Hide details' : 'Details'}
+        </button>
+      </div>
+      {open && (
+        <pre className="selectable scroll-thin mt-3 max-h-44 overflow-auto rounded-xl bg-background/60 p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{message}</pre>
+      )}
+    </div>
+  )
 }
