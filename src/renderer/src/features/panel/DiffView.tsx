@@ -9,37 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/form'
 import { cn } from '@/lib/utils'
 import { LineCounts, STATUS_LETTER, STATUS_TONE } from '../chat/ChangesBar'
-
-interface Line {
-  kind: 'add' | 'del' | 'ctx' | 'hunk'
-  text: string
-  old?: number
-  new?: number
-}
-
-/** Parse a unified diff into numbered lines for display. */
-function parseDiff(diff: string): Line[] {
-  const out: Line[] = []
-  let o = 0
-  let n = 0
-  for (const raw of diff.split('\n')) {
-    if (raw.startsWith('diff --git') || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ') || raw.startsWith('new file') || raw.startsWith('deleted file')) continue
-    const hunk = raw.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/)
-    if (hunk) {
-      o = Number(hunk[1])
-      n = Number(hunk[3])
-      const newCount = hunk[4] === undefined ? 1 : Number(hunk[4])
-      const oldCount = hunk[2] === undefined ? 1 : Number(hunk[2])
-      // Label by the side that has lines: the new file, or the old one for a deletion.
-      const [start, count] = newCount > 0 ? [n, newCount] : [o, oldCount]
-      out.push({ kind: 'hunk', text: hunk[5].trim() || (count <= 1 ? `Line ${start}` : `Lines ${start}–${start + count - 1}`) })
-    } else if (raw.startsWith('+')) out.push({ kind: 'add', text: raw.slice(1), new: n++ })
-    else if (raw.startsWith('-')) out.push({ kind: 'del', text: raw.slice(1), old: o++ })
-    else if (raw.startsWith(' ')) out.push({ kind: 'ctx', text: raw.slice(1), old: o++, new: n++ })
-    else if (raw.startsWith('Binary files')) out.push({ kind: 'hunk', text: 'Binary file — no preview' })
-  }
-  return out
-}
+import { DiffLines, parseDiff } from '@/components/DiffLines'
 
 export function DiffView({ runId, file, root, onBack }: { runId: string; file: ChangedFile; root: string; onBack: () => void }) {
   const [diff, setDiff] = useState<string | null>(null)
@@ -127,26 +97,8 @@ export function DiffView({ runId, file, root, onBack }: { runId: string; file: C
           <Spinner />
         </div>
       ) : (
-        <div className="scroll-thin selectable flex-1 overflow-auto py-1 font-mono text-[12px] leading-[1.6]">
-          {lines.map((l, i) =>
-            l.kind === 'hunk' ? (
-              <div key={i} className="mt-1 bg-muted/50 px-4 py-1 font-sans text-[11px] text-muted-foreground">
-                {l.text}
-              </div>
-            ) : (
-              <div
-                key={i}
-                className={cn('flex', l.kind === 'add' && 'bg-success/10', l.kind === 'del' && 'bg-destructive/10')}
-              >
-                <span className="w-10 shrink-0 pr-2 text-right text-muted-foreground/50 select-none">{l.old ?? ''}</span>
-                <span className="w-10 shrink-0 pr-2 text-right text-muted-foreground/50 select-none">{l.new ?? ''}</span>
-                <span className={cn('w-4 shrink-0 select-none', l.kind === 'add' ? 'text-success' : l.kind === 'del' ? 'text-destructive' : 'text-transparent')}>
-                  {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
-                </span>
-                <span className="pr-4 whitespace-pre">{l.text || ' '}</span>
-              </div>
-            )
-          )}
+        <div className="scroll-thin flex-1 overflow-auto py-1">
+          <DiffLines lines={lines} />
         </div>
       )}
     </div>

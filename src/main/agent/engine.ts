@@ -52,6 +52,8 @@ export interface EngineRun {
   approve: (tool: string, input: Record<string, unknown>) => Promise<PromptResult>
   /** Plan then run: propose the steps and wait for the person's yes before acting. */
   planFirst?: boolean
+  /** Review before apply: each file change waits for Apply. */
+  reviewEdits?: boolean
   confirmPlan?: (plan: ProposedPlan) => Promise<'allowed' | 'denied' | 'expired'>
 }
 
@@ -165,7 +167,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
 
   const messages: LoopMessage[] = [{ role: 'system', content: run.system }, ...run.messages]
   const userRequest = [...run.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
-  const native: NativeContext = { cwd: run.cwd, autonomy: run.autonomy, approvals: run.approvals, signal, approve: run.approve, readFiles: new Set() }
+  const native: NativeContext = { cwd: run.cwd, autonomy: run.autonomy, approvals: run.approvals, signal, approve: run.approve, readFiles: new Set(), reviewEdits: run.reviewEdits }
   const evidence: string[] = []
   const seen = new Map<string, number>()
   // With tools, DeepSeek wants every earlier turn's reasoning sent back while thinking is on.

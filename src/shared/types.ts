@@ -97,6 +97,8 @@ export interface DeepSeekSettings {
   language: string
   /** A monthly spending limit in US dollars for the cost meter (0: none). */
   monthlyBudget: number
+  /** Show each file change as a before/after diff and wait for Apply before making it. */
+  reviewEdits?: boolean
 }
 
 export interface ProactiveSettings {
@@ -225,6 +227,14 @@ export interface ApprovalRequest {
   reason?: string
   /** The plan's steps, for kind 'plan'. */
   steps?: string[]
+  /** Review before apply: the change as a unified diff, and its size. */
+  diff?: string
+  additions?: number
+  deletions?: number
+  /** The change creates the file. */
+  newFile?: boolean
+  /** The diff was cut short for display. */
+  truncated?: boolean
   /** Rule that "Always allow in this chat" would add, and how to describe it. */
   rule?: string
   ruleLabel?: string
@@ -234,6 +244,8 @@ export interface ApprovalAnswer {
   allow: boolean
   /** Also allow matching actions for the rest of this chat. */
   remember?: boolean
+  /** With a no: what the person wants instead, passed to the agent. */
+  note?: string
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -277,7 +289,7 @@ export type AgentEvent =
   | { type: 'changes'; runId: string; files: ChangedFile[] }
   | { type: 'artifact'; runId: string; artifact: ArtifactPayload }
   | { type: 'approval'; runId: string; request: ApprovalRequest }
-  | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string }
+  | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string; note?: string }
   | { type: 'log'; runId: string; line: string }
   | { type: 'error'; runId: string; message: string; code?: FailureCode }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
@@ -343,7 +355,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
   prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
-  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0 },
+  deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, model: 'auto', factCheck: true, planFirst: 'auto', language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
   computerUse: { enabled: true, stepAside: true, confirmRisky: true },

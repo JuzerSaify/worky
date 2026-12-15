@@ -23,7 +23,7 @@ export type Part =
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; tool: ToolCall }
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
-  | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string }
+  | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string; note?: string }
   | { kind: 'artifact'; id: string; version: number }
 
 export interface ArtifactVersion {
@@ -381,7 +381,7 @@ export const useThreads = create<ThreadState>()(
                 break
               case 'approval-resolved': {
                 const i = m.parts.findIndex((p) => p.kind === 'approval' && p.request.id === e.id)
-                if (i >= 0) m.parts[i] = { ...(m.parts[i] as Extract<Part, { kind: 'approval' }>), state: e.state, rule: e.rule }
+                if (i >= 0) m.parts[i] = { ...(m.parts[i] as Extract<Part, { kind: 'approval' }>), state: e.state, rule: e.rule, ...(e.note ? { note: e.note } : {}) }
                 if (e.rule && !t.allowRules?.includes(e.rule)) t.allowRules = [...(t.allowRules ?? []), e.rule]
                 break
               }

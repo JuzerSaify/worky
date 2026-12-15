@@ -70,14 +70,21 @@ export function describeAction(tool: string, input: Record<string, unknown>): Om
   }
   if (['Edit', 'MultiEdit', 'Write', 'WriteDocument', 'NotebookEdit'].includes(tool)) {
     const path = str(input.file_path ?? input.notebook_path ?? input.path)
+    const review = typeof input.diff === 'string'
+    const newFile = input.newFile === true
     return {
       tool,
       kind: 'edit',
-      title: `${tool === 'Write' || tool === 'WriteDocument' ? 'Write' : 'Edit'} ${basename(path) || 'a file'}`,
+      // Reviewing, the diff says whether the file is new; otherwise all we know is the tool.
+      title: `${review ? (newFile ? 'Create' : tool === 'Write' || tool === 'WriteDocument' ? 'Replace' : 'Edit') : tool === 'Write' || tool === 'WriteDocument' ? 'Write' : 'Edit'} ${basename(path) || 'a file'}`,
       detail: path,
       reason,
-      rule: tool,
-      ruleLabel: 'Always allow file edits in this chat'
+      ...(review
+        ? { diff: String(input.diff), additions: Number(input.additions) || 0, deletions: Number(input.deletions) || 0, newFile, truncated: input.truncated === true }
+        : {}),
+      // Reviewing, "Apply all" covers every file change in the chat ('Files'), not just this tool.
+      rule: review ? 'Files' : tool,
+      ruleLabel: review ? 'Apply all changes in this chat' : 'Always allow file edits in this chat'
     }
   }
   if (tool === 'WebFetch') {
@@ -101,9 +108,14 @@ export function describeAction(tool: string, input: Record<string, unknown>): Om
 }
 
 /** Whether a Claude Code style rule ("Bash(git push:*)", "WebFetch(domain:x)", "Edit") covers a call. */
+const FILE_TOOLS = ['Edit', 'MultiEdit', 'Write', 'WriteDocument', 'NotebookEdit']
+
 export function ruleMatches(rule: string, tool: string, input: Record<string, unknown>): boolean {
   const m = rule.match(/^([^(]+)(?:\((.*)\))?$/)
-  if (!m || m[1] !== tool) return false
+  if (!m) return false
+  // 'Files': every kind of file change, from "Apply all changes in this chat" while reviewing.
+  if (m[1] === 'Files' && m[2] === undefined) return FILE_TOOLS.includes(tool)
+  if (m[1] !== tool) return false
   const arg = m[2]
   if (arg === undefined) return true
   if (tool === 'Bash' || tool === 'PowerShell') {
@@ -122,9 +134,13 @@ export function startApprovals(runId: string, rules: string[] = []) {
 
 type Outcome = 'allowed' | 'denied' | 'expired'
 
+/** The note the person left with their last no, per request, read once by requestApproval. */
+const notes = new Map<string, string>()
+
 /** Show a card and wait for the user. Resolves how it ended. */
-function ask(runId: string, described: Omit<ApprovalRequest, 'id'>, input: Record<string, unknown>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void): Promise<Outcome> {
+function ask(runId: string, described: Omit<ApprovalRequest, 'id'>, input: Record<string, unknown>, send: (e: AgentEvent) => void, onAsk?: (r: ApprovalRequest) => void, onId?: (id: string) => void): Promise<Outcome> {
   const request: ApprovalRequest = { id: `ap-${Date.now().toString(36)}-${++seq}`, ...described }
+  onId?.(request.id)
   send({ type: 'approval', runId, request })
   onAsk?.(request)
   return new Promise((resolve) => {
@@ -140,9 +156,10 @@ function ask(runId: string, described: Omit<ApprovalRequest, 'id'>, input: Recor
           send({ type: 'approval-resolved', runId, id: request.id, state: 'expired' })
           return resolve('expired')
         }
+        if (!answer.allow && answer.note) notes.set(request.id, answer.note)
         const rule = answer.allow && answer.remember && request.rule && isValidRule(request.rule) ? request.rule : undefined
         if (rule) runRules.get(runId)?.add(rule)
-        send({ type: 'approval-resolved', runId, id: request.id, state: answer.allow ? 'allowed' : 'denied', ...(rule ? { rule } : {}) })
+        send({ type: 'approval-resolved', runId, id: request.id, state: answer.allow ? 'allowed' : 'denied', ...(rule ? { rule } : {}), ...(!answer.allow && answer.note ? { note: answer.note } : {}) })
         resolve(answer.allow ? 'allowed' : 'denied')
         // Other requests waiting in this run that the new rule now covers.
         if (rule) for (const p of [...pending.values()]) if (p.runId === runId && ruleMatches(rule, p.request.tool, p.input)) p.settle({ allow: true })
@@ -157,8 +174,12 @@ export async function requestApproval(runId: string, tool: string, input: Record
   const rules = runRules.get(runId)
   if (!rules) return { behavior: 'deny', message: 'This run has ended.' }
   if ([...rules].some((r) => ruleMatches(r, tool, input))) return { behavior: 'allow', updatedInput: input }
-  const outcome = await ask(runId, describeAction(tool, input), input, send, onAsk)
+  let id = ''
+  const outcome = await ask(runId, describeAction(tool, input), input, send, onAsk, (i) => (id = i))
   if (outcome === 'allowed') return { behavior: 'allow', updatedInput: input }
+  const note = notes.get(id)
+  notes.delete(id)
+  if (note) return { behavior: 'deny', message: `The user said no to this, and said: "${note}". Do what they asked instead; don't repeat the same action.` }
   return {
     behavior: 'deny',
     message:

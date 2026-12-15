@@ -7,6 +7,7 @@ import type { ToolSpec } from '../deepseek/api'
 import type { PromptResult } from './approvals'
 import { isDocument, readDocument, writeDocument, WRITABLE } from './documents'
 import { applyEdit } from '@shared/edits'
+import { lineDiff } from '@shared/linediff'
 
 /**
  * Worky's own tool pack: files, commands, the web and the plan, run inside Worky. Every tool
@@ -20,6 +21,8 @@ export interface NativeContext {
   approvals: boolean
   signal: AbortSignal
   approve: (tool: string, input: Record<string, unknown>) => Promise<PromptResult>
+  /** Review before apply: each file change waits for the person's Apply, shown as a diff. */
+  reviewEdits?: boolean
   /** Files read in this run (so edits can insist on a read first). */
   readFiles: Set<string>
 }
@@ -309,6 +312,42 @@ async function webFetch(url: string, offset: number, signal: AbortSignal): Promi
   return { text: `${hit.title ? `# ${hit.title}\n` : ''}Source: ${u}\n\n${part || '(no readable text)'}${more}` }
 }
 
+/**
+ * Review before apply: works out what a file change would do, shows it as a diff and waits for
+ * the person. Returns the tool's result when the change shouldn't go ahead (it can't apply, or
+ * they said no), or nothing to go ahead.
+ */
+async function reviewChange(ctx: NativeContext, name: string, a: Record<string, any>): Promise<ToolOutput | null> {
+  const file = resolvePath(ctx.cwd, a.file_path)
+  const existed = existsSync(file)
+  let before = ''
+  let after = ''
+  if (name === 'Edit') {
+    if (!existed) return null // the tool itself says there's no such file
+    if (isDocument(file)) return null
+    before = readFileSync(file, 'utf8')
+    after = before
+    const edits: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> = Array.isArray(a.edits) && a.edits.length ? a.edits : [{ old_string: a.old_string, new_string: a.new_string, replace_all: a.replace_all }]
+    for (const e of edits) {
+      const r = applyEdit(after, String(e.old_string ?? ''), String(e.new_string ?? ''), Boolean(e.replace_all))
+      if (r.error) return null // let the tool report the problem, without asking first
+      after = r.text
+    }
+  } else if (name === 'Write') {
+    before = existed && statSync(file).size < 2_000_000 && !isDocument(file) ? readFileSync(file, 'utf8') : ''
+    after = String(a.content ?? '')
+  } else {
+    if (!WRITABLE.has(file.slice(file.lastIndexOf('.')).toLowerCase())) return null // the tool explains
+    // WriteDocument: what goes in, as text (the Markdown, or the rows as CSV).
+    after = typeof a.content === 'string' ? a.content : (Array.isArray(a.sheets) ? a.sheets : []).map((sh: { name?: string; rows?: unknown[][] }) => `# ${sh.name ?? 'Sheet'}\n${(sh.rows ?? []).map((r) => (Array.isArray(r) ? r.join(', ') : '')).join('\n')}`).join('\n\n')
+  }
+  const d = lineDiff(before, after)
+  if (existed && !d.diff && name !== 'WriteDocument') return { text: `${rel(ctx.cwd, file)} already has exactly this content, so nothing was changed.` }
+  const answer = await ctx.approve(name, { file_path: file, diff: d.diff, additions: d.additions, deletions: d.deletions, newFile: !existed, truncated: d.truncated })
+  if (answer.behavior === 'deny') return { text: `${answer.message} (The change to ${rel(ctx.cwd, file)} was not made.)`, error: true }
+  return null
+}
+
 /** Numbered lines around where `snippet` now sits in the file, for the Edit result. */
 function changedView(text: string, snippet: string): string {
   const firstLine = snippet.split('\n').find((l) => l.trim())?.trim()
@@ -333,7 +372,11 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
     if (ctx.autonomy === 'readonly') return { text: 'This chat is in Read only mode, so files can’t be changed and commands can’t run. Explain what you would do instead.', error: true }
     const outside = (name === 'Write' || name === 'Edit' || name === 'WriteDocument') && !inside(cwd, resolvePath(cwd, a.file_path))
     const risky = name === 'Bash' ? isRiskyCommand(String(a.command ?? '')) : outside
-    if (ctx.autonomy === 'balanced' && ctx.approvals && risky) {
+    const writes = name === 'Write' || name === 'Edit' || name === 'WriteDocument'
+    if (writes && ctx.reviewEdits) {
+      const review = await reviewChange(ctx, name, a)
+      if (review) return review
+    } else if (ctx.autonomy === 'balanced' && ctx.approvals && risky) {
       const answer = await ctx.approve(name, name === 'Bash' ? { command: a.command, description: a.description } : { file_path: resolvePath(cwd, a.file_path) })
       if (answer.behavior === 'deny') return { text: answer.message, error: true }
     }

@@ -349,6 +349,9 @@ function AgentSettings() {
         <Field label="Check answers against the evidence" description="Before a reply is shown, Worky checks its claims against what the tools actually returned and corrects anything unsupported.">
           <Switch checked={ds.factCheck !== false} onCheckedChange={(v) => setDs({ factCheck: v })} aria-label="Check answers against the evidence" />
         </Field>
+        <Field label="Review file changes first" description="Each change Worky wants to make to a file is shown as a before/after diff, and nothing is written until you choose Apply. Works in every mode except Read only.">
+          <Switch checked={ds.reviewEdits === true} onCheckedChange={(v) => setDs({ reviewEdits: v })} aria-label="Review file changes first" />
+        </Field>
         <Field label="Ask before other actions" description="In Ask me first mode, Worky asks in the chat before running commands or changing files outside the safe list.">
           <Switch checked={settings.approvals !== false} onCheckedChange={(v) => void update({ approvals: v })} aria-label="Ask before other actions" />
         </Field>

@@ -7,6 +7,7 @@ import { useApp } from '@/store/app'
 import { cn, folderName, shortPath } from '@/lib/utils'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -134,6 +135,19 @@ export function AutonomyChip() {
             <Row icon={<span className="text-muted-foreground [&_svg]:size-4">{AUTONOMY_META[a].icon}</span>} title={AUTONOMY_CHIP[a]} detail={AUTONOMY_META[a].description} selected={current === a} />
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator className="my-1.5" />
+        <DropdownMenuCheckboxItem
+          className="rounded-lg py-2 text-[13px]"
+          checked={settings.deepseek?.reviewEdits === true}
+          disabled={current === 'readonly'}
+          onSelect={(e) => e.preventDefault()}
+          onCheckedChange={(v) => void update({ deepseek: { ...settings.deepseek, reviewEdits: v === true } })}
+        >
+          <div className="min-w-0">
+            <div>Review file changes first</div>
+            <div className="text-[12px] text-muted-foreground">See each change as a diff, then Apply or Skip</div>
+          </div>
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

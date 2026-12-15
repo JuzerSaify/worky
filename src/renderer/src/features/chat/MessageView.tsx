@@ -237,7 +237,7 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             ))}
           </div>
         ) : b.kind === 'approval' ? (
-          <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} agent={agentName ?? 'The agent'} />
+          <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} note={b.note} agent={agentName ?? 'The agent'} />
         ) : (
           <div key={i} className={cn('rise-in my-1 flex items-start gap-2 px-1 text-[13px]', b.level === 'warn' ? 'text-warning' : 'text-muted-foreground')}>
             {b.level === 'warn' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> : <Info className="mt-0.5 size-3.5 shrink-0" />}

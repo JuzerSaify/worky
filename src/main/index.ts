@@ -444,7 +444,7 @@ function registerIpc() {
   ipcMain.handle('connectors:addCustom', (_e, name: string, url: string) => settle(addCustom(String(name ?? ''), String(url ?? ''))))
   ipcMain.handle('connectors:removeCustom', (_e, id: string) => settle(removeCustom(String(id))))
 
-  ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true }))
+  ipcMain.handle('agent:approve', (_e, id: string, answer: ApprovalAnswer) => answerApproval(String(id), { allow: answer?.allow === true, remember: answer?.remember === true, ...(typeof answer?.note === 'string' && answer.note.trim() ? { note: answer.note.trim().slice(0, 2000) } : {}) }))
 
   ipcMain.handle('dialog:pickFiles', async (_e, defaultPath?: string) => {
     if (!win) return []

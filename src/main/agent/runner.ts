@@ -235,6 +235,9 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       signal: run.abort.signal,
       send: relay,
       approve: (tool, input) => approveForRun(req.runId, tool, input),
+      // Review before apply works in any mode that changes files, but needs someone there to
+      // say yes, so not for bots' unattended runs.
+      reviewEdits: settings.deepseek?.reviewEdits === true && autonomy !== 'readonly' && !req.fromBot,
       // Plan then run, when someone is there to approve: not for bots (saved tasks, often on a
       // schedule) or Read only chats (which change nothing).
       planFirst: !req.fromBot && autonomy !== 'readonly' && shouldPlanFirst(settings.deepseek?.planFirst, plan, plan.reason.startsWith('Continuing')),
