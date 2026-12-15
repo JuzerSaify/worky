@@ -14,9 +14,12 @@ export interface ToolCallOut {
   function: { name: string; arguments: string }
 }
 
+/** A part of a user message: text, or an image DeepSeek Flash can see (base64 data URL; detail low is 512×512). */
+export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'original' } }
+
 export type ChatMessage =
   | { role: 'system'; content: string }
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string | ContentPart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: ToolCallOut[]; reasoning_content?: string }
   | { role: 'tool'; tool_call_id: string; content: string }
 

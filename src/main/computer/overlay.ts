@@ -2,9 +2,11 @@ import { BrowserWindow, screen } from 'electron'
 
 /**
  * A click-through, always-on-top window over the screen while an agent uses the computer: a soft
- * glowing edge, the agent's cursor gliding to each target, and a pill with Stop. It is left out of
- * the agent's screenshots. The Stop pill is the only part that takes the mouse: hovering it flips
- * the window to clickable through a hash change, and clicking it navigates to worky-stop:.
+ * glowing edge, the agent's cursor gliding to each target with the target outlined, a pill with
+ * what Worky is doing (and, in voice mode, what it heard) and Stop, and a card that pauses before
+ * anything that can't be undone. It is left out of the agent's screenshots. Only the pill and the
+ * card take the mouse: hovering them flips the window to clickable through a hash change, and
+ * their buttons navigate to worky-stop:, worky-go: or worky-cancel:.
  */
 
 const HTML = (label: string, hotkey: string) => `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -19,33 +21,63 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent;font:500
 #stop{border:0;border-radius:999px;padding:6px 12px;background:#f1f2f3;color:#101214;font:600 12.5px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
 #stop:hover{background:#fff}
 #stop small{font-weight:500;opacity:.55;margin-left:6px}
-#cur{position:fixed;left:-100px;top:-100px;transition:left .42s cubic-bezier(.22,1,.36,1),top .42s cubic-bezier(.22,1,.36,1);pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+#cur{position:fixed;left:-100px;top:-100px;transition-property:left,top;transition-duration:.32s;transition-timing-function:cubic-bezier(.22,1,.36,1);pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+#mark{position:fixed;display:none;border-radius:8px;box-shadow:0 0 0 2px #569fff,0 0 0 6px rgba(86,159,255,.25);pointer-events:none;transition:all .18s ease-out}
+#heard{display:none;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;font-weight:500}
+#heard:before{content:'“';opacity:.6}#heard:after{content:'”';opacity:.6}
+#ask{position:fixed;display:none;width:340px;padding:14px 14px 12px;border-radius:16px;background:rgba(18,18,20,.96);color:#f1f2f3;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 18px 48px -12px rgba(0,0,0,.7)}
+#ask h4{font:600 13.5px/1.35 'Segoe UI',system-ui,sans-serif;margin:0 0 4px}
+#ask p{font:400 12.5px/1.4 'Segoe UI',system-ui,sans-serif;color:#b9bcc1;margin:0 0 10px}
+#ask .bar{height:3px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:0 0 10px}
+#ask .bar i{display:block;height:100%;width:100%;background:#569fff;transform-origin:left}
+#ask .row{display:flex;gap:8px;justify-content:flex-end}
+#ask button{border:0;border-radius:999px;padding:6px 14px;font:600 12.5px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
+#ask .no{background:#f1f2f3;color:#101214}#ask .yes{background:rgba(255,255,255,.12);color:#f1f2f3}
 #cur .tag{position:absolute;left:20px;top:20px;padding:3px 8px;border-radius:999px;background:#569fff;color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap}
 .ripple{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:2px solid #569fff;pointer-events:none;animation:rip .55s ease-out forwards}
 @keyframes rip{from{transform:scale(.2);opacity:1}to{transform:scale(1.4);opacity:0}}
 @media (prefers-reduced-motion:reduce){#edge,#dot{animation:none}#cur{transition:none}}
 </style></head><body>
 <div id="edge"></div>
-<div id="pill"><span id="dot"></span><span><b id="who"></b> is using your computer</span><span id="what"></span><button id="stop">Stop<small>${hotkey}</small></button></div>
+<div id="pill"><span id="dot"></span><span><b id="who"></b> is using your computer</span><span id="heard"></span><span id="what"></span><button id="stop" title="Esc twice, or ${hotkey}">Stop<small>Esc Esc</small></button></div>
+<div id="mark"></div>
+<div id="ask"><h4 id="askt"></h4><p id="askp"></p><div class="bar" id="askbar"><i id="askfill"></i></div><div class="row"><button class="yes" id="askyes"></button><button class="no" id="askno">Stop</button></div></div>
 <div id="cur"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2.5l15.5 9.2-6.6 1.6 3.9 7-2.9 1.6-3.9-7-4.9 4.6z" fill="#569fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag" id="tag"></span></div>
 <script>
 const who=document.getElementById('who');who.textContent=${JSON.stringify(label)};
 const tag=document.getElementById('tag');tag.textContent=${JSON.stringify(label)};
-const pill=document.getElementById('pill');
-pill.addEventListener('mouseenter',()=>{location.hash='hot'});
-pill.addEventListener('mouseleave',()=>{location.hash='cold'});
+const pill=document.getElementById('pill'),ask=document.getElementById('ask'),mark=document.getElementById('mark');
+for(const el of [pill,ask]){el.addEventListener('mouseenter',()=>{location.hash='hot'});el.addEventListener('mouseleave',()=>{location.hash='cold'})}
 document.getElementById('stop').addEventListener('click',()=>{location.href='worky-stop:now'});
+document.getElementById('askyes').addEventListener('click',()=>{location.href='worky-go:now'});
+document.getElementById('askno').addEventListener('click',()=>{location.href='worky-cancel:now'});
 window.__wk={
-  move(x,y){const c=document.getElementById('cur');c.style.left=x+'px';c.style.top=y+'px'},
-  click(x,y){this.move(x,y);setTimeout(()=>{const r=document.createElement('div');r.className='ripple';r.style.left=x+'px';r.style.top=y+'px';document.body.appendChild(r);setTimeout(()=>r.remove(),600)},380)},
+  move(x,y,ms){const c=document.getElementById('cur');if(ms!=null)c.style.transitionDuration=(ms/1000)+'s';c.style.left=x+'px';c.style.top=y+'px'},
+  click(x,y){this.move(x,y);setTimeout(()=>{const r=document.createElement('div');r.className='ripple';r.style.left=x+'px';r.style.top=y+'px';document.body.appendChild(r);setTimeout(()=>r.remove(),600)},80)},
+  mark(r){if(!r){mark.style.display='none';return}mark.style.display='block';mark.style.left=(r.x-3)+'px';mark.style.top=(r.y-3)+'px';mark.style.width=(r.width+6)+'px';mark.style.height=(r.height+6)+'px'},
   say(t){document.getElementById('what').textContent=t?'· '+t:''},
-  who(t){who.textContent=t;tag.textContent=t}
+  heard(t){const h=document.getElementById('heard');h.style.display=t?'inline':'none';h.textContent=t||''},
+  who(t){who.textContent=t;tag.textContent=t},
+  ask(o){
+    if(!o){ask.style.display='none';location.hash='cold';return}
+    document.getElementById('askt').textContent=o.title;
+    document.getElementById('askp').textContent=o.pay?'Worky is waiting for your OK before it pays or buys anything.':'This can’t be undone. Worky goes ahead when the bar runs out; Esc or Stop cancels it.';
+    document.getElementById('askyes').textContent=o.pay?'Allow':'Go now';
+    const bar=document.getElementById('askbar'),fill=document.getElementById('askfill');
+    bar.style.display=o.ms?'block':'none';fill.style.transition='none';fill.style.transform='scaleX(1)';
+    const w=window.innerWidth,h=window.innerHeight,r=o.rect;
+    let x=r?Math.min(Math.max(8,r.x+r.width/2-170),w-348):w/2-170, y=r?(r.y+r.height+14+170<h?r.y+r.height+14:Math.max(56,r.y-150)):64;
+    ask.style.left=x+'px';ask.style.top=y+'px';ask.style.display='block';
+    if(o.ms)requestAnimationFrame(()=>requestAnimationFrame(()=>{fill.style.transition='transform '+(o.ms/1000)+'s linear';fill.style.transform='scaleX(0)'}));
+  }
 };
 </script></body></html>`
 
 export class ComputerOverlay {
   private win: BrowserWindow | null = null
   private origin = { x: 0, y: 0 }
+  /** The pause card on screen, waiting for its answer. */
+  private answer: ((a: 'go' | 'stop') => void) | null = null
 
   constructor(private onStop: () => void) {}
 
@@ -87,6 +119,8 @@ export class ComputerOverlay {
     win.webContents.on('will-navigate', (e, url) => {
       e.preventDefault()
       if (url.startsWith('worky-stop:')) this.onStop()
+      else if (url.startsWith('worky-go:')) this.answer?.('go')
+      else if (url.startsWith('worky-cancel:')) this.answer?.('stop')
     })
     win.webContents.on('did-navigate-in-page', (_e, url) => {
       if (!this.win || this.win.isDestroyed()) return
@@ -102,9 +136,42 @@ export class ComputerOverlay {
     return this.win.webContents.executeJavaScript(`window.__wk && (${js})`, true).catch(() => {})
   }
 
-  /** Move the cursor to a point on the screen, in DIPs. */
-  move(x: number, y: number) {
-    return this.exec(`__wk.move(${Math.round(x - this.origin.x)}, ${Math.round(y - this.origin.y)})`)
+  /** Move the cursor to a point on the screen, in DIPs, gliding for `ms`. */
+  move(x: number, y: number, ms?: number) {
+    return this.exec(`__wk.move(${Math.round(x - this.origin.x)}, ${Math.round(y - this.origin.y)}${ms != null ? `, ${Math.max(0, Math.round(ms))}` : ''})`)
+  }
+
+  /** Outline the control Worky is about to use (null clears it). */
+  mark(r: { x: number; y: number; width: number; height: number } | null) {
+    return this.exec(`__wk.mark(${r ? JSON.stringify({ x: Math.round(r.x - this.origin.x), y: Math.round(r.y - this.origin.y), width: Math.round(r.width), height: Math.round(r.height) }) : 'null'})`)
+  }
+
+  /** In voice mode: what Worky heard the person say. */
+  heard(text: string) {
+    return this.exec(`__wk.heard(${JSON.stringify(text.slice(-120))})`)
+  }
+
+  /**
+   * Pause before a click that can't be undone. A payment waits for Allow (and is refused after two
+   * minutes); a send or delete goes ahead when `ms` runs out unless the person stops it.
+   */
+  confirm(o: { title: string; kind: 'pay' | 'irreversible'; ms: number; rect?: { x: number; y: number; width: number; height: number } }): Promise<'go' | 'stop'> {
+    if (!this.win || this.win.isDestroyed()) return Promise.resolve('stop')
+    this.answer?.('stop')
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish(o.ms ? 'go' : 'stop'), o.ms || 120_000)
+      const finish = (a: 'go' | 'stop') => {
+        clearTimeout(timer)
+        if (this.answer !== finish) return
+        this.answer = null
+        void this.exec('__wk.ask(null)')
+        if (this.win && !this.win.isDestroyed()) this.win.setIgnoreMouseEvents(true, { forward: true })
+        resolve(a)
+      }
+      this.answer = finish
+      const rect = o.rect ? { x: o.rect.x - this.origin.x, y: o.rect.y - this.origin.y, width: o.rect.width, height: o.rect.height } : null
+      void this.exec(`__wk.ask(${JSON.stringify({ title: o.title.slice(0, 90), pay: o.kind === 'pay', ms: o.ms, rect })})`)
+    })
   }
 
   click(x: number, y: number) {
@@ -129,6 +196,7 @@ export class ComputerOverlay {
   }
 
   hide() {
+    this.answer?.('stop')
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
   }

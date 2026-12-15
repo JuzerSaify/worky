@@ -1,6 +1,7 @@
-import { desktopCapturer, globalShortcut, screen, type BrowserWindow, type NativeImage } from 'electron'
-import { DESKTOP_RISK, frameDifference, parseKeys, shotSize, toGrey } from '@shared/computer'
-import { assignIds, diffScreens, elementLine, isUnresponsive, nextLook, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
+import { desktopCapturer, globalShortcut, powerMonitor, screen, type BrowserWindow, type NativeImage } from 'electron'
+import { frameDifference, parseKeys, shotSize, toGrey } from '@shared/computer'
+import { assignIds, diffScreens, elementLine, isUnresponsive, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
+import { MOUSE_GLIDE_MS, QUIET_MS, RISK_PAUSE_MS, escPress, mergeChanges, needsFrame, nextPoll, refind, riskOf, screenSignature, sendsOnEnter, userIsActive, valueTook, type MouseSpeed } from '@shared/live'
 import type { ComputerActivity, ComputerState } from '@shared/types'
 import type { ToolResult } from '../browser/controller'
 import { createDriver, sleep, type Button, type InputDriver, type WindowInfo } from './driver'
@@ -18,6 +19,19 @@ export interface ComputerHooks {
   confirm(runId: string, request: { title: string; detail: string; reason?: string }): Promise<'allowed' | 'denied' | 'expired'>
   /** The user took back control: stop this run. */
   stop(runId: string): void
+  /** How fast the cursor glides to its target before acting (Settings → Computer). */
+  mouseSpeed?(): MouseSpeed
+}
+
+type El = ScreenElement & { id: number }
+
+/** What an action led to: the screen after it, what changed, how long the app took. */
+interface Outcome {
+  after: ScreenState
+  changes: string[]
+  waited: number
+  moved: number
+  thumb?: string
 }
 
 export const STOP_HOTKEY = process.platform === 'darwin' ? 'Command+Shift+Escape' : 'Control+Alt+Escape'
@@ -33,6 +47,7 @@ export class ComputerController {
   private ready: string | null | undefined = undefined
   private overlay = new ComputerOverlay(() => this.userStop())
   private lastGrey: Uint8Array | null = null
+  private greyAt = 0
   /** The last look at the screen, its elements by id, and each id's index in the driver's list. */
   private screen: ScreenState | null = null
   private elements = new Map<number, ScreenElement & { id: number }>()
@@ -45,6 +60,21 @@ export class ComputerController {
   private asking = new Map<string, Promise<boolean>>()
   private stopped = new Set<string>()
   private steps = 0
+  /** Each id's role and name as last seen, to find a control again when the screen moved under it. */
+  private known = new Map<number, Pick<ScreenElement, 'role' | 'name'>>()
+  /** Where Worky last put the cursor (DIP), and when it last sent input of its own. */
+  private pointer: { x: number; y: number } | null = null
+  private ownInputAt = 0
+  /** The live view: what changed on screen between the agent's steps. */
+  private watcher: NodeJS.Timeout | null = null
+  private watching: Promise<void> | null = null
+  private changesSince: string[] = []
+  private busy = false
+  /** Esc twice stops: when the first press came, and whether Escape is registered right now. */
+  private escAt: number | null = null
+  private escHeld = false
+  /** A pause before an irreversible click, waiting on the person: Esc cancels it. */
+  private pending: ((answer: 'go' | 'stop') => void) | null = null
 
   constructor(private hooks: ComputerHooks) {}
 
@@ -149,6 +179,8 @@ export class ComputerController {
       } catch {
         /* another app holds the shortcut; the Stop pill still works */
       }
+      this.holdEsc(true)
+      this.startWatching()
       this.send('computer:state', this.state())
     }
     this.stepAside()
@@ -181,15 +213,69 @@ export class ComputerController {
     this.hooks.stop(runId)
   }
 
+  /** Esc is Worky's while it uses the computer: press it twice to stop (once cancels a pending pause). */
+  private holdEsc(on: boolean) {
+    if (on === this.escHeld) return
+    try {
+      if (on) this.escHeld = globalShortcut.register('Escape', () => this.onEsc())
+      else {
+        globalShortcut.unregister('Escape')
+        this.escHeld = false
+      }
+    } catch {
+      this.escHeld = false
+    }
+  }
+
+  private onEsc() {
+    const runId = this.active
+    if (!runId) return
+    if (this.pending) return this.pending('stop')
+    const press = escPress(this.escAt, Date.now())
+    this.escAt = press.armedAt
+    if (press.stop) this.userStop()
+    else void this.overlay.say('Press Esc again to stop')
+  }
+
+  /** Between steps, keep reading the screen and note what changes, for the agent's next step. */
+  private startWatching() {
+    this.stopWatching()
+    this.watcher = setInterval(() => {
+      if (this.busy || this.watching || !this.screen || !this.active) return
+      this.watching = (async () => {
+        const before = this.screen
+        const now = await this.observe().catch(() => null)
+        if (!now || this.busy || this.screen !== before) return
+        const changes = diffScreens(before, now)
+        if (changes.length) {
+          this.changesSince = mergeChanges(this.changesSince, changes)
+          this.screen = now
+        }
+      })().finally(() => (this.watching = null))
+    }, 1_500)
+  }
+
+  private stopWatching() {
+    if (this.watcher) clearInterval(this.watcher)
+    this.watcher = null
+    this.changesSince = []
+  }
+
   /** The run finished (or was stopped): put everything back. */
   end(runId: string) {
     if (this.active !== runId) return
     this.active = null
+    this.stopWatching()
+    this.pending?.('stop')
+    this.holdEsc(false)
+    this.escAt = null
     this.overlay.hide()
     globalShortcut.unregister(STOP_HOTKEY)
     this.restore()
     this.elements.clear()
     this.index.clear()
+    this.known.clear()
+    this.pointer = null
     this.screen = null
     this.lastGrey = null
     this.send('computer:state', this.state())
@@ -242,6 +328,8 @@ export class ComputerController {
       : null
     this.index = new Map((elements ?? []).map((e, i) => [e.id, i]))
     this.elements = new Map((elements ?? []).map((e) => [e.id, e]))
+    for (const e of elements ?? []) this.known.set(e.id, { role: e.role, name: e.name })
+    if (this.known.size > 4000) for (const k of [...this.known.keys()].slice(0, 1000)) this.known.delete(k)
     return { windows: windows.map((w) => ({ title: w.title, app: w.app, active: w.active })), active: windows.find((w) => w.active), elements, at: Date.now() }
   }
 
@@ -253,8 +341,10 @@ export class ComputerController {
       const img = await this.grab(want.width, want.height)
       const size = img.getSize()
       const grey = toGrey(new Uint8Array(img.resize({ width: 64, height: Math.max(1, Math.round((64 * size.height) / size.width)) }).toBitmap()))
-      const moved = frameDifference(this.lastGrey, grey)
+      // No earlier picture to compare with: "moved" is unknown, not "everything moved".
+      const moved = this.lastGrey ? frameDifference(this.lastGrey, grey) : 0
       this.lastGrey = grey
+      this.greyAt = Date.now()
       return { thumb: 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64'), moved }
     } catch {
       return { moved: 0 }
@@ -262,48 +352,118 @@ export class ComputerController {
   }
 
   /**
-   * After an action: look again and say what changed. A slow app gets two more looks before
-   * Worky calls it "no change", and a hung one gets several seconds to come back, so the agent
-   * doesn't repeat an action that was only late.
+   * After an action: read the screen until the app has reacted and settled, then report. No fixed
+   * sleep: a quick app is reported in a few hundred ms, a slow one gets up to `quietMs` to start
+   * reacting, a hung one up to 8 s.
    */
-  private async report(runId: string, lead: string, settleMs = 450): Promise<ToolResult> {
-    await sleep(settleMs)
+  private async look(quietMs: number): Promise<Outcome> {
     const before = this.screen
+    const from = screenSignature(before)
+    const t0 = Date.now()
+    let prev = ''
     let after: ScreenState
-    let moved = 0
-    let thumb: string | undefined
-    let changes: string[]
-    let waited = 0
-    for (let attempt = 0; ; attempt++) {
-      const [state, look] = await Promise.all([this.observe(), this.glance()])
-      after = state
-      moved = Math.max(moved, look.moved)
-      thumb = look.thumb ?? thumb
-      changes = diffScreens(before, after)
-      const wait = nextLook(attempt, { hung: isUnresponsive(after), quiet: !changes.length && moved < 0.35 })
+    for (;;) {
+      after = await this.observe()
+      const sig = screenSignature(after)
+      const changed = sig !== from
+      const wait = nextPoll({ elapsed: Date.now() - t0, changed, stable: changed && sig === prev, hung: isUnresponsive(after), quietMs })
+      prev = sig
       if (wait === null) break
-      waited += wait
       await sleep(wait)
     }
+    const glance = await this.glance()
     this.screen = after
-    this.activity(runId, lead, thumb)
-    const lines = [lead + '.']
-    if (isUnresponsive(after))
-      lines.push(`"${after.active?.title}" is not responding (Worky waited ${Math.round(waited / 1000)} s). Wait a little and call computer_observe, rather than clicking again; if it stays hung, tell the user.`)
-    if (changes.length) lines.push('What changed:', ...changes.map((c) => `- ${c}`))
-    else if (moved >= 0.35) lines.push('The screen changed, but no control or text that Worky can read did (an animation, a picture or a custom-drawn area). Observe again if you need to check.')
-    else lines.push(`No visible change on screen${waited ? `, even after waiting ${(waited / 1000).toFixed(1)} s more` : ''}. The action may not have worked; check before going on, and try another way rather than repeating it.`)
-    const bigChange = !before || before.active?.title !== after.active?.title || (before.elements === null) !== (after.elements === null)
-    if (bigChange) lines.push('', renderScreen(after, 80))
-    return this.text(lines.join('\n'))
+    return { after, changes: diffScreens(before, after), waited: Date.now() - t0, moved: glance.moved, thumb: glance.thumb }
   }
 
-  private element(args: any): (ScreenElement & { id: number }) | string {
+  /** The report the agent reads: what it did, what changed, and the screen when much changed. */
+  private async describe(runId: string, lead: string, o: Outcome, before: ScreenState | null, notes: string[] = []): Promise<ToolResult> {
+    this.activity(runId, lead, o.thumb)
+    const lines = [lead + '.', ...notes]
+    const { after, changes } = o
+    if (isUnresponsive(after))
+      lines.push(`"${after.active?.title}" is not responding (Worky waited ${Math.round(o.waited / 1000)} s). Wait a little and call computer_observe, rather than clicking again; if it stays hung, tell the user.`)
+    if (changes.length) lines.push('What changed:', ...changes.map((c) => `- ${c}`))
+    else if (o.moved >= 0.35) lines.push('The screen changed, but no control or text that Worky can read did (an animation, a picture or a custom-drawn area). Observe again if you need to check.')
+    else lines.push(`No visible change on screen after ${(o.waited / 1000).toFixed(1)} s. The action may not have worked; check before going on, and try another way rather than repeating it.`)
+    const bigChange = !before || before.active?.title !== after.active?.title || (before.elements === null) !== (after.elements === null)
+    if (bigChange) lines.push('', renderScreen(after, 80))
+    return this.withFrame(this.text(lines.join('\n')), after)
+  }
+
+  /** Act, then look. The common path for actions with nothing to verify beyond "what changed". */
+  private async report(runId: string, lead: string, quietMs: number): Promise<ToolResult> {
+    const before = this.screen
+    return this.describe(runId, lead, await this.look(quietMs), before)
+  }
+
+  /**
+   * Apps that show nothing through accessibility (a game, a canvas, a remote desktop) get one small
+   * picture of the screen, which DeepSeek Flash can read at low detail. Everything else stays text.
+   */
+  private async withFrame(result: ToolResult, s: ScreenState): Promise<ToolResult> {
+    if (!needsFrame(s)) return result
+    try {
+      const d = this.display()
+      const want = shotSize(d.size, 1024)
+      const img = await this.grab(want.width, want.height)
+      result.content.push({ type: 'image', data: img.toJPEG(60).toString('base64'), mimeType: 'image/jpeg' } as any)
+      result.content[0] = { type: 'text', text: `${(result.content[0] as { text: string }).text}\n\n(This window shows little through accessibility, so a small picture of the screen is attached. Coordinates are not given: act by keyboard, or by the controls listed when there are any.)` }
+    } catch {
+      /* no picture: the text stands */
+    }
+    return result
+  }
+
+  /** The person is using the mouse or keyboard: wait until they stop, and tell the agent. */
+  private async yieldToUser(runId: string): Promise<string | null> {
+    const presence = () => ({
+      cursor: screen.getCursorScreenPoint(),
+      expected: this.pointer,
+      idleSeconds: powerMonitor.getSystemIdleTime(),
+      sinceOwnInput: Date.now() - this.ownInputAt
+    })
+    if (!userIsActive(presence())) return null
+    const t0 = Date.now()
+    this.activity(runId, 'Paused while you use the computer')
+    void this.overlay.say('Paused while you use the mouse or keyboard')
+    let quietSince = Date.now()
+    while (Date.now() - t0 < 120_000) {
+      await sleep(250)
+      if (this.stopped.has(runId) || this.active !== runId) return 'The user took back control of their computer.'
+      const p = presence()
+      // Wherever they left the cursor is the new normal.
+      if (userIsActive(p)) {
+        this.pointer = p.cursor
+        quietSince = Date.now()
+      } else if (Date.now() - quietSince > 1_500) break
+    }
+    this.pointer = screen.getCursorScreenPoint()
+    const secs = Math.round((Date.now() - t0) / 1000)
+    void this.overlay.say('Carrying on')
+    this.screen = await this.observe()
+    return `Worky paused for ${secs} s because the user was using the mouse or keyboard, and did not do this step. The screen may have changed: here it is now. Decide the step again from this.\n\n${renderScreen(this.screen, 80)}`
+  }
+
+  /** The element an id names, found again by role and name if the screen moved under it. */
+  private async target(args: any): Promise<{ el: El; note?: string } | string> {
     const id = Number(args?.id)
     if (!Number.isFinite(id)) return 'Give the id of an element from computer_observe or computer_find.'
     const el = this.elements.get(id)
-    if (!el) return `No element [${id}] on screen now. It may have closed or changed: call computer_observe again.`
-    return el
+    if (el) return { el }
+    const known = this.known.get(id)
+    if (known) {
+      this.screen = await this.observe()
+      const again = refind(known, this.screen.elements)
+      if (again) return { el: again, note: `The screen had changed: ${normalRole(known.role)} "${known.name}" is now [${again.id}].` }
+      return `No element [${id}] (${normalRole(known.role)} "${known.name}") on screen now. It may have closed or changed: call computer_observe again.`
+    }
+    return `No element [${id}] on screen now. It may have closed or changed: call computer_observe again.`
+  }
+
+  /** The control with keyboard focus, as last read. */
+  private focused(): ScreenElement | undefined {
+    return this.screen?.elements?.find((e) => e.focused)
   }
 
   private center(el: ScreenElement): { x: number; y: number } {
@@ -311,34 +471,82 @@ export class ComputerController {
   }
 
   /** Move the live cursor there, then act (the user always sees where the agent is working). */
-  private async point(p: { x: number; y: number }) {
-    void this.overlay.move(p.x, p.y)
-    await sleep(320)
+  private async point(p: { x: number; y: number }, target?: ScreenElement) {
+    this.pointer = p
+    if (!this.overlay.supported) return
+    void this.overlay.mark(target && placed(target) ? target : null)
+    const glide = MOUSE_GLIDE_MS[this.hooks.mouseSpeed?.() ?? 'normal'] ?? MOUSE_GLIDE_MS.normal
+    void this.overlay.move(p.x, p.y, glide)
+    if (glide) await sleep(glide)
   }
 
-  /** Clicks on things that buy, send or delete pause for the user's OK. */
-  private async risky(runId: string, label: string | undefined, what: string): Promise<string | null> {
-    if (!label || !this.hooks.confirmRisky() || !DESKTOP_RISK.test(label)) return null
+  /** Worky's own input, so the person's can be told apart from it. */
+  private mine<T>(p: Promise<T>): Promise<T> {
+    this.ownInputAt = Date.now()
+    return p.finally(() => (this.ownInputAt = Date.now()))
+  }
+
+  /**
+   * Clicks that can't be undone pause first. On screen (Windows and macOS): a payment waits for
+   * Allow; a send or delete counts down a few seconds with Stop and Go now, and Esc cancels it.
+   * Elsewhere the question goes to the chat.
+   */
+  private async risky(runId: string, label: string | undefined, what: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string | null> {
+    const kind = riskOf(label)
+    if (!kind || !this.hooks.confirmRisky()) return null
+    const declined = `The user stopped this step (${label}). Do not try another way to do it; tell them it is ready for them to finish.`
+    if (this.overlay.supported) {
+      this.activity(runId, kind === 'pay' ? `Waiting for your OK: ${what} ${label}` : `About to ${what.toLowerCase()} ${label}`)
+      const answer = await new Promise<'go' | 'stop'>((resolve) => {
+        this.pending = resolve
+        void this.overlay.confirm({ title: `${what} “${label}”`, kind, ms: kind === 'pay' ? 0 : RISK_PAUSE_MS, rect }).then(resolve)
+      })
+      this.pending = null
+      return answer === 'go' ? null : declined
+    }
     this.restore()
     const answer = await this.hooks.confirm(runId, { title: 'Click something that can’t be undone', detail: `${what}: ${label}` })
     this.stepAside()
-    if (answer === 'allowed') return null
-    return `The user declined this step (${label}). Do not try another way to do it; tell them it is ready for them to finish.`
+    return answer === 'allowed' ? null : declined
   }
 
   async call(name: string, args: any, runId: string): Promise<ToolResult> {
+    this.busy = true
     try {
       const blocked = await this.begin(runId)
       if (blocked) return this.text(blocked, true)
+      // A look already under way finishes first, so ids and indexes stay those of one read.
+      await this.watching
       this.steps++
       args = args ?? {}
+      const between = this.changesSince
+      this.changesSince = []
+      const result = await this.act(name, args, runId)
+      if (between.length && result.content[0]?.type === 'text') {
+        result.content[0] = { type: 'text', text: `While you were deciding, the screen changed:\n${between.map((c) => `- ${c}`).join('\n')}\n\n${(result.content[0] as { text: string }).text}` }
+      }
+      return result
+    } catch (err: any) {
+      return this.text(`Computer use failed: ${err?.message ?? err}`, true)
+    } finally {
+      this.busy = false
+    }
+  }
+
+  private async act(name: string, args: any, runId: string): Promise<ToolResult> {
+    {
+      // Anything that uses the mouse or keyboard waits while the person is using them.
+      if (!/^computer_(observe|find|read|wait)$/.test(name)) {
+        const paused = await this.yieldToUser(runId)
+        if (paused) return this.text(paused)
+      }
       switch (name) {
         case 'computer_observe': {
           if (!this.screen) await sleep(350) // Worky just stepped aside
           this.screen = await this.observe()
           const look = await this.glance()
           this.activity(runId, 'Read the screen', look.thumb)
-          return this.text(renderScreen(this.screen))
+          return this.withFrame(this.text(renderScreen(this.screen)), this.screen)
         }
         case 'computer_find': {
           const q = String(args.query ?? '').trim()
@@ -368,78 +576,139 @@ export class ComputerController {
               const now = await this.observe()
               if (screenHas(now, until)) {
                 this.screen = before
-                return await this.report(runId, `“${until}” is on screen`, 0)
+                return await this.report(runId, `“${until}” is on screen`, QUIET_MS.wait)
               }
             }
             this.screen = before
             return this.text(`Waited ${secs}s; "${until}" did not appear. Observe the screen to see what is there instead.`)
           }
           await sleep(secs * 1000)
-          return await this.report(runId, `Waited ${secs}s`, 0)
+          return await this.report(runId, `Waited ${secs}s`, QUIET_MS.wait)
         }
         case 'computer_click': {
-          const el = this.element(args)
-          if (typeof el === 'string') return this.text(el, true)
+          const t = await this.target(args)
+          if (typeof t === 'string') return this.text(t, true)
+          const { el } = t
           const label = `${normalRole(el.role)} "${el.name || el.value || ''}"`
-          const no = await this.risky(runId, el.name, 'Click')
+          const no = await this.risky(runId, el.name, 'Click', placed(el) ? el : undefined)
           if (no) return this.text(no, true)
           const button = (['left', 'right', 'middle'].includes(args.button) ? args.button : 'left') as Button
-          const index = this.index.get(el.id)
+          const before = this.screen
+          const notes = t.note ? [t.note] : []
           if (!placed(el)) {
             // The app doesn't say where its controls are: press it through accessibility instead.
-            if (index === undefined || button !== 'left' || !(await this.input.press(index).catch(() => false))) {
+            const index = this.index.get(el.id)
+            if (index === undefined || button !== 'left' || !(await this.mine(this.input.press(index)).catch(() => false))) {
               return this.text(`Could not click ${label}: this app does not report where it is. Try the keyboard (Tab to it, then Enter or Space).`, true)
             }
-          } else {
-            const c = this.center(el)
-            await this.point(c)
-            void this.overlay.click(c.x, c.y)
-            const n = this.native(c)
-            const mods = args.modifiers ? parseKeys(String(args.modifiers)) : []
-            await this.input.click(n.x, n.y, button, args.double ? 2 : 1, mods)
+            return this.describe(runId, `Pressed ${label}`, await this.look(QUIET_MS.click), before, notes)
           }
-          return await this.report(runId, `${args.double ? 'Double-clicked' : button === 'right' ? 'Right-clicked' : 'Clicked'} ${label}`)
+          const c = this.center(el)
+          // A fresh picture to compare with, so "nothing happened" means this click did nothing.
+          if (!this.lastGrey || Date.now() - this.greyAt > 2_500) await this.glance()
+          await this.point(c, el)
+          void this.overlay.click(c.x, c.y)
+          const n = this.native(c)
+          const mods = args.modifiers ? parseKeys(String(args.modifiers)) : []
+          await this.mine(this.input.click(n.x, n.y, button, args.double ? 2 : 1, mods))
+          let out = await this.look(QUIET_MS.click)
+          let lead = `${args.double ? 'Double-clicked' : button === 'right' ? 'Right-clicked' : 'Clicked'} ${label}`
+          // Nothing happened: some controls only answer to accessibility's "invoke". Try that once.
+          if (!out.changes.length && out.moved < 0.35 && button === 'left' && !args.double) {
+            const index = this.index.get(el.id)
+            if (index !== undefined && (await this.mine(this.input.press(index)).catch(() => false))) {
+              const second = await this.look(QUIET_MS.fill)
+              if (second.changes.length || second.moved >= 0.35) {
+                out = { ...second, waited: out.waited + second.waited }
+                lead = `Clicked ${label}`
+                notes.push('The mouse click did nothing, so Worky pressed it through accessibility instead, and that worked.')
+              } else notes.push('Worky also tried pressing it through accessibility; that did nothing either.')
+            }
+          }
+          return this.describe(runId, lead, out, before, notes)
         }
         case 'computer_set_value': {
-          const el = this.element(args)
-          if (typeof el === 'string') return this.text(el, true)
+          const t = await this.target(args)
+          if (typeof t === 'string') return this.text(t, true)
+          const { el } = t
           const text = String(args.text ?? '')
+          const what = `${normalRole(el.role)} "${el.name}"`
+          const before = this.screen
+          const notes = t.note ? [t.note] : []
           const c = this.center(el)
-          await this.point(c)
-          const index = this.index.get(el.id)
-          const direct = index !== undefined && (await this.input.setValue(index, text).catch(() => false))
-          if (!direct && !placed(el)) return this.text(`Could not fill ${normalRole(el.role)} "${el.name}": this app does not let Worky set it or say where it is. Focus it with Tab, then use computer_type.`, true)
-          if (!direct) {
+          await this.point(c, el)
+          const typeIn = async () => {
             const n = this.native(c)
             void this.overlay.click(c.x, c.y)
-            await this.input.click(n.x, n.y, 'left', 1, [])
+            await this.mine(this.input.click(n.x, n.y, 'left', 1, []))
             await sleep(120)
-            await this.input.keys([process.platform === 'darwin' ? 'meta' : 'ctrl', 'a'], 1)
-            if (text) await this.input.type(text)
-            else await this.input.keys(['backspace'], 1)
+            await this.mine(this.input.keys([process.platform === 'darwin' ? 'meta' : 'ctrl', 'a'], 1))
+            if (text) await this.mine(this.input.type(text))
+            else await this.mine(this.input.keys(['backspace'], 1))
           }
-          if (args.submit) await this.input.keys(['enter'], 1)
-          return await this.report(runId, `Filled ${normalRole(el.role)} "${el.name}" with ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`)
+          const index = this.index.get(el.id)
+          const direct = index !== undefined && (await this.mine(this.input.setValue(index, text)).catch(() => false))
+          if (!direct && !placed(el)) return this.text(`Could not fill ${what}: this app does not let Worky set it or say where it is. Focus it with Tab, then use computer_type.`, true)
+          if (!direct) await typeIn()
+          let out = await this.look(direct ? QUIET_MS.fill : QUIET_MS.type)
+          // Check the field really holds the text; if setting it didn't take, type it instead.
+          const holds = () => {
+            const now = this.elements.get(el.id) ?? refind(el, this.screen?.elements ?? null)
+            return now ? valueTook(now.value, text) : null
+          }
+          if (direct && holds() === false && placed(el)) {
+            await typeIn()
+            const second = await this.look(QUIET_MS.type)
+            out = { ...second, changes: [...new Set([...out.changes, ...second.changes])], waited: out.waited + second.waited }
+            notes.push('Setting the field directly didn’t take, so Worky clicked it and typed the text instead.')
+          }
+          const ok = holds()
+          if (ok === false) {
+            const now = this.elements.get(el.id) ?? refind(el, this.screen?.elements ?? null)
+            notes.push(`Check: the field shows "${(now?.value ?? '').slice(0, 80)}", not the text Worky entered. Look at it before going on.`)
+          } else if (ok) notes.push('Checked: the field holds the text.')
+          if (args.submit) {
+            const stop = sendsOnEnter(['enter'], el) ? await this.risky(runId, 'Send message', 'Press Enter to') : null
+            if (stop) return this.text(`Filled ${what}, but did not press Enter. ${stop}`, true)
+            await this.mine(this.input.keys(['enter'], 1))
+            const sub = await this.look(QUIET_MS.key)
+            out = { ...sub, changes: [...new Set([...out.changes, ...sub.changes])], waited: out.waited + sub.waited }
+          }
+          return this.describe(runId, `Filled ${what} with ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`, out, before, notes)
         }
         case 'computer_type': {
           const text = String(args.text ?? '')
           if (!text) return this.text('text is required', true)
-          await this.input.type(text)
-          if (args.submit) await this.input.keys(['enter'], 1)
-          return await this.report(runId, `Typed ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`, 350)
+          await this.mine(this.input.type(text))
+          if (args.submit) {
+            const stop = sendsOnEnter(['enter'], this.focused()) ? await this.risky(runId, 'Send message', 'Press Enter to') : null
+            if (stop) return this.text(`Typed the text, but did not press Enter. ${stop}`, true)
+            await this.mine(this.input.keys(['enter'], 1))
+          }
+          return await this.report(runId, `Typed ${text.length > 40 ? `${text.slice(0, 40)}…` : `"${text}"`}${args.submit ? ' and pressed Enter' : ''}`, QUIET_MS.type)
         }
         case 'computer_key': {
           const keys = parseKeys(String(args.keys ?? ''))
           if (!keys.length) return this.text('keys is required, e.g. "ctrl+s"', true)
           const repeat = Math.max(1, Math.min(30, Math.round(Number(args.repeat) || 1)))
-          await this.input.keys(keys, repeat)
-          return await this.report(runId, `Pressed ${keys.join('+')}${repeat > 1 ? ` ×${repeat}` : ''}`, 400)
+          const no = await this.risky(runId, keys.includes('delete') && keys.includes('shift') ? 'Delete permanently' : sendsOnEnter(keys, this.focused()) ? 'Send message' : undefined, 'Press')
+          if (no) return this.text(no, true)
+          // Worky's own Esc goes to the app, not to its stop shortcut.
+          const esc = keys.includes('escape') || keys.includes('esc')
+          if (esc) this.holdEsc(false)
+          try {
+            await this.mine(this.input.keys(keys, repeat))
+          } finally {
+            if (esc && this.active) this.holdEsc(true)
+          }
+          return await this.report(runId, `Pressed ${keys.join('+')}${repeat > 1 ? ` ×${repeat}` : ''}`, QUIET_MS.key)
         }
         case 'computer_scroll': {
           const dir = (['up', 'down', 'left', 'right'].includes(args.direction) ? args.direction : 'down') as 'up' | 'down' | 'left' | 'right'
           let at: { x: number; y: number }
-          const target = args.id != null ? this.element(args) : null
-          if (typeof target === 'string') return this.text(target, true)
+          const found = args.id != null ? await this.target(args) : null
+          if (typeof found === 'string') return this.text(found, true)
+          const target = found?.el
           if (target && placed(target)) {
             at = this.center(target)
           } else {
@@ -449,25 +718,23 @@ export class ComputerController {
           const amount = Math.max(1, Math.min(30, Math.round(Number(args.amount) || 5)))
           await this.point(at)
           const n = this.native(at)
-          await this.input.scroll(n.x, n.y, dir, amount)
-          return await this.report(runId, `Scrolled ${dir}`, 350)
+          await this.mine(this.input.scroll(n.x, n.y, dir, amount))
+          return await this.report(runId, `Scrolled ${dir}`, QUIET_MS.scroll)
         }
         case 'computer_open': {
           const target = String(args.target ?? '').trim()
           if (!target) return this.text('target is required', true)
-          await this.input.open(target)
-          return await this.report(runId, `Opened ${target}`, 1600)
+          await this.mine(this.input.open(target))
+          return await this.report(runId, `Opened ${target}`, QUIET_MS.open)
         }
         case 'computer_focus': {
           const title = String(args.window ?? '').trim()
           const hit = title ? await this.input.focus(title) : null
           if (!hit) return this.text(`No window matches "${title}". Call computer_observe to list the open windows.`, true)
-          return await this.report(runId, `Switched to "${hit}"`, 400)
+          return await this.report(runId, `Switched to "${hit}"`, QUIET_MS.focus)
         }
       }
       return this.text(`Unknown tool ${name}`, true)
-    } catch (err: any) {
-      return this.text(`Computer use failed: ${err?.message ?? err}`, true)
     }
   }
 

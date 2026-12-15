@@ -25,6 +25,8 @@ export type Part =
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
   | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string; note?: string }
   | { kind: 'artifact'; id: string; version: number }
+  /** Something the person added while the task ran; the agent took it in at its next step. */
+  | { kind: 'steer'; text: string }
 
 export interface ArtifactVersion {
   content: string
@@ -351,10 +353,14 @@ export const useThreads = create<ThreadState>()(
               case 'retract': {
                 // Worky's fact check found problems in the answer: the corrected one replaces it.
                 let removed = ''
+                // What the person added while it was being written stays, after the answer goes.
+                const added: Part[] = []
+                while (m.parts.length && m.parts[m.parts.length - 1].kind === 'steer') added.unshift(m.parts.pop()!)
                 while (m.parts.length && (m.parts[m.parts.length - 1].kind === 'text' || m.parts[m.parts.length - 1].kind === 'thinking')) {
                   const p = m.parts.pop()!
                   if (p.kind === 'text') removed = p.text + removed
                 }
+                m.parts.push(...added)
                 if (removed && m.text.endsWith(removed)) m.text = m.text.slice(0, m.text.length - removed.length)
                 else if (removed) m.text = m.text.replace(removed, '')
                 break
@@ -372,6 +378,9 @@ export const useThreads = create<ThreadState>()(
                 break
               case 'notice':
                 m.parts.push({ kind: 'notice', level: e.level, text: e.message })
+                break
+              case 'steer':
+                m.parts.push({ kind: 'steer', text: e.text })
                 break
               case 'artifact': {
                 const next = upsertArtifact(t.artifacts ?? {}, e.artifact, e.runId)

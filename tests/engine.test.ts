@@ -621,3 +621,88 @@ describe('grounding', () => {
     expect(bodies).toHaveLength(1)
   })
 })
+
+describe('live computer use in the loop (b)(d)', () => {
+  const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object', properties: {} } })
+  const picture = { content: [{ type: 'text', text: 'Window: Paint (little to read)' }, { type: 'image', data: 'QUFBQQ==', mimeType: 'image/jpeg' }] }
+
+  it('shows Flash a low-detail picture of a window it can’t read, once', async () => {
+    const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => picture) }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_observe', {})),
+      () => sse([delta({ content: 'I can see the canvas.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    const last = bodies[1].messages.at(-1)
+    expect(last.role).toBe('user')
+    expect(last.content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUFBQQ==', detail: 'low' } })
+    // The picture is for that one step: it isn't kept in the conversation.
+    expect(JSON.stringify(bodies[1].messages.slice(0, -1))).not.toContain('image_url')
+  })
+
+  it('gives V4 Pro (no vision) a note instead of the picture', async () => {
+    const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => picture) }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_observe', {})),
+      () => sse([delta({ content: 'Done.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any, model: 'deepseek-v4-pro' })
+    expect(await done).toBe('ok')
+    const sent = JSON.stringify(bodies[1].messages)
+    expect(sent).not.toContain('image_url')
+    expect(sent).toContain("A picture was returned that this model can't see")
+  })
+
+  it('doesn’t run the rest of a turn blind after a screen action fails', async () => {
+    const kit = {
+      tools: [tool('computer_click'), tool('computer_type')],
+      call: vi.fn(async (name: string) => (name === 'computer_click' ? { content: [{ type: 'text', text: 'No element [9] on screen now.' }], isError: true } : { content: [{ type: 'text', text: 'Typed.' }] }))
+    }
+    stubFetch(
+      () =>
+        sse([
+          delta({ tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'computer_click', arguments: '{"id":9}' } }] }),
+          delta({ tool_calls: [{ index: 1, id: 'b', type: 'function', function: { name: 'computer_type', arguments: '{"text":"hi"}' } }] }, 'tool_calls')
+        ]),
+      () => sse([delta({ content: 'The button was gone; I stopped there.' }, 'stop')])
+    )
+    const { events, done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    expect(kit.call).toHaveBeenCalledTimes(1)
+    const typed = bodies[1].messages.find((m: any) => m.role === 'tool' && m.tool_call_id === 'b')
+    expect(typed.content).toMatch(/^Not run: an earlier action in this step failed/)
+    expect(events.some((e) => e.type === 'tool' && e.toolId === 'b' && e.status === 'error')).toBe(true)
+  })
+
+  it('takes in what the person adds mid-task before the next step, without restarting', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const said = [[], ['Use the blue folder instead']]
+    const inbox = vi.fn(() => said.shift() ?? [])
+    stubFetch(
+      () => sse(toolCall('c1', 'Read', { file_path: 'a.txt' })),
+      () => sse([delta({ content: 'Moved it to the blue folder.' }, 'stop')])
+    )
+    const { done } = run({ inbox })
+    expect(await done).toBe('ok')
+    const sent = bodies[1].messages
+    expect(sent[1].content).toContain('Do the thing') // same conversation, nothing restarted
+    expect(sent.some((m: any) => m.role === 'tool' && m.content.includes('hello'))).toBe(true)
+    expect(sent.at(-1).role).toBe('user')
+    expect(sent.at(-1).content).toMatch(/The user added this while you were working:\n“Use the blue folder instead”/)
+  })
+
+  it('takes in words that arrive while the final answer is being written', async () => {
+    const said = [[], ['Also make it bold']]
+    const inbox = vi.fn(() => said.shift() ?? [])
+    stubFetch(
+      () => sse([delta({ content: 'Here is the title.' }, 'stop')]),
+      () => sse([delta({ content: 'Here is the title, in bold.' }, 'stop')])
+    )
+    const { events, done } = run({ inbox })
+    expect(await done).toBe('ok')
+    expect(bodies).toHaveLength(2)
+    expect(JSON.stringify(bodies[1].messages)).toContain('Also make it bold')
+    expect(events.some((e) => e.type === 'retract')).toBe(true)
+  })
+})

@@ -40,6 +40,8 @@ interface ActiveRun {
   started: number
   send: Send
   approvals: boolean
+  /** What the person added while the task runs, waiting for the engine's next step. */
+  inbox: string[]
 }
 
 const runs = new Map<string, ActiveRun>()
@@ -103,6 +105,22 @@ export function setRunEffort(runId: string, level: EffortLevel): boolean {
   return true
 }
 
+/**
+ * The person adds something while a task runs (typed, or spoken in voice mode). It goes in before
+ * the agent's next step: no restart, nothing lost. Returns false when nothing is running there.
+ */
+export function steerThread(threadId: string, text: string): boolean {
+  const words = String(text ?? '').trim().slice(0, 4000)
+  if (!words) return false
+  for (const r of runs.values()) {
+    if (r.threadId !== threadId || r.canceled || r.abort.signal.aborted) continue
+    r.inbox.push(words)
+    r.send({ type: 'steer', runId: r.id, text: words })
+    return true
+  }
+  return false
+}
+
 /** Change the effort of whatever is running in a chat. */
 export function setThreadEffort(threadId: string, level: EffortLevel): boolean {
   let any = false
@@ -152,7 +170,7 @@ function extraInstructions(req: RunRequest, settings: Settings): string | undefi
 }
 
 export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): Promise<void> {
-  const run: ActiveRun = { id: req.runId, threadId: req.threadId, abort: new AbortController(), canceled: false, started: Date.now(), send, approvals: false }
+  const run: ActiveRun = { id: req.runId, threadId: req.threadId, abort: new AbortController(), canceled: false, started: Date.now(), send, approvals: false, inbox: [] }
   runs.set(req.runId, run)
   holdAwake()
   const settings = getSettings()
@@ -282,7 +300,8 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       // The goal stays in view for the whole task; a short follow-up keeps the task it continues.
       goal: goalFor(req.prompt, req.history, plan.continues === true),
       seed: seedFrom(lastState.get(req.threadId), plan.continues === true),
-      onState: (s) => keepState(req.threadId, s)
+      onState: (s) => keepState(req.threadId, s),
+      inbox: () => run.inbox.splice(0)
     })
     await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
   } catch (err: any) {

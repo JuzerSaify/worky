@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, BookMarked, Monitor, Robot, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, BookMarked, Clock, Monitor, Robot, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
 import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { cn } from '@/lib/utils'
-import { cancelRun, sendPrompt } from '@/lib/run'
+import { cancelRun, sendPrompt, steerRun } from '@/lib/run'
 import { shareScreen } from '@/store/computer'
 
 type PickItem =
@@ -267,12 +267,24 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
     setAtts([])
     setTrigger(null)
   }
+  /** Hold it until the running task finishes, then send it as the next message. */
+  const queueForAfter = () => {
+    if (!canSend || !activeId) return
+    setQueued(activeId, queued ? { text: `${queued.text}\n\n${text}`.trim(), attachments: [...queued.attachments, ...atts] } : { text, attachments: atts })
+    clearInput()
+  }
   const submit = () => {
     if (!canSend) return
     if (runningId && activeId) {
-      // An agent is working: this goes out as soon as it finishes.
-      setQueued(activeId, queued ? { text: `${queued.text}\n\n${text}`.trim(), attachments: [...queued.attachments, ...atts] } : { text, attachments: atts })
+      // Worky is working: words go straight into the task (it takes them in at its next step).
+      // Files can't join a running task, so those wait for the next message.
+      if (atts.length) return queueForAfter()
+      const words = text
+      const thread = activeId
       clearInput()
+      void steerRun(thread, words).then((ok) => {
+        if (!ok) setQueued(thread, { text: words, attachments: [] })
+      })
       return
     }
     void sendPrompt(text, atts)
@@ -403,7 +415,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
             }
           }
         }}
-        placeholder={runningId ? 'Add a follow-up' : placeholder}
+        placeholder={runningId ? 'Add to the task, or correct it' : placeholder}
         className="scroll-thin block max-h-[260px] min-h-[46px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-[23px] outline-none placeholder:text-muted-foreground/70"
       />
       <div className="flex items-center gap-1 px-2 pb-2">
@@ -460,14 +472,29 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         <div className="flex-1" />
 
         {runningId && hasInput && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button size="icon" variant="ghost" onClick={submit} aria-label="Send when the agent finishes" className="ml-1 size-8 rounded-full text-muted-foreground hover:text-foreground">
-                <ArrowUp className="size-[18px]" strokeWidth={2.4} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Send when the agent finishes · Enter</TooltipContent>
-          </Tooltip>
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button size="icon" variant="ghost" onClick={queueForAfter} aria-label="Send after it finishes" className="ml-1 size-8 rounded-full text-muted-foreground hover:text-foreground">
+                  <Clock className="size-[17px]" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Send after it finishes</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  onClick={submit}
+                  aria-label={atts.length ? 'Send after it finishes' : 'Add to the task now'}
+                  className="size-8 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/85"
+                >
+                  <ArrowUp className="size-[17px]" strokeWidth={2.4} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{atts.length ? 'Files wait for the next message · Enter' : 'Add to the task now: Worky takes it in at its next step · Enter'}</TooltipContent>
+            </Tooltip>
+          </>
         )}
         {runningId ? (
           <Tooltip>

@@ -104,6 +104,8 @@ const api = {
     cancel: (runId: string): Promise<void> => ipcRenderer.invoke('agent:cancel', runId),
     /** Change the effort of the task running in a chat, from its next step. */
     setEffort: (threadId: string, effort: EffortLevel): Promise<boolean> => ipcRenderer.invoke('agent:setEffort', threadId, effort),
+    /** Add to the running task in this chat; false when nothing is running there. */
+    steer: (threadId: string, text: string): Promise<boolean> => ipcRenderer.invoke('agent:steer', threadId, text),
     approve: (id: string, answer: ApprovalAnswer): Promise<boolean> => ipcRenderer.invoke('agent:approve', id, answer),
     onEvent: (cb: (e: AgentEvent) => void) => listen<AgentEvent>('agent:event', cb)
   },

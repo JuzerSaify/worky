@@ -126,6 +126,7 @@ type Block =
   | { kind: 'text'; text: string }
   | { kind: 'work'; parts: Part[] }
   | { kind: 'notice'; level: 'info' | 'warn'; text: string }
+  | { kind: 'steer'; text: string }
   | Extract<Part, { kind: 'approval' }>
   | { kind: 'artifacts'; items: Array<{ id: string; version: number }> }
 
@@ -134,6 +135,7 @@ function toBlocks(parts: Part[]): Block[] {
   for (const p of parts) {
     if (p.kind === 'text') out.push({ kind: 'text', text: p.text })
     else if (p.kind === 'notice') out.push({ kind: 'notice', level: p.level, text: p.text })
+    else if (p.kind === 'steer') out.push({ kind: 'steer', text: p.text })
     else if (p.kind === 'approval') out.push(p)
     else if (p.kind === 'artifact') {
       // Consecutive artifacts share one block, shown as a grid of cards.
@@ -235,6 +237,14 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             {b.items.map((a) => (
               <ArtifactChip key={a.id} threadId={threadId} id={a.id} version={a.version} />
             ))}
+          </div>
+        ) : b.kind === 'steer' ? (
+          // What you added mid-task sits where the agent took it in, in your colour, on your side.
+          <div key={i} className="rise-in my-1 flex w-full justify-end">
+            <div className="max-w-[80%]">
+              <div className="mb-1 text-right text-[11.5px] text-muted-foreground">Added while working</div>
+              <div className="selectable rounded-[18px] bg-bubble px-3.5 py-2 text-[14px] leading-relaxed whitespace-pre-wrap text-foreground">{b.text}</div>
+            </div>
           </div>
         ) : b.kind === 'approval' ? (
           <ApprovalCard key={b.request.id} request={b.request} state={b.state} rule={b.rule} note={b.note} agent={agentName ?? 'The agent'} />

@@ -82,12 +82,15 @@ export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 
 
 export const COMPUTER_BRIEF = [
   "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",
-  '- You read the screen as text, not pictures. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text.',
+  '- You read the screen as text through accessibility. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text. A window that shows almost nothing that way (a game, a canvas, a remote desktop) also comes with a small picture when your model can see pictures.',
   '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
-  '- Every action reports what changed (new window, dialog, values, focus). Read it before the next step. "No visible change" means the action probably did not work: try another way instead of repeating it.',
-  "- Ids stay the same while a control stays on screen; after a big change (a new window or dialog), observe again.",
+  '- Every action is checked: the report says what changed (new window, dialog, values, focus), and whether a fill really holds the text. Worky already retries a dead click through accessibility and types a fill that did not take; if a report still says "No visible change" or the check failed, try another way instead of repeating it.',
+  '- Between your steps Worky keeps watching: a report may start with what changed on screen while you were deciding (a dialog, a notification). Take it into account.',
+  "- Ids stay the same while a control stays on screen. If one went stale, Worky finds it again by name and tells you its new id; if it is gone, observe again.",
+  '- The user can move the mouse or type at any time: Worky then pauses and skips that step, and gives you the screen as they left it. Decide again from that; do not assume your step happened. If a step was skipped because an earlier one failed, look before acting.',
+  '- Before a click on Send, Delete and the like, or Enter in a message box, Worky pauses on screen so the user can stop it; payments wait for their explicit OK. If they stop it, do not try another way to do it: tell them it is ready for them to finish.',
   "- Only describe what the tools reported. Never claim something is on screen, or that a step worked, unless a tool result shows it.",
-  '- Never type passwords, card numbers or personal details you were not given in this chat. Stop and ask the user for sign-ins, captchas, payments and anything irreversible (sending, deleting, buying).',
+  '- Never type passwords, card numbers or personal details you were not given in this chat. Stop and ask the user for sign-ins, captchas and payments.',
   '- Web tasks: if the Worky browser tools (browser_*) are available and the task is only on the web, use them instead.',
   '- When done, say what you did and what the screen shows now.'
 ].join('\n')

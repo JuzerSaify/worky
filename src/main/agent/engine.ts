@@ -73,6 +73,8 @@ export interface EngineRun {
   seed?: Partial<TaskState>
   /** The task state as the run ends, so a follow-up ("continue") picks up where it stopped. */
   onState?: (state: TaskState) => void
+  /** What the person said while the task runs (typed or spoken), taken in before the next step. */
+  inbox?: () => string[]
   toolkit: Toolkit | null
   connectors: RunConnector[]
   maxSteps: number
@@ -113,12 +115,16 @@ interface RemoteTool {
 
 function resultText(result: ToolResult | any): ToolOutput {
   const parts = Array.isArray(result?.content) ? result.content : []
+  const images = parts.filter((c: any) => c?.type === 'image' && typeof c.data === 'string').map((c: any) => `data:${c.mimeType || 'image/png'};base64,${c.data}`)
   const text = parts
-    .map((c: any) => (c?.type === 'text' ? c.text : c?.type === 'image' ? '[An image was returned; you cannot see images, so rely on the text above.]' : c?.type === 'resource' ? (c.resource?.text ?? '[resource]') : ''))
+    .map((c: any) => (c?.type === 'text' ? c.text : c?.type === 'resource' ? (c.resource?.text ?? '[resource]') : ''))
     .filter(Boolean)
     .join('\n')
-  return { text: clip(text || JSON.stringify(result ?? {}).slice(0, 4000)), error: Boolean(result?.isError) }
+  return { text: clip(text || JSON.stringify(result ?? {}).slice(0, 4000)), error: Boolean(result?.isError), ...(images.length ? { images } : {}) }
 }
+
+/** Only DeepSeek Flash sees images; V4 Pro reads a note instead. */
+const SEES_IMAGES = new Set(['deepseek-flash'])
 
 function toolkitTools(kit: Toolkit): RemoteTool[] {
   return kit.tools.map((t) => ({
@@ -231,6 +237,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let wroteText = false
   // Whether each recent step failed, and steps refused as repeats: is the task getting anywhere?
   const outcomes: boolean[] = []
+  // Pictures from the last step's tools, shown with the next model call only.
+  let frames: string[] = []
   // Code files changed since a command last ran: the answer is checked before it's final.
   const track: Track = { unverified: new Set() }
   const end = (o: EngineOutcome): EngineOutcome => {
@@ -251,6 +259,13 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         switchThinking(messages, want)
         thinking = want
       }
+    }
+    // The person spoke up while Worky worked: their words go in before the next step.
+    const said = run.inbox?.() ?? []
+    if (said.length) {
+      stripState(messages)
+      messages.push({ role: 'user', content: steerPrompt(said) })
+      wroteText = false
     }
     // Keep the conversation focused: fold older steps into the task state, never just drop them.
     stripState(messages)
@@ -276,7 +291,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       let streamed = false
       try {
         result = await streamChat(
-          { model, messages, tools, thinking, temperature: 0.2 },
+          { model, messages: withFrames(messages, frames, model), tools, thinking, temperature: 0.2 },
           {
             text: (d) => {
               streamed = true
@@ -329,6 +344,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       }
     }
     if (!result) return end('error')
+    frames = []
     if (result.usage) {
       send({ type: 'usage', runId, inputTokens: result.usage.prompt_tokens, outputTokens: result.usage.completion_tokens, cachedTokens: result.usage.prompt_cache_hit_tokens })
     }
@@ -351,6 +367,12 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         messages.push(withReasoning({ role: 'assistant', content: answer }, reply.reasoning, thinking))
         messages.push({ role: 'user', content: prompt })
         wroteText = false
+      }
+      // The person said something while this answer was being written: take it in first.
+      const late = run.inbox?.() ?? []
+      if (late.length) {
+        backToWork(steerPrompt(late), 'You added something while Worky worked; taking it in…')
+        continue
       }
       // Stopping with nothing to say isn't an ending.
       if (!answer.trim() && emptyNudges < 2) {
@@ -407,13 +429,24 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     const calls = result.toolCalls
     const outputs: string[] = new Array(calls.length)
     let i = 0
+    // After a failed action on the screen or a page, the rest of this turn's actions aren't run
+    // blind: the agent looks again and decides.
+    let blind = false
     while (i < calls.length) {
       if (signal.aborted) return end('error')
+      if (blind) {
+        const c = calls[i]
+        send({ type: 'tool', runId, toolId: c.id, name: prettyToolName(c.function.name), title: 'Skipped', status: 'error', output: 'Skipped: an earlier action in this step failed.' })
+        outputs[i] = 'Not run: an earlier action in this step failed, so the screen may not be what you expected. Look again and decide the next step from what is there.'
+        i++
+        continue
+      }
       let j = i + 1
       if (isParallelSafe(calls[i].function.name)) while (j < calls.length && isParallelSafe(calls[j].function.name)) j++
       const batch = calls.slice(i, j)
-      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track, state, outcomes)))
+      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track, state, outcomes, frames)))
       done.forEach((text, k) => (outputs[i + k] = text))
+      if (j === i + 1 && ACTS_ON_SCREEN.test(calls[i].function.name) && outcomes.at(-1) === true) blind = true
       i = j
     }
     calls.forEach((c, k) => messages.push({ role: 'tool', tool_call_id: c.id, content: outputs[k] }))
@@ -443,6 +476,21 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       return end('ok')
     }
   }
+}
+
+/** The conversation for one call, with the last step's screen pictures when the model can see them. */
+function withFrames(messages: LoopMessage[], frames: string[], model: string): LoopMessage[] | any[] {
+  if (!frames.length || !SEES_IMAGES.has(model)) return messages
+  return [
+    ...messages,
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'The screen as your last step left it (low detail): this window shows little through accessibility, so here is a picture.' },
+        ...frames.slice(-2).map((url) => ({ type: 'image_url', image_url: { url, detail: 'low' } }))
+      ]
+    }
+  ]
 }
 
 /** Remove the task state from wherever it was attached last time. */
@@ -549,6 +597,14 @@ async function finalCheck(request: string, state: TaskState, evidence: string[],
 }
 
 const LOOK = /^(Read|LS|Glob|Grep|WebSearch|WebFetch|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)$/
+/** Actions on the desktop or a page: what comes after one that failed can't be trusted blind. */
+const ACTS_ON_SCREEN = /^(computer_(click|set_value|type|key|scroll|open|focus)|browser_(click|type|fill_form|select_option|press|navigate|hover))$/
+
+/** What the person said mid-task, as the agent reads it. */
+export function steerPrompt(said: string[]): string {
+  const words = said.map((s) => s.trim()).filter(Boolean)
+  return `The user added this while you were working${words.length > 1 ? ' (in order)' : ''}:\n${words.map((w) => `“${w}”`).join('\n')}\n\nTake it into account from the next step: it may correct what you are doing, add to the task or change the plan. If it changes the plan, update your to-do list. Don't start over unless they ask.`
+}
 const LOOK_SIG = /^(Read|LS|Glob|Grep|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)\b/
 
 async function runTool(
@@ -560,7 +616,8 @@ async function runTool(
   evidence: string[],
   track?: Track,
   state?: TaskState,
-  outcomes?: boolean[]
+  outcomes?: boolean[],
+  frames?: string[]
 ): Promise<string> {
   const { send, runId } = run
   const name = call.function.name
@@ -609,6 +666,10 @@ async function runTool(
   if (track) noteProgress(track, name, args, Boolean(out.error))
   if (state) noteStep(state, name, args, out.text, Boolean(out.error))
   outcomes?.push(Boolean(out.error))
+  if (out.images?.length) {
+    if (frames && SEES_IMAGES.has(run.live?.().model ?? run.model)) frames.push(...out.images)
+    else out = { ...out, text: `${out.text}\n[A picture was returned that this model can't see; rely on the text above.]` }
+  }
   send({ type: 'tool', runId, toolId: call.id, name: pretty, connector: tool?.connector, output: clip(out.text, 8000), status: out.error ? 'error' : 'done' })
   return out.error ? `${out.text}\n[This step failed. Read the message above and adjust; do not claim it worked.]` : out.text
 }

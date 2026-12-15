@@ -465,19 +465,40 @@ function ComputerSettings() {
         <div className="rounded-xl border border-warning/30 bg-warning/8 px-4 py-3 text-[13px] leading-relaxed text-warning">{status.reason}</div>
       )}
       <Group>
-        <Field label="Let Worky use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Worky reads the screen as text through accessibility, so nothing is sent as pictures.">
+        <Field label="Let Worky use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Worky reads the screen as text through accessibility. Only a window that shows nothing that way (a game, a drawing) is sent as a small picture.">
           <Switch checked={cu.enabled} onCheckedChange={(v) => set({ enabled: v })} />
         </Field>
         <Field label="Step aside while Worky works" description="Worky minimizes itself so it can work in your apps, and comes back when it’s done.">
           <Switch checked={cu.stepAside} disabled={!cu.enabled} onCheckedChange={(v) => set({ stepAside: v })} />
         </Field>
-        <Field label="Confirm before anything that can’t be undone" description="Clicks on buttons that send, buy, delete or shut down wait for your OK.">
+        <Field
+          label="Pause before anything that can’t be undone"
+          description="Before Worky clicks Send or Delete, or presses Enter in a message box, it shows what it’s about to do and waits 4 seconds, so you can stop it. Paying or placing an order always waits for your OK."
+        >
           <Switch checked={cu.confirmRisky} disabled={!cu.enabled} onCheckedChange={(v) => set({ confirmRisky: v })} />
+        </Field>
+        <Field label="Mouse speed" description="How fast Worky’s pointer moves to what it clicks, so you can follow along. Instant is fastest.">
+          <Segmented
+            value={cu.mouseSpeed ?? 'normal'}
+            onChange={(v) => set({ mouseSpeed: v })}
+            options={[
+              { value: 'instant', label: 'Instant' },
+              { value: 'fast', label: 'Fast' },
+              { value: 'normal', label: 'Normal' },
+              { value: 'slow', label: 'Slow' }
+            ]}
+          />
         </Field>
       </Group>
       <Group>
-        <Field label="Take back control" description="While Worky uses your computer, a blue edge and a Stop button show at the top of the screen.">
-          <kbd className="rounded-md border bg-muted px-2 py-1 font-mono text-[12px]">{hotkey}</kbd>
+        <Field label="You stay in charge" description="Move the mouse or type and Worky pauses until you stop, then carries on from what’s on screen. You can also type in Worky while it works: it takes your words in at its next step.">
+          <span className="text-[12.5px] text-muted-foreground">Automatic</span>
+        </Field>
+        <Field label="Stop" description="Press Esc twice, use the shortcut, or click Stop at the top of the screen.">
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded-md border bg-muted px-2 py-1 font-mono text-[12px]">Esc Esc</kbd>
+            <kbd className="rounded-md border bg-muted px-2 py-1 font-mono text-[12px]">{hotkey}</kbd>
+          </span>
         </Field>
       </Group>
     </Section>

@@ -9,7 +9,10 @@ export function historyFor(messages: Message[], budget = 48_000): HistoryEntry[]
   let used = 0
   for (const m of [...messages].reverse()) {
     const attached = m.attachments?.length ? `\n(Attached: ${m.attachments.map((a) => a.path).join(', ')})` : ''
-    const text = m.text.trim() + attached
+    // What the person added mid-task belongs to that turn, so a follow-up still knows it.
+    const added = m.parts?.flatMap((p) => (p.kind === 'steer' ? [p.text] : [])) ?? []
+    const steered = added.length ? `(While this was being done, the user added: ${added.map((a) => `“${a}”`).join('; ')})\n` : ''
+    const text = steered + m.text.trim() + attached
     if (!text && !m.changes?.length) continue
     const clipped = text.length > 6000 ? `${text.slice(0, 4200)}\n…\n${text.slice(-1500)}` : text
     used += clipped.length
@@ -106,6 +109,20 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
   } catch (err) {
     useThreads.getState().apply({ type: 'error', runId, message: String(err) })
     useThreads.getState().apply({ type: 'done', runId, status: 'error', durationMs: 0 })
+  }
+}
+
+/**
+ * Add to the task running in this chat without stopping it: the agent takes it in before its
+ * next step. False when nothing is running there (the caller then queues it instead).
+ */
+export async function steerRun(threadId: string, text: string): Promise<boolean> {
+  const words = text.trim()
+  if (!words) return false
+  try {
+    return await window.worky.agent.steer(threadId, words)
+  } catch {
+    return false
   }
 }
 

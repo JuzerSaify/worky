@@ -30,6 +30,8 @@ export interface NativeContext {
 export interface ToolOutput {
   text: string
   error?: boolean
+  /** Pictures the tool returned (data URLs), for a model that can see them. */
+  images?: string[]
 }
 
 const MAX_OUTPUT = 14_000

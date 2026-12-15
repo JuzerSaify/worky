@@ -14,7 +14,7 @@ import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { Toolkit } from './agent/toolkit'
-import { activeRunCount, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, setThreadEffort, startRun, threadForRun } from './agent/runner'
+import { activeRunCount, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, setThreadEffort, startRun, steerThread, threadForRun } from './agent/runner'
 import { ComputerController } from './computer/controller'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
@@ -60,7 +60,8 @@ const computer = new ComputerController({
   label: labelForRun,
   threadFor: threadForRun,
   confirm: (runId, request) => confirmForRun(runId, { ...request, kind: 'computer' }, (r) => notifyApproval(runId, r)),
-  stop: (runId) => void cancelRun(runId)
+  stop: (runId) => void cancelRun(runId),
+  mouseSpeed: () => getSettings().computerUse?.mouseSpeed ?? 'normal'
 })
 
 // End-to-end tests drive the controller directly.
@@ -404,6 +405,7 @@ function registerIpc() {
   ipcMain.handle('agent:cancel', (_e, runId: string) => cancelRun(runId))
   // The effort control changed while a task runs in this chat: its next step uses the new level.
   ipcMain.handle('agent:setEffort', (_e, threadId: string, effort: EffortLevel) => setThreadEffort(String(threadId), effort))
+  ipcMain.handle('agent:steer', (_e, threadId: string, text: string) => steerThread(String(threadId), String(text ?? '')))
   // DeepSeek: the key is checked against the API, then sealed in the keychain; the UI only sees a hint.
   const pushStatus = () => {
     if (win && !win.isDestroyed()) win.webContents.send('deepseek:changed', { hasKey: hasDeepSeekKey(), hint: keyHint() })

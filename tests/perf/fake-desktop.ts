@@ -30,6 +30,8 @@ export class FakeDesktop implements InputDriver {
   ]
   reads = 0
   actions: string[] = []
+  /** Where the mouse is: Worky's clicks move it; a test can move it to play the person. */
+  cursor = { x: 5, y: 5 }
   private timers: NodeJS.Timeout[] = []
 
   constructor(public o: FakeOptions = {}) {}
@@ -62,8 +64,11 @@ export class FakeDesktop implements InputDriver {
   async check() {
     return null
   }
-  async move() {}
+  async move(x: number, y: number) {
+    this.cursor = { x, y }
+  }
   async click(x: number, y: number, _b: Button, count: number) {
+    this.cursor = { x, y }
     const el = this.at(x, y)
     this.actions.push(`click ${el?.name ?? `${x},${y}`}${count > 1 ? ' x2' : ''}`)
     if (el && !this.o.deadClicks) this.activate(el.key)
@@ -83,7 +88,9 @@ export class FakeDesktop implements InputDriver {
       if (f) f.value = ''
     }
   }
-  async scroll() {}
+  async scroll(x?: number, y?: number) {
+    if (typeof x === 'number' && typeof y === 'number') this.cursor = { x, y }
+  }
   async open(target: string) {
     this.actions.push(`open ${target}`)
   }

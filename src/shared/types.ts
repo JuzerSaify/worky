@@ -45,8 +45,12 @@ export interface Settings {
   projects: Record<string, ProjectSettings>
   /** Worky memory: facts agents carry between chats. */
   memory: { enabled: boolean; autoSave: boolean }
-  /** Computer use: agents see the screen and use the mouse and keyboard (asks once per chat). */
-  computerUse: { enabled: boolean; stepAside: boolean; confirmRisky: boolean }
+  /**
+   * Computer use: agents see the screen and use the mouse and keyboard (asks once per chat).
+   * mouseSpeed: how fast the cursor glides to each target. confirmRisky: pause on screen before a
+   * send or delete, and wait for an OK before paying.
+   */
+  computerUse: { enabled: boolean; stepAside: boolean; confirmRisky: boolean; mouseSpeed?: 'instant' | 'fast' | 'normal' | 'slow' }
   /** Share the agent skills Worky finds with every agent. */
   skills: { share: boolean; disabled: string[] }
   /** How Worky looks and behaves day to day (Settings → Preferences). */
@@ -290,6 +294,8 @@ export type AgentEvent =
   | { type: 'approval'; runId: string; request: ApprovalRequest }
   | { type: 'approval-resolved'; runId: string; id: string; state: 'allowed' | 'denied' | 'expired'; rule?: string; note?: string }
   | { type: 'log'; runId: string; line: string }
+  /** The person added something while the task ran (typed or spoken). */
+  | { type: 'steer'; runId: string; text: string }
   | { type: 'error'; runId: string; message: string; code?: FailureCode }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
 
@@ -357,7 +363,7 @@ export const DEFAULT_SETTINGS: Settings = {
   deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, factCheck: true, language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
-  computerUse: { enabled: true, stepAside: true, confirmRisky: true },
+  computerUse: { enabled: true, stepAside: true, confirmRisky: true, mouseSpeed: 'normal' },
   checkpoints: true,
   approvals: true,
   browserConfirm: true,

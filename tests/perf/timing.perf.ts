@@ -31,7 +31,7 @@ vi.mock('electron', () => {
       getDisplayNearestPoint: () => display,
       dipToScreenPoint: (p: unknown) => p,
       screenToDipPoint: (p: unknown) => p,
-      getCursorScreenPoint: () => ({ x: 5, y: 5 })
+      getCursorScreenPoint: () => fake?.cursor ?? { x: 5, y: 5 }
     },
     powerMonitor: { getSystemIdleTime: () => 600 },
     BrowserWindow: class {},
