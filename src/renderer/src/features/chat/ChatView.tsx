@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AppWindow, ArrowDown, ArrowRight, Bell, Clock, Compass, GitCompare, Globe, History, Pencil, Play, RefreshCw, Search, TriangleAlert } from '@/components/icons'
+import { AppWindow, ArrowDown, ArrowRight, Bell, Camera, Clock, Compass, GitCompare, Globe, History, Monitor, Pencil, Play, RefreshCw, Search, TriangleAlert } from '@/components/icons'
+import { PROVIDERS } from '@shared/providers'
+import { ProviderIcon } from '@/components/brand'
+import { shareScreen } from '@/store/computer'
 import type { ProactiveItem } from '@shared/types'
 import { Mascot, type MascotMood } from '@/features/mascot/Mascot'
 import { BotTile } from '@/features/bots/BotTile'
@@ -15,13 +18,15 @@ import { runBot, sendPrompt } from '@/lib/run'
 import { Composer } from './Composer'
 import { AssistantMessage, UserMessage } from './MessageView'
 
-/** Quick starts under the composer, like the mode chips in the Grok app: each fills the input. */
-const CHIPS: { label: string; icon: ReactNode; text: string; project?: boolean }[] = [
-  { label: 'Research', icon: <Search />, text: 'Research ' },
-  { label: 'Browse', icon: <Globe />, text: 'Use the browser to ' },
-  { label: 'Build', icon: <AppWindow />, text: 'Build an interactive prototype of ' },
-  { label: 'Review code', icon: <GitCompare />, text: 'Review my uncommitted changes like a senior engineer: bugs and risky edge cases first.', project: true },
-  { label: 'Write', icon: <Pencil />, text: 'Write ' }
+/** What Worky can do, one card each: clicking fills the composer (or runs it, for project work). */
+const CARDS: { label: string; detail: string; icon: ReactNode; text: string; project?: boolean; fresh?: boolean; screen?: boolean }[] = [
+  { label: 'Use my computer', detail: 'Work in your desktop apps while you watch', icon: <Monitor />, text: 'Use my computer to ', fresh: true },
+  { label: 'Ask about my screen', detail: 'Share a screenshot and ask anything', icon: <Camera />, text: 'What’s on my screen? ', screen: true, fresh: true },
+  { label: 'Research', detail: 'Search, read and cite the web', icon: <Search />, text: 'Research ' },
+  { label: 'Browse', detail: 'Do it on a website, step by step', icon: <Globe />, text: 'Use the browser to ' },
+  { label: 'Build', detail: 'An app, a page or a prototype', icon: <AppWindow />, text: 'Build an interactive prototype of ' },
+  { label: 'Review code', detail: 'Your uncommitted changes, bugs first', icon: <GitCompare />, text: 'Review my uncommitted changes like a senior engineer: bugs and risky edge cases first.', project: true },
+  { label: 'Write', detail: 'Drafts, emails, docs and reports', icon: <Pencil />, text: 'Write ' }
 ]
 
 const KIND_ICON: Record<ProactiveItem['kind'], ReactNode> = {
@@ -75,7 +80,9 @@ function EmptyState() {
   const first = settings.userName?.trim().split(/\s+/)[0]
   const mascotOn = settings.proactive?.mascot !== false
   const mood = useAgentMood()
-  const { items, greeting, loading, refresh } = useProactive()
+  const { items, greeting: brief, source, loading, refresh } = useProactive()
+  // The local fallback greeting only repeats the heading; a real brief from DeepSeek says more.
+  const greeting = source === 'deepseek' ? brief : undefined
   const [poke, setPoke] = useState<number | null>(null)
   const line = privateMode ? 'It isn’t saved to history, and nothing goes to memory.' : poke !== null ? POKES[poke % POKES.length] : homeLine(items, greeting, mood)
   useEffect(() => {
@@ -88,41 +95,75 @@ function EmptyState() {
     if (item.threadId) setActive(item.threadId)
     else if (item.prompt) void sendPrompt(item.prompt)
   }
-  const chips = CHIPS.filter((c) => !c.project || settings.workspace)
+  const cards = CARDS.filter((c) => !c.project || settings.workspace).slice(0, 6)
   const shown = privateMode ? [] : items.slice(0, 3)
+  const toast = useApp((s) => s.toast)
+  const pick = (c: (typeof CARDS)[number]) => {
+    if (c.project) return void sendPrompt(c.text)
+    if (c.screen) return void shareScreen(c.text).catch((e) => toast({ title: 'Couldn’t capture your screen', description: String(e?.message ?? e), tone: 'danger' }))
+    prefill(c.text)
+  }
 
   return (
-    <div className="scroll-thin flex h-full overflow-y-auto">
-      <div className="m-auto w-full max-w-[740px] px-8 pt-8 pb-[12vh]">
+    <div className="scroll-thin relative flex h-full overflow-y-auto">
+      <div className="home-aurora" aria-hidden />
+      <div className="relative m-auto w-full max-w-[780px] px-8 pt-10 pb-[10vh]">
         <div className="flex flex-col items-center text-center">
           {mascotOn ? (
             <Mascot size={84} mood={privateMode ? 'sleepy' : mood} onPoke={() => setPoke((p) => (p === null ? Math.floor(Math.random() * POKES.length) : p + 1))} />
           ) : (
             <Logo size={44} />
           )}
-          <h1 className="mt-4 text-[32px] leading-tight font-semibold tracking-[-0.035em]">{privateMode ? 'Private chat' : hello(first)}</h1>
-          <p key={line} className="fade-line mt-1.5 max-w-[520px] text-[14.5px] leading-relaxed text-muted-foreground">
+          {ready.length > 0 && !privateMode && (
+            <button
+              onClick={() => openSettings('agents')}
+              className="mt-4 inline-flex h-7 items-center gap-2 rounded-full border bg-card/70 pr-3 pl-1.5 text-[12px] text-muted-foreground backdrop-blur transition-colors hover:text-foreground"
+              title="Agents ready to work"
+            >
+              <span className="flex -space-x-1.5">
+                {ready.slice(0, 4).map((id) => (
+                  <span key={id} className="flex size-5 items-center justify-center rounded-full border border-background bg-card">
+                    <ProviderIcon id={id} size={12} />
+                  </span>
+                ))}
+              </span>
+              <span className="size-1.5 rounded-full bg-success" />
+              {ready.length === 1 ? `${PROVIDERS[ready[0]].name} ready` : `${ready.length} agents ready`}
+            </button>
+          )}
+          <h1 className="home-title mt-4 text-[40px] leading-[1.05] font-semibold tracking-[-0.04em]">{privateMode ? 'Private chat' : hello(first)}</h1>
+          <p key={line} className="fade-line mt-2.5 max-w-[540px] text-[15px] leading-relaxed text-muted-foreground">
             {line}
           </p>
         </div>
 
-        <div className={cn('mt-7', privateMode && 'private-composer')}>
+        <div className={cn('mt-8', privateMode && 'private-composer')}>
           <Composer autoFocus placeholder={privateMode ? 'Ask privately' : 'What do you want to get done?'} />
         </div>
 
-        <div className="mt-3.5 flex flex-wrap justify-center gap-2">
-          {chips.map((c) => (
-            <button
-              key={c.label}
-              onClick={() => (c.project ? void sendPrompt(c.text) : prefill(c.text))}
-              disabled={c.project && ready.length === 0}
-              className="inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground"
-            >
-              {c.icon}
-              {c.label}
-            </button>
-          ))}
-        </div>
+        {!privateMode && (
+          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {cards.map((c, i) => (
+              <button
+                key={c.label}
+                onClick={() => pick(c)}
+                disabled={c.project && ready.length === 0}
+                style={{ animationDelay: `${i * 40}ms` }}
+                className="home-card rise-in group relative flex flex-col items-start gap-2.5 rounded-2xl border bg-card/80 p-3.5 text-left backdrop-blur transition-all disabled:opacity-50"
+              >
+                <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/75 transition-colors group-hover:bg-foreground group-hover:text-background [&_svg]:size-4">{c.icon}</span>
+                <span className="min-w-0">
+                  <span className="block text-[13.5px] font-semibold">{c.label}</span>
+                  <span className="mt-0.5 block text-[12.5px] leading-snug text-muted-foreground">{c.detail}</span>
+                </span>
+                {c.fresh && (
+                  <span className="absolute top-3.5 right-3.5 rounded-full bg-ping/12 px-1.5 py-px text-[10px] font-semibold tracking-wide text-ping uppercase transition-opacity group-hover:opacity-0">New</span>
+                )}
+                <ArrowRight className="absolute top-4 right-3.5 size-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
+              </button>
+            ))}
+          </div>
+        )}
 
         {ready.length === 0 && (
           <div className="mt-5 flex justify-center">
@@ -133,9 +174,9 @@ function EmptyState() {
         )}
 
         {shown.length > 0 && (
-          <section className="mx-auto mt-10 max-w-[620px]">
+          <section className="mx-auto mt-9">
             <div className="mb-1 flex items-center gap-2 px-3">
-              <h2 className="text-[12.5px] font-medium text-muted-foreground">For you</h2>
+              <h2 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">For you</h2>
               <div className="flex-1" />
               <button
                 onClick={refresh}
@@ -152,7 +193,7 @@ function EmptyState() {
                 onClick={() => open(item)}
                 disabled={!item.threadId && ready.length === 0}
                 style={{ animationDelay: `${i * 50}ms` }}
-                className="rise-in group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:opacity-50"
+                className="rise-in group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 disabled:opacity-50"
               >
                 <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4', item.kind === 'attention' && 'bg-warning/12 text-warning')}>
                   {KIND_ICON[item.kind]}
@@ -318,7 +359,7 @@ export function ChatView() {
         </Button>
       )}
 
-      <div className="relative shrink-0 border-t border-border/60 px-6 pt-3 pb-3">
+      <div className="relative shrink-0 px-6 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:from-background before:to-transparent">
         <div className={cn('relative mx-auto w-full', wide ? 'max-w-[1040px]' : 'max-w-[860px]')}>
           <Composer runningId={running?.runId} placeholder={bot ? `Message ${bot.name}` : 'Ask a follow-up'} />
         </div>

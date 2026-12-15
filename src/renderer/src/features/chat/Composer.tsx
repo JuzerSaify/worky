@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, BookMarked, Robot, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
+import { ArrowUp, BookMarked, Monitor, Robot, FileImage as ImageIcon, FileText, LoaderCircle, Paperclip, Plug, Plus, Square, X } from '@/components/icons'
 import { COMMANDS, composerTrigger, matchCommands } from '@shared/composer'
 import type { Attachment } from '@shared/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -12,6 +12,7 @@ import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { cn } from '@/lib/utils'
 import { cancelRun, sendPrompt } from '@/lib/run'
+import { shareScreen } from '@/store/computer'
 
 type PickItem =
   | { kind: 'file'; path: string; name: string }
@@ -135,6 +136,17 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
     }
     window.addEventListener('worky:prefill', onPrefill)
     return () => window.removeEventListener('worky:prefill', onPrefill)
+  }, [])
+  // Share screen (here, on the home screen or in the Screen tab) drops a screenshot in.
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const { attachments, text: say } = (e as CustomEvent<{ attachments: Attachment[]; text?: string }>).detail ?? { attachments: [] }
+      setAtts((cur) => [...cur, ...attachments.filter((a) => !cur.some((c) => c.path === a.path))].slice(0, 20))
+      if (say) setText((t) => (t.trim() ? t : say))
+      requestAnimationFrame(() => ref.current?.focus())
+    }
+    window.addEventListener('worky:attach', onAttach)
+    return () => window.removeEventListener('worky:attach', onAttach)
   }, [])
   const card = useRef<HTMLDivElement>(null)
   const root = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.workspace : null)) ?? useApp.getState().settings?.workspace ?? null
@@ -299,7 +311,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
         else void addImageFiles(dropped.filter((f) => f.type.startsWith('image/')))
       }}
       className={cn(
-        'composer-card relative rounded-[24px] border border-border bg-card transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
+        'composer-card relative rounded-[26px] border border-border bg-card shadow-composer transition-[box-shadow,border-color] duration-200 focus-within:border-foreground/25 dark:border-white/[0.09]',
         dragging && 'border-foreground/40 ring-4 ring-foreground/5'
       )}
     >
@@ -343,34 +355,6 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
           hint={trigger.kind === 'file' ? (root ? (trigger.query ? `No files match “${trigger.query}”` : 'Looking for files…') : 'Open a project to mention its files') : undefined}
         />
       )}
-      <div className="flex items-end gap-1 p-1.5">
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-full bg-muted text-foreground/70 hover:bg-accent hover:text-foreground" aria-label="Add files and connectors">
-                  <Plus className="size-[18px]" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>Add files and connectors</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
-            <DropdownMenuItem onSelect={async () => void addFiles(await window.worky.dialog.pickFiles(root))}>
-              <Paperclip /> Add photos & files
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openSettings('connectors')}>
-              <Plug /> Connectors
-              <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openSettings('skills')}>
-              <BookMarked /> Skills
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
-              <Robot /> Make a bot for this
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       <textarea
         id="worky-composer"
         ref={ref}
@@ -420,8 +404,59 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
           }
         }}
         placeholder={runningId ? 'Add a follow-up' : placeholder}
-        className="scroll-thin block max-h-[240px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-[22px] outline-none placeholder:text-muted-foreground/75"
+        className="scroll-thin block max-h-[260px] min-h-[46px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-[23px] outline-none placeholder:text-muted-foreground/70"
       />
+      <div className="flex items-center gap-1 px-2 pb-2">
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-full bg-muted text-foreground/70 hover:bg-accent hover:text-foreground" aria-label="Add files and connectors">
+                  <Plus className="size-[18px]" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Add files and connectors</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
+            <DropdownMenuItem onSelect={async () => void addFiles(await window.worky.dialog.pickFiles(root))}>
+              <Paperclip /> Add photos & files
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                void shareScreen().catch((err) => toast({ title: 'Couldn’t capture your screen', description: String((err as Error)?.message ?? err), tone: 'danger' }))
+              }
+            >
+              <Monitor /> Share my screen
+              <span className="ml-auto text-[12px] text-muted-foreground">Screenshot</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('connectors')}>
+              <Plug /> Connectors
+              <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{connected ? `${connected} on` : 'Set up'}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('skills')}>
+              <BookMarked /> Skills
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => useApp.getState().setBotDialog({})}>
+              <Robot /> Make a bot for this
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 shrink-0 rounded-full text-foreground/65 hover:bg-accent hover:text-foreground"
+              aria-label="Share my screen"
+              onClick={() => void shareScreen().catch((err) => toast({ title: 'Couldn’t capture your screen', description: String((err as Error)?.message ?? err), tone: 'danger' }))}
+            >
+              <Monitor className="size-[18px]" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Share my screen: attach a screenshot to ask about</TooltipContent>
+        </Tooltip>
+        <div className="flex-1" />
         <ModePicker />
         {runningId && hasInput && (
           <Tooltip>

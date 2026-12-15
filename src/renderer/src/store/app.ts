@@ -3,8 +3,8 @@ import { useThreads } from './threads'
 import { toast as sonner } from 'sonner'
 import type { DoctorReport, ModelOption, ProviderId, ProviderModels, ProviderStatus, Settings, UpdateState } from '@shared/types'
 
-export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser'
-export type SettingsSection = 'general' | 'preferences' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'about'
+export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser' | 'screen'
+export type SettingsSection = 'general' | 'preferences' | 'agents' | 'connectors' | 'usage' | 'models' | 'local' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'about'
 
 interface Toast {
   id: string
@@ -87,7 +87,7 @@ interface AppState {
 
 const LAYOUT_KEY = 'worky.layout.v1'
 
-const TABS: PanelTab[] = ['agent', 'browser', 'files', 'artifacts']
+const TABS: PanelTab[] = ['agent', 'browser', 'screen', 'files', 'artifacts']
 
 function readLayout(): { sidebarOpen: boolean; panelOpen: boolean; panelWidth: number; panelTabs: PanelTab[]; panelTab: PanelTab } {
   try {

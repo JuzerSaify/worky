@@ -18,6 +18,8 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 - **Bots that keep working.** A bot is an agent that stays: a name and face, standing instructions, its agent and project, one ongoing chat, and an optional schedule (hourly, daily, weekdays or weekly). Start from a template like Morning brief or Code reviewer, make your own, or turn any chat into a bot.
 - **See who's working.** Click a chat's name for its About panel: the bot or model, its status, plan, recent runs, the files it changed, the apps it used and what it cost.
 - **A companion, not just a chat box.** Worky's mascot, a small ink character drawn in code, greets you, follows your pointer and shows what your agents are doing, and every bot gets its own version of it; the home screen suggests what's worth doing next, with a daily brief when DeepSeek is set up. Private chats aren't saved and never touch memory.
+- **Computer use with live screen understanding.** Ask Worky to do something in a desktop app ("open Notepad and write a to-do list", "switch to Excel and sort column B") and an agent that can see takes over your screen: it looks, reads the window's controls, then clicks, types, scrolls, drags, presses shortcuts and opens apps. Screenshots are only sent when the screen has changed, `computer_zoom` reads small text at full resolution, and on Windows `computer_snapshot` lists the active window's controls (UI Automation) with exact positions. Worky asks once per chat, shows a glowing edge, the agent's cursor and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and pauses for your OK before a click on Buy, Pay, Send or Delete. Works on Windows, macOS (grant Accessibility and Screen Recording) and Linux X11 (needs `xdotool` and `wmctrl`).
+- **The Screen tab.** Watch your screen live in the workspace panel, see the last frame the agent saw and every step it took, or share a screenshot into the chat with **Ask about my screen**.
 - **A super-agent that routes every task.** Worky reads each request, works out what kind of task it is (coding, debugging, architecture, research, browser, writing, files) and how hard it is, then sends it to the best agent you have installed at the right reasoning effort. You can also pick a mode (Auto, Fast, Expert or Heavy) and an agent yourself in the composer.
 - **Uses your existing plans.** Worky drives the official CLIs — `claude`, `codex`, `agy` and `opencode` — using the sessions you’re already signed in to. No API keys for them, no proxy, nothing leaves your machine except what those CLIs already send. DeepSeek is the one exception: it runs inside Worky with your own API key, kept encrypted in the system keychain.
 - **Browser tasks that happen in the browser.** "Play lofi on YouTube", "order on Swiggy", "add the mug to my cart": Worky recognises them, gives them to an agent that can drive the Worky browser, and has it do every step there (Claude Code doesn't get WebFetch/WebSearch for these, so it can't quietly do the work off-screen). Codex runs Worky's tools instead of cancelling them (`codex exec` cancels MCP calls that would need an approval prompt it can't show). When a page needs a sign-in, a captcha or your details, the agent hands you the browser with a card in the chat and carries on when you press Continue; your sign-in stays in the Worky browser.
@@ -61,6 +63,10 @@ Powered by the Claude Code, Codex, Antigravity and OpenCode subscriptions you al
 - **Built for first launch.** A guided onboarding detects your installed agents, shows install commands for the missing ones, and sets sensible defaults.
 
 <table>
+<tr>
+<td><img src="docs/screenshots/chat.png" alt="A chat where an agent used the computer" /></td>
+<td><img src="docs/screenshots/screen.png" alt="Screen tab" /></td>
+</tr>
 <tr>
 <td><img src="docs/screenshots/browser.png" alt="Agent browser with live cursor" /></td>
 <td><img src="docs/screenshots/files.png" alt="Files panel" /></td>

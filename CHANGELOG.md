@@ -2,6 +2,33 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.0
+
+### Worky can use your computer
+- **Agents see your screen and work in your apps.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B", and Auto gives the task to an agent that can see. It looks at the screen, reads the window's buttons and fields, then clicks, types, scrolls, presses shortcuts, drags, and opens or switches apps, like a person at the keyboard. It runs on Windows, macOS and Linux (Linux needs `xdotool` and `wmctrl`).
+- **Live screen understanding.** Each look sends a fresh screenshot only when something on screen has changed, so the agent never pays for the same picture twice. It can zoom into any part at full resolution to read small text, and on Windows it also gets a list of the active window's controls with their exact positions, so it clicks the right thing the first time.
+- **You stay in control.** Worky asks once per chat before an agent may use your computer. While it does, a glowing edge and the agent's own cursor show on screen, with a **Stop** button. **Ctrl+Alt+Esc** (⌘⇧Esc on a Mac) stops it from anywhere. Clicks on buttons such as Buy, Pay, Send or Delete wait for your OK. Worky steps aside while the agent works and comes back when it's done. Turn any of this off in Settings → Computer use.
+
+### The Screen tab
+- A new **Screen** tab in the workspace panel shows your screen live, what the agent saw last, and each step it took, with a Stop button while it works. It opens on its own when an agent starts using your computer.
+- **Ask about my screen.** One click shares a screenshot of your screen with the chat, so you can ask "what's wrong with this error?" or "summarise this page". It's also in the message box (the screen button and the + menu) and in the sidebar.
+
+### A new look
+- **A new home.** A soft glow behind a bigger heading, the agents that are ready to work, and quick-start cards for Use my computer, Ask about my screen, Research, Browse, Build, Review code and Write.
+- **A roomier message box.** The text sits on its own line with the controls underneath: + and screen share on the left, the mode menu and send on the right. A soft focus ring shows when you type.
+- **A tidier sidebar.** Bots, Screen (marked "Live" while an agent uses your computer) and Connected apps sit at the top, a clear "Recent" list follows, and your profile shows how many agents are connected, with Settings one click away.
+- **Smoother chats.** The message box floats over a gentle fade instead of a hard line.
+
+### Smarter agents
+- **A playbook for each kind of work.** Debugging starts from the root cause and ends with a test that would have caught it, architecture work weighs the trade-offs first, research cites its sources, and hard coding work ends with the agent reviewing its own changes.
+- **Better routing.** Desktop tasks go only to agents that can see images and use Worky's tools, and a request that also needs the web gets both the browser and the computer. Words like "teams" or "word" no longer make a task look like a desktop job unless you ask to open or switch to an app.
+
+### Fixes
+- The home screen no longer shows "Good morning." twice.
+- No more extra space before the "·" in the line under a reply.
+- The + in the workspace panel shows again while a tab is still left to open.
+- Several agents asking to use the computer at the same time get one approval card, not one each.
+
 ## 0.8.0
 
 ### Who you're talking to

@@ -19,6 +19,7 @@ function merge(raw: Partial<Settings>): Settings {
     ...raw,
     providers,
     memory: { ...DEFAULT_SETTINGS.memory, ...(raw.memory ?? {}) },
+    computerUse: { ...DEFAULT_SETTINGS.computerUse, ...(raw.computerUse ?? {}) },
     skills: { ...DEFAULT_SETTINGS.skills, ...(raw.skills ?? {}) },
     local: { ...DEFAULT_SETTINGS.local, ...(raw.local ?? {}) },
     prefs: { ...DEFAULT_SETTINGS.prefs, ...(raw.prefs ?? {}) },

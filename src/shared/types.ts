@@ -58,6 +58,8 @@ export interface Settings {
   projects: Record<string, ProjectSettings>
   /** Worky memory: facts agents carry between chats. */
   memory: { enabled: boolean; autoSave: boolean }
+  /** Computer use: agents see the screen and use the mouse and keyboard (asks once per chat). */
+  computerUse: { enabled: boolean; stepAside: boolean; confirmRisky: boolean }
   /** Share the agent skills Worky finds with every agent. */
   skills: { share: boolean; disabled: string[] }
   /** Local model servers (Ollama, LM Studio). */
@@ -217,13 +219,15 @@ export interface RunPlan {
   category: TaskCategory
   reason: string
   browserTools: boolean
+  /** The agent may see the screen and use the mouse and keyboard (computer_* tools). */
+  computerUse?: boolean
   /** The model runs on this computer (Ollama or LM Studio), not the agent's cloud. */
   local?: 'ollama' | 'lmstudio'
   /** Auto chose this model for the task (not your setting); a refusal falls back to the default. */
   autoModel?: boolean
 }
 
-export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'writing' | 'files'
+export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'computer' | 'writing' | 'files'
 
 export interface RunRequest {
   runId: string
@@ -240,7 +244,7 @@ export interface RunRequest {
   /** Provider used for the previous turn in this thread (for continuity). */
   lastProvider?: ProviderId
   /** How the previous turn in this chat ran, so a short follow-up keeps its task type and effort. */
-  lastPlan?: { category: TaskCategory; effort: EffortLevel; browserTools: boolean }
+  lastPlan?: { category: TaskCategory; effort: EffortLevel; browserTools: boolean; computerUse?: boolean }
   /** Actions the user chose to always allow in this chat, as Claude Code permission rules. */
   allowRules?: string[]
   /**
@@ -299,7 +303,7 @@ export interface ApprovalRequest {
   /** The agent tool, e.g. "Bash", "Write", "WebFetch", "mcp__github__create_issue". */
   tool: string
   /** 'handoff': the agent hands the browser to the person (a sign-in, a captcha, a choice) and waits. */
-  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'other'
+  kind: 'command' | 'edit' | 'web' | 'mcp' | 'browser' | 'handoff' | 'computer' | 'other'
   /** Short sentence: "Run a command", "Edit config.json". */
   title: string
   /** The command, path, URL or arguments, shown in a code box. */
@@ -432,6 +436,7 @@ export const DEFAULT_SETTINGS: Settings = {
   proactive: { enabled: true, brief: true, mascot: true },
   local: { enabled: true, ollamaUrl: 'http://127.0.0.1:11434', lmstudioUrl: 'http://127.0.0.1:1234', quickModel: '' },
   browserTools: true,
+  computerUse: { enabled: true, stepAside: true, confirmRisky: true },
   autoFallback: true,
   checkpoints: true,
   approvals: true,
@@ -447,4 +452,23 @@ export const DEFAULT_SETTINGS: Settings = {
     opencode: { enabled: true, model: '', binPath: '' },
     deepseek: { enabled: true, model: '', binPath: '' }
   }
+}
+
+/** One step an agent took on the user's computer, for the Screen tab. */
+export interface ComputerActivity {
+  runId: string
+  agent: string
+  text: string
+  at: number
+  /** A small JPEG of the screen after the step. */
+  thumb?: string
+}
+
+export interface ComputerState {
+  active: boolean
+  runId?: string
+  agent?: string
+  /** The shortcut that takes back control. */
+  hotkey: string
+  steps: number
 }

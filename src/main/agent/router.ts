@@ -1,4 +1,5 @@
 import { EFFORT_META, PROVIDERS, clampEffort } from '@shared/providers'
+import { wantsComputer } from '@shared/computer'
 import type { EffortLevel, ProviderId, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
 
 /**
@@ -25,7 +26,7 @@ const FOLLOW_UP =
 
 export function isFollowUp(prompt: string, cls: Pick<Classification, 'fallback' | 'category'>): boolean {
   const p = prompt.trim()
-  if (p.length > 200 || cls.category === 'browser' || cls.category === 'architecture') return false
+  if (p.length > 200 || cls.category === 'browser' || cls.category === 'computer' || cls.category === 'architecture') return false
   return cls.fallback || FOLLOW_UP.test(p)
 }
 
@@ -66,7 +67,8 @@ export function classify(prompt: string, mode: WorkMode): Classification {
   // "Refactor this function" is everyday code; architecture means the whole system.
   const smallScope = /\b(this|the|a|one|my) (function|method|file|component|class|hook|line|test|loop|query|module)\b/i.test(p)
   const bigScope = /\b(architect(ure)?|system design|monorepo|scal(e|ability)|across the|entire|whole|from scratch|migrat(e|ion))\b/i.test(p)
-  if (has('url') || has('browser') || (has('site') && has('act') && !has('debug'))) category = 'browser'
+  if (wantsComputer(p)) category = 'computer'
+  else if (has('url') || has('browser') || (has('site') && has('act') && !has('debug'))) category = 'browser'
   else if (has('architecture') && (bigScope || !smallScope)) category = 'architecture'
   else if (has('debug') && (has('code') || mode === 'code')) category = 'debug'
   else if (has('code')) category = 'code'
@@ -84,6 +86,7 @@ export function classify(prompt: string, mode: WorkMode): Classification {
     files: 2,
     research: 3,
     browser: 3,
+    computer: 4,
     code: 3,
     debug: 4,
     architecture: 6
@@ -134,6 +137,8 @@ const RANKING: Record<TaskCategory, ProviderId[]> = {
   architecture: ['claude', 'codex', 'agy', 'opencode', 'deepseek'],
   research: ['agy', 'claude', 'deepseek', 'codex', 'opencode'],
   browser: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
+  // Computer use needs an agent that can call Worky's tools and see screenshots.
+  computer: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
   writing: ['claude', 'deepseek', 'agy', 'codex', 'opencode'],
   files: ['claude', 'codex', 'opencode', 'deepseek', 'agy'],
   quick: ['deepseek', 'agy', 'claude', 'codex', 'opencode']
@@ -145,6 +150,7 @@ const WHY: Record<TaskCategory, string> = {
   architecture: 'best at large-scale design and refactors',
   research: 'fast with very large context',
   browser: 'can drive the Worky browser',
+  computer: 'can see your screen and use the mouse and keyboard',
   writing: 'excellent long-form writing',
   files: 'reliable with file and document work',
   quick: 'quickest for short answers'
@@ -157,12 +163,20 @@ const CATEGORY_LABEL: Record<TaskCategory, string> = {
   architecture: 'Architecture task',
   research: 'Research task',
   browser: 'Browser task',
+  computer: 'Computer task',
   writing: 'Writing task',
   files: 'Files & documents'
 }
 
 /** Agents whose models can't look at images. */
 const NO_VISION: ProviderId[] = ['deepseek']
+
+/** Agents that can do this kind of work at all: the browser needs Worky's tools; the computer needs them and eyes. */
+export function canDo(p: ProviderId, category: TaskCategory): boolean {
+  if (category === 'browser') return PROVIDERS[p].supportsBrowserTools
+  if (category === 'computer') return PROVIDERS[p].supportsBrowserTools && !NO_VISION.includes(p)
+  return true
+}
 
 /**
  * The model Auto picks inside an agent, or undefined for the agent's own default. Only for agents
@@ -233,20 +247,23 @@ export function planRun(
 
   let provider: ProviderId
   let why: string
-  // Antigravity can't drive the Worky browser yet, so a browser task needs one of the others.
-  const browserPool = cls.category === 'browser' ? pool.filter((p) => PROVIDERS[p].supportsBrowserTools) : []
-  if (requested !== 'auto' && pool.includes(requested) && !(browserPool.length && !PROVIDERS[requested].supportsBrowserTools)) {
+  // Antigravity can't drive the Worky browser yet, and computer use also needs a model that sees
+  // screenshots, so those tasks go to an agent that can do them.
+  const special = cls.category === 'browser' || cls.category === 'computer'
+  const capablePool = special ? pool.filter((p) => canDo(p, cls.category)) : []
+  if (requested !== 'auto' && pool.includes(requested) && !(capablePool.length && !canDo(requested, cls.category))) {
     provider = requested
     why = 'your pick'
-  } else if (requested !== 'auto' && pool.includes(requested) && browserPool.length) {
-    const heatOk = browserPool.filter((p) => (needs.pressure?.(p) ?? 0) < HOT)
-    provider = rankProviders('browser', heatOk.length ? heatOk : browserPool)[0] ?? browserPool[0]
-    why = `${PROVIDERS[requested].name} can't use the Worky browser, so ${PROVIDERS[provider].name} is doing this one`
-  } else if (req.lastProvider && autoPool.includes(req.lastProvider) && !(cls.category === 'browser' && !PROVIDERS[req.lastProvider].supportsBrowserTools)) {
+  } else if (requested !== 'auto' && pool.includes(requested) && capablePool.length) {
+    const heatOk = capablePool.filter((p) => (needs.pressure?.(p) ?? 0) < HOT)
+    provider = rankProviders(cls.category, heatOk.length ? heatOk : capablePool)[0] ?? capablePool[0]
+    why = `${PROVIDERS[requested].name} can't ${cls.category === 'computer' ? 'use your computer' : 'use the Worky browser'}, so ${PROVIDERS[provider].name} is doing this one`
+  } else if (req.lastProvider && autoPool.includes(req.lastProvider) && !(special && !canDo(req.lastProvider, cls.category))) {
     provider = req.lastProvider
     why = 'continuing the same conversation'
   } else {
-    const ranked = rankProviders(cls.category, autoPool)
+    const capableAuto = special ? autoPool.filter((p) => canDo(p, cls.category)) : autoPool
+    const ranked = rankProviders(cls.category, capableAuto.length ? capableAuto : autoPool)
     // Agents that just failed at this kind of work go to the back of the line.
     const fresh = needs.failed ? ranked.filter((p) => !needs.failed!(p, cls.category)) : ranked
     provider = fresh[0] ?? ranked[0] ?? autoPool[0]
@@ -269,6 +286,8 @@ export function planRun(
     (followUp && prev?.browserTools === true) ||
     cls.category === 'browser' ||
     cls.category === 'research' ||
+    // A desktop task often ends in a web page; the browser tools are quicker there.
+    (cls.category === 'computer' && (RX.url.test(req.prompt) || /\b(web|site|browser|url|online|search)\b/i.test(req.prompt))) ||
     RX.site.test(req.prompt) ||
     /\b(browser|web|website|site|page|url|localhost|preview|screenshot|ui|online|search the)\b/i.test(req.prompt)
   let model = settings.providers[provider].model || undefined
@@ -302,6 +321,8 @@ export function planRun(
     why = `answered on your computer with ${needs.local!.label}`
   }
   const browserTools = settings.browserTools && PROVIDERS[provider].supportsBrowserTools && needsBrowser
+  const computerUse =
+    settings.computerUse?.enabled !== false && canDo(provider, 'computer') && (cls.category === 'computer' || (followUp && prev?.computerUse === true))
 
   const extra = cls.signals.filter((s) => s !== cls.category)
   const effortLabel = EFFORT_META[effort].label
@@ -313,6 +334,7 @@ export function planRun(
     model,
     category: cls.category,
     browserTools,
+    ...(computerUse ? { computerUse } : {}),
     ...(autoModel ? { autoModel } : {}),
     reason: `${CATEGORY_LABEL[cls.category]} → ${PROVIDERS[provider].name} · ${why}. ${effortWhy}.`
   }

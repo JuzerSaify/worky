@@ -1,4 +1,4 @@
-import { Ban, Check, Clock, FilePen, Globe, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from '@/components/icons'
+import { Ban, Check, Clock, FilePen, Globe, Monitor, MousePointerClick, Plug, ShieldQuestion, SquareTerminal } from '@/components/icons'
 import { useState } from 'react'
 import type { ApprovalRequest } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ const KIND_ICON: Record<ApprovalRequest['kind'], React.ReactNode> = {
   mcp: <Plug />,
   browser: <MousePointerClick />,
   handoff: <Globe />,
+  computer: <Monitor />,
   other: <ShieldQuestion />
 }
 

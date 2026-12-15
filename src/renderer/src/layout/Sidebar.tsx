@@ -28,6 +28,7 @@ import {
   Palette
 } from '@/components/icons'
 import { PROVIDER_IDS, type ProviderId, type ThemePref } from '@shared/types'
+import { useComputer } from '@/store/computer'
 import { useApp } from '@/store/app'
 import { activeRunFor, agentOf, lastPlanOf, useThreads, waitingOnUser, type Thread } from '@/store/threads'
 import { botList, scheduleLabel, useBots, type Bot } from '@/store/bots'
@@ -148,11 +149,17 @@ function FullSidebar() {
   const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
   const home = view === 'chat' && !activeId
   const setPalette = useApp((s) => s.setPalette)
+  const computerLive = useComputer((s) => s.state.active)
 
   return (
     <aside className="sidebar-in flex w-[300px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className={cn('drag flex h-14 shrink-0 items-center gap-2 pr-3', isMac ? 'pl-[84px]' : 'pl-4')}>
-        {!isMac && <span className="pl-1 text-[17px] font-semibold tracking-[-0.02em]">Worky</span>}
+        {!isMac && (
+          <span className="flex items-center gap-2 pl-0.5">
+            <Logo size={22} />
+            <span className="text-[16.5px] font-semibold tracking-[-0.02em]">Worky</span>
+          </span>
+        )}
         <div className="flex-1" />
         <RoundButton label="Search" kbd={hotkey('K')} onClick={() => setPalette(true)}>
           <Search />
@@ -173,8 +180,20 @@ function FullSidebar() {
         ))}
       </div>
 
+      <nav className="shrink-0 space-y-px px-3 pb-2" aria-label="Places">
+        <NavRow icon={<Robot />} label="Bots" active={view === 'bots'} onClick={() => useApp.getState().setView('bots')} />
+        <NavRow icon={<Monitor />} label="Screen" hint={computerLive ? 'Live' : undefined} onClick={() => useApp.getState().setPanel(true, 'screen')} />
+        <NavRow icon={<Plug />} label="Connected apps" onClick={() => useApp.getState().setConnectorsOpen(true)} />
+      </nav>
+
       <div className="scroll-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-        {rows.length === 0 && <p className="px-2.5 py-2 text-[13px] leading-relaxed text-muted-foreground">Your chats and bots show up here.</p>}
+        {rows.length > 0 && <h2 className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Recent</h2>}
+        {rows.length === 0 && (
+          <div className="mx-1 mt-2 rounded-2xl border border-dashed px-4 py-5 text-center">
+            <p className="text-[13px] font-medium">No chats yet</p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">Your chats and bots show up here. Start with a task on the right.</p>
+          </div>
+        )}
         {rows.map((r) =>
           r.kind === 'bot' ? <BotRow key={r.bot.id} bot={r.bot} active={view === 'chat' && activeBot === r.bot.id} /> : <ChatRow key={r.id} row={r} active={view === 'chat' && r.id === activeId} />
         )}
@@ -639,6 +658,28 @@ function UpdateRow() {
   )
 }
 
+/** A place in the app: Bots, the Screen, connected apps. */
+function NavRow({ icon, label, hint, active, onClick }: { icon: React.ReactNode; label: string; hint?: string; active?: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'flex h-9 w-full items-center gap-3 rounded-xl px-2.5 text-left text-[13.5px] text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground [&_svg]:size-[17px] [&_svg]:text-muted-foreground',
+        active && 'bg-sidebar-accent font-medium text-sidebar-foreground'
+      )}
+    >
+      {icon}
+      <span className="flex-1 truncate">{label}</span>
+      {hint && (
+        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-ping">
+          <span className="size-1.5 animate-pulse rounded-full bg-ping" />
+          {hint}
+        </span>
+      )}
+    </button>
+  )
+}
+
 function ProfileMenu({ full }: { full?: boolean }) {
   const settings = useApp((s) => s.settings)!
   const providers = useApp((s) => s.providers)
@@ -658,7 +699,11 @@ function ProfileMenu({ full }: { full?: boolean }) {
             className="flex w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-sidebar-accent"
           >
             <UserAvatar name={name} className="size-8" />
-            <span className="min-w-0 flex-1 truncate text-[14px]">{name}</span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-[14px] font-medium">{name}</span>
+              <span className="block truncate text-[12px] text-muted-foreground">{agents}</span>
+            </span>
+            <Settings className="size-4 text-muted-foreground" />
           </button>
         ) : (
           <button aria-label={`${name}, ${agents}`} className="rounded-full p-0.5 outline-none hover:ring-2 hover:ring-sidebar-border focus-visible:ring-2 focus-visible:ring-ring/50">

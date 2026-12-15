@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, type WebContents } from 'electron'
 import { latestVersion, MANUAL_UPDATE, updateCli } from './providers/cliUpdates'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
@@ -16,7 +16,8 @@ import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { ToolBridge } from './bridge/server'
-import { activeRunCount, approvalsForRun, approveForRun, browserForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun } from './agent/runner'
+import { activeRunCount, approvalsForRun, approveForRun, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, providerForRun, sendForRun, startRun, threadForRun } from './agent/runner'
+import { ComputerController } from './computer/controller'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
 import { answerApproval, anyPendingApproval } from './agent/approvals'
@@ -49,9 +50,25 @@ function notifyApproval(runId: string, request: ApprovalRequest) {
   })
   n.show()
 }
+/** Computer use: the agent sees the screen and uses the mouse and keyboard, with the user's OK. */
+const computer = new ComputerController({
+  window: () => win,
+  enabled: () => getSettings().computerUse?.enabled !== false,
+  stepAside: () => getSettings().computerUse?.stepAside !== false,
+  confirmRisky: () => getSettings().computerUse?.confirmRisky !== false,
+  label: labelForRun,
+  threadFor: threadForRun,
+  confirm: (runId, request) => confirmForRun(runId, { ...request, kind: 'computer' }, (r) => notifyApproval(runId, r)),
+  stop: (runId) => void cancelRun(runId)
+})
+
+// End-to-end tests drive the controller directly.
+if (process.env.WORKY_E2E === '1') (globalThis as any).__workyComputer = computer
+
 const bridge = new ToolBridge(browser, {
   labelForRun,
   browserForRun,
+  computerForRun,
   approvalsForRun,
   approve: (runId, tool, input) => approveForRun(runId, tool, input, (request) => notifyApproval(runId, request)),
   async callWorkyTool(name, args, runId) {
@@ -87,7 +104,7 @@ const bridge = new ToolBridge(browser, {
     }
     return reply(`Unknown tool ${name}`, true)
   }
-})
+}, computer)
 
 const AGENT_PARTITION = 'persist:worky-agent'
 const isMac = process.platform === 'darwin'
@@ -332,6 +349,8 @@ function registerIpc() {
       req,
       (event) => {
         if (!sender.isDestroyed()) sender.send('agent:event', event)
+        // The run is over: give the computer back (overlay off, Worky restored).
+        if (event.type === 'done') computer.end(req.runId)
         // A long run that ends while Worky is in the background gets a desktop notification.
         if (event.type === 'done' && event.durationMs > 20_000 && event.status !== 'canceled') notifyFinished(req, event.status, labelForRun(req.runId))
       },
@@ -490,6 +509,18 @@ function registerIpc() {
 
   ipcMain.handle('browser:attach', (_e, id: number) => browser.attach(id))
 
+  ipcMain.handle('computer:status', () => computer.status())
+  ipcMain.handle('computer:state', () => computer.state())
+  ipcMain.handle('computer:stop', () => {
+    const s = computer.state()
+    if (s.runId) {
+      computer.end(s.runId)
+      void cancelRun(s.runId)
+    }
+  })
+  /** Share screen in the composer: a screenshot of the user's screen (Worky steps out of the frame), as an attachment. */
+  ipcMain.handle('computer:capture', async () => saveImage(new Uint8Array(await computer.captureForUser()), 'png'))
+
   // File-backed storage for renderer state (tasks can outgrow localStorage).
   const storeFile = (key: string) => join(app.getPath('userData'), 'store', key.replace(/[^\w.-]/g, '_') + '.json')
   ipcMain.handle('store:get', (_e, key: string) => {
@@ -543,6 +574,18 @@ if (!app.requestSingleInstanceLock()) {
     initUsage((snap) => win?.webContents.send('usage:changed', snap))
     initMemory((snap) => win?.webContents.send('memory:changed', snap))
     registerIpc()
+    // The Screen tab's live view: the app's own page may watch the primary screen; agent pages
+    // (their own session) never can.
+    session.defaultSession.setDisplayMediaRequestHandler((_req, callback) => {
+      void desktopCapturer
+        .getSources({ types: ['screen'] })
+        .then((sources) => {
+          const primary = String(screen.getPrimaryDisplay().id)
+          const src = sources.find((s) => s.display_id === primary) ?? sources[0]
+          callback(src ? { video: src } : {})
+        })
+        .catch(() => callback({}))
+    })
     await bridge.start()
     createWindow()
     void detectAll().then(() => setTimeout(() => void refreshLimits(), 3000))
@@ -553,6 +596,8 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    computer.dispose()
+    globalShortcut.unregisterAll()
     cancelAll()
     bridge.stop()
     shutdownConnectors()

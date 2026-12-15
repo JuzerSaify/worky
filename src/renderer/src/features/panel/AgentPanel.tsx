@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { FolderTree, Globe, Info, Layers, Plus, X } from '@/components/icons'
+import { FolderTree, Globe, Info, Layers, Monitor, Plus, X } from '@/components/icons'
 import { useApp, type PanelTab } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { useBots } from '@/store/bots'
@@ -11,10 +11,12 @@ import { AgentBrowser } from './AgentBrowser'
 import { FilesTab } from './FilesTab'
 import { ArtifactsTab } from '../artifacts/ArtifactsTab'
 import { AboutTab } from './AboutTab'
+import { ScreenTab } from './ScreenTab'
 
 const META: Record<PanelTab, { icon: ReactNode; label: string; hint: string }> = {
   agent: { icon: <Info />, label: 'About', hint: 'Who works here, what it did and what it cost' },
   browser: { icon: <Globe />, label: 'Browser', hint: 'The browser agents drive while you watch' },
+  screen: { icon: <Monitor />, label: 'Screen', hint: 'Your computer: live view and what agents did on it' },
   files: { icon: <FolderTree />, label: 'Files', hint: 'This project’s files and what agents changed' },
   artifacts: { icon: <Layers />, label: 'Artifacts', hint: 'Pages, apps, diagrams and docs agents made' }
 }
@@ -45,6 +47,7 @@ function useTabTitle(tab: PanelTab): string {
       return page.title || 'Browser'
     }
   }
+  if (tab === 'screen') return 'Screen'
   if (tab === 'files') return diff ? base(diff) : preview ? base(preview) : 'Files'
   return artifactTitle ?? 'Artifacts'
 }
@@ -182,7 +185,7 @@ export function AgentPanel() {
             <Tab key={t} tab={t} active={t === current} />
           ))}
         </nav>
-        {tabs.length < 4 && (
+        {tabs.length < Object.keys(META).length && (
           <OpenMenu
             trigger={
               <Button variant="ghost" size="icon-sm" className="no-drag shrink-0 text-muted-foreground" aria-label="Open a tab">
@@ -211,6 +214,11 @@ export function AgentPanel() {
         {current === 'artifacts' && (
           <div className="absolute inset-0">
             <ArtifactsTab />
+          </div>
+        )}
+        {current === 'screen' && (
+          <div className="absolute inset-0">
+            <ScreenTab />
           </div>
         )}
         {current === 'files' && (

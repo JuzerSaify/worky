@@ -101,7 +101,7 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       cwd: thread.workspace,
       sessions: thread.sessions,
       lastProvider: provider === 'auto' ? thread.lastProvider : undefined,
-      lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools } : undefined,
+      lastPlan: prev ? { category: prev.category, effort: prev.effort, browserTools: prev.browserTools, computerUse: prev.computerUse } : undefined,
       allowRules: thread.allowRules,
       history: historyFor(thread.messages),
       images: attachments.filter((a) => a.image).map((a) => a.path),

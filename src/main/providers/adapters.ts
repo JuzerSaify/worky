@@ -171,6 +171,22 @@ export function toolTitle(name: string, input: any): string {
       return short(i.key)
     case 'browser_scroll':
       return i.id != null ? `to #${i.id}` : short(i.direction ?? 'down')
+    case 'computer_open':
+      return short(i.target)
+    case 'computer_type':
+      return short(i.text)
+    case 'computer_key':
+      return short(i.keys)
+    case 'computer_focus':
+      return short(i.window)
+    case 'computer_click':
+    case 'computer_move':
+      return i.id != null ? `#${i.id}` : i.x != null ? `(${i.x}, ${i.y})` : ''
+    case 'computer_screenshot':
+    case 'computer_snapshot':
+    case 'computer_zoom':
+    case 'computer_wait':
+      return ''
     case 'worky_open_file':
       return short(i.path)
     case 'worky_notify':
@@ -184,6 +200,18 @@ export function toolTitle(name: string, input: any): string {
 }
 
 const WORKY_NAMES: Record<string, string> = {
+  computer_screenshot: 'Look at the screen',
+  computer_zoom: 'Zoom in on the screen',
+  computer_snapshot: 'Read window controls',
+  computer_click: 'Click on screen',
+  computer_move: 'Move the mouse',
+  computer_drag: 'Drag',
+  computer_type: 'Type on screen',
+  computer_key: 'Press keys',
+  computer_scroll: 'Scroll on screen',
+  computer_open: 'Open',
+  computer_focus: 'Switch window',
+  computer_wait: 'Wait',
   browser_search: 'Search the web',
   browser_navigate: 'Open page',
   browser_snapshot: 'Inspect page',

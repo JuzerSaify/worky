@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { annotate, BROWSER_TOOLS, type BrowserController, type ToolDef, type ToolResult } from '../browser/controller'
+import { COMPUTER_READ_ONLY, COMPUTER_TOOLS } from '../computer/tools'
+import type { ComputerController } from '../computer/controller'
 
 /** App-level tools every MCP-capable agent gets, browser task or not. */
 export const WORKY_TOOLS: ToolDef[] = [
@@ -68,6 +70,8 @@ export interface BridgeHooks {
   labelForRun(runId: string): string
   /** Whether this run's task needs the browser tools. */
   browserForRun(runId: string): boolean
+  /** Whether this run may use the computer (screen, mouse and keyboard). */
+  computerForRun(runId: string): boolean
   /** Handles worky_* tools. */
   callWorkyTool(name: string, args: any, runId: string): Promise<ToolResult>
   /** Whether this run routes permission prompts through Worky. */
@@ -87,7 +91,8 @@ export class ToolBridge {
 
   constructor(
     private browser: BrowserController,
-    private hooks: BridgeHooks
+    private hooks: BridgeHooks,
+    private computer?: ComputerController
   ) {}
 
   async start(): Promise<void> {
@@ -101,7 +106,10 @@ export class ToolBridge {
       try {
         if (req.method === 'GET' && req.url === '/tools') {
           // Annotated, so agents that gate tools (Codex) run the read-only ones without asking.
-          const tools = annotate([...(this.hooks.browserForRun(runId) ? BROWSER_TOOLS : []), ...WORKY_TOOLS, ...(this.hooks.approvalsForRun(runId) ? [APPROVE_TOOL] : [])])
+          const computer = this.computer && this.hooks.computerForRun(runId)
+            ? COMPUTER_TOOLS.map((t) => ({ ...t, annotations: COMPUTER_READ_ONLY.has(t.name) ? { readOnlyHint: true } : { readOnlyHint: false, destructiveHint: false, openWorldHint: true } }))
+            : []
+          const tools = annotate([...(this.hooks.browserForRun(runId) ? BROWSER_TOOLS : []), ...computer, ...WORKY_TOOLS, ...(this.hooks.approvalsForRun(runId) ? [APPROVE_TOOL] : [])])
           return json(200, { tools })
         }
         if (req.method === 'POST' && req.url === '/call') {
@@ -114,7 +122,11 @@ export class ToolBridge {
           }
           const result = name.startsWith('worky_')
             ? await this.hooks.callWorkyTool(name, args, runId)
-            : await this.browser.call(name, args, this.hooks.labelForRun(runId), runId)
+            : name.startsWith('computer_')
+              ? this.computer && this.hooks.computerForRun(runId)
+                ? await this.computer.call(name, args, runId)
+                : { content: [{ type: 'text' as const, text: 'Computer use is not on for this task. Ask the user to say they want you to use their computer.' }], isError: true }
+              : await this.browser.call(name, args, this.hooks.labelForRun(runId), runId)
           return json(200, result)
         }
         json(404, { error: 'not found' })

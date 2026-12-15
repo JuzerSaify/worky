@@ -1,3 +1,4 @@
+import { useComputer } from '@/store/computer'
 import { useEffect } from 'react'
 import { sendQueued } from '@/lib/run'
 import type { AgentEvent, ThemePref } from '@shared/types'
@@ -67,7 +68,19 @@ export function useAgentEvents() {
     const offFile = window.worky.browser.onOpenFile((path) => useApp.getState().showFile(path))
     const offStatus = window.worky.providers.onStatus((list) => useApp.getState().setProviders(list))
     const offUpdate = window.worky.updater.onState((u) => useApp.getState().setUpdateInfo(u))
+    // Computer use: a run that takes the screen opens the Screen tab, so its steps are there to review.
+    const offComputer = window.worky.computer.onState((st) => {
+      const was = useComputer.getState().state.active
+      useComputer.getState().setState(st)
+      if (st.active && !was) {
+        useComputer.getState().clear()
+        useApp.getState().setPanel(true, 'screen')
+      }
+    })
+    const offSteps = window.worky.computer.onActivity((a) => useComputer.getState().add(a))
     return () => {
+      offComputer()
+      offSteps()
       if (frame) cancelAnimationFrame(frame)
       off()
       offReveal()

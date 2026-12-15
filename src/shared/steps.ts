@@ -169,7 +169,20 @@ const VERBS: Record<string, Verb> = {
   'Sub-agent': v('agent', 'Working with a sub-agent on', 'Sub-agent', 'text'),
   'Use skill': v('agent', 'Using skill', 'Used skill', 'text'),
   'Ask you': v('notify', 'Asking you', 'Asked you', 'text'),
-  'Generate image': v('artifact', 'Generating an image', 'Generated an image', 'text')
+  'Generate image': v('artifact', 'Generating an image', 'Generated an image', 'text'),
+  // Computer use
+  'Look at the screen': v('browser', 'Looking at the screen', 'Looked at the screen', 'none'),
+  'Zoom in on the screen': v('browser', 'Zooming in', 'Zoomed in on the screen', 'none'),
+  'Read window controls': v('browser', 'Reading the window', 'Read the window', 'none'),
+  'Click on screen': v('browser', 'Clicking', 'Clicked', 'text'),
+  'Move the mouse': v('browser', 'Pointing at', 'Pointed at', 'text'),
+  Drag: v('browser', 'Dragging', 'Dragged', 'none'),
+  'Type on screen': v('browser', 'Typing', 'Typed', 'query'),
+  'Press keys': v('browser', 'Pressing', 'Pressed', 'text'),
+  'Scroll on screen': v('browser', 'Scrolling', 'Scrolled', 'none'),
+  Open: v('browser', 'Opening', 'Opened', 'text'),
+  'Switch window': v('browser', 'Switching to', 'Switched to', 'text'),
+  Wait: v('browser', 'Waiting', 'Waited', 'none')
 }
 
 export interface StepView {

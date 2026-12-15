@@ -1,3 +1,4 @@
+import { COMPUTER_BRIEF } from '../computer/tools'
 import { PROVIDERS } from '@shared/providers'
 import type { HistoryEntry, ProviderId, RunPlan, WorkMode } from '@shared/types'
 import type { SkillInfo } from '@shared/skills'
@@ -9,6 +10,37 @@ export interface Handoff {
   text: string
 }
 
+
+/**
+ * How the best engineers and researchers approach each kind of task, so every agent works to the
+ * same bar: find the cause before fixing, keep big changes building, cite sources, check the result.
+ */
+export function playbook(plan: RunPlan): string[] {
+  const out: string[] = []
+  const hard = plan.effort === 'high' || plan.effort === 'xhigh' || plan.effort === 'max'
+  switch (plan.category) {
+    case 'debug':
+      out.push(
+        '- Debugging: reproduce the problem first (a failing test or a command that shows it), find the root cause rather than patching the symptom, make the smallest fix, add a regression test when the project has tests, and show the passing run.'
+      )
+      break
+    case 'architecture':
+      out.push(
+        '- Large changes: map the affected code before editing, write the plan (steps, risks, what stays compatible), then change it in increments that each build and pass tests. Do not leave the project half-migrated.'
+      )
+      break
+    case 'code':
+      out.push('- Code: follow the conventions already in the project (structure, naming, libraries, formatting), handle the edge cases and errors a reviewer would ask about, and add or update tests alongside the change.')
+      break
+    case 'research':
+      out.push('- Research: use several independent, current sources; note dates; separate facts from opinion; cite every claim with its URL; say plainly what you could not confirm.')
+      break
+  }
+  if (hard && (plan.category === 'code' || plan.category === 'debug' || plan.category === 'architecture')) {
+    out.push('- Before you finish, review your own diff as a strict reviewer would: bugs, unhandled cases, leftover debug code, missing tests. Fix what you find, then summarise.')
+  }
+  return out
+}
 
 export function workyInstructions(opts: {
   mode: WorkMode
@@ -50,6 +82,7 @@ export function workyInstructions(opts: {
     '- Keep replies clean and skimmable: short paragraphs, headings only when they help, fenced code blocks with a language tag.',
     '- Ask before anything destructive or irreversible: deleting files, force-pushing, sending emails or messages, purchases, changing account settings.'
   ]
+  if (!local) lines.push(...playbook(plan))
   if (local) {
     lines.push('- You run on a model on the user\'s own computer. Stay focused: answer directly, read only the files you need, and keep tool calls few.')
   }
@@ -121,6 +154,10 @@ export function workyInstructions(opts: {
       '- Before you finish, check the result on the page and say what you saw there, with the URL.'
     )
   }
+  if (plan.computerUse) {
+    lines.push('', COMPUTER_BRIEF)
+    if (plan.category === 'computer') lines.push('- This task happens on the user\'s own desktop. Do it with the computer_* tools while they watch; do not just describe the steps.')
+  }
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n')
 }
 
@@ -133,7 +170,7 @@ export function turnContext(opts: { plan: RunPlan; connectors?: Array<{ id: stri
   const full = workyInstructions({ mode: 'code', cwd: '', plan: opts.plan, workyTools: true, connectors: opts.connectors })
   const keep: string[] = []
   for (const block of full.split('\n\n')) {
-    if (block.startsWith('Browser (') || block.startsWith('Connected apps')) keep.push(block)
+    if (block.startsWith('Browser (') || block.startsWith('Computer use (') || block.startsWith('Connected apps')) keep.push(block)
   }
   return keep.join('\n\n')
 }

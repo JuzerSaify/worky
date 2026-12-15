@@ -4,7 +4,7 @@ import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
 import type { SkillInfo } from '@shared/skills'
 import type { LocalServer } from '@shared/local'
-import type { AgentEvent, AppInfo, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
+import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, CursorCommand, DoctorCheck, DoctorReport, ProviderModels, ProviderStatus, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -109,6 +109,16 @@ const api = {
     onBlocked: (cb: (site: string) => void) => listen<string>('browser:blocked', cb),
     onOpenFile: (cb: (path: string) => void) => listen<string>('panel:open-file', cb),
     clearData: (): Promise<boolean> => ipcRenderer.invoke('app:clearBrowserData')
+  },
+  computer: {
+    /** Whether computer use can work on this machine, and why not. */
+    status: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('computer:status'),
+    state: (): Promise<ComputerState> => ipcRenderer.invoke('computer:state'),
+    stop: (): Promise<void> => ipcRenderer.invoke('computer:stop'),
+    /** A screenshot of the user's screen as an attachment (Worky steps out of the frame for it). */
+    capture: (): Promise<Attachment> => ipcRenderer.invoke('computer:capture'),
+    onActivity: (cb: (a: ComputerActivity) => void) => listen<ComputerActivity>('computer:activity', cb),
+    onState: (cb: (s: ComputerState) => void) => listen<ComputerState>('computer:state', cb)
   },
   dialog: {
     pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickFolder'),

@@ -31,6 +31,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> =
   { id: 'skills', label: 'Skills', icon: <BookMarked /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
   { id: 'browser', label: 'Browser', icon: <Globe /> },
+  { id: 'computer', label: 'Computer use', icon: <Monitor /> },
   { id: 'about', label: 'About', icon: <Info /> }
 ]
 
@@ -445,6 +446,41 @@ function BlockedSites() {
   )
 }
 
+function ComputerSettings() {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.update)
+  const cu = settings.computerUse ?? { enabled: true, stepAside: true, confirmRisky: true }
+  const set = (patch: Partial<typeof cu>) => void update({ computerUse: { ...cu, ...patch } })
+  const [status, setStatus] = useState<{ ok: boolean; reason?: string } | null>(null)
+  useEffect(() => {
+    void window.worky.computer.status().then(setStatus).catch(() => setStatus({ ok: false, reason: 'Could not check.' }))
+  }, [])
+  const hotkey = window.worky.platform === 'darwin' ? '⌘⇧Esc' : 'Ctrl+Alt+Esc'
+  return (
+    <Section title="Computer use" description="Agents can see your screen and use the mouse and keyboard to work in your desktop apps. Each chat asks before it starts, and you can take back control at any moment.">
+      {status && !status.ok && (
+        <div className="rounded-xl border border-warning/30 bg-warning/8 px-4 py-3 text-[13px] leading-relaxed text-warning">{status.reason}</div>
+      )}
+      <Group>
+        <Field label="Let agents use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Claude Code, Codex and OpenCode can do it.">
+          <Switch checked={cu.enabled} onCheckedChange={(v) => set({ enabled: v })} />
+        </Field>
+        <Field label="Step aside while an agent works" description="Worky minimizes itself so the agent sees and clicks your apps, and comes back when it’s done.">
+          <Switch checked={cu.stepAside} disabled={!cu.enabled} onCheckedChange={(v) => set({ stepAside: v })} />
+        </Field>
+        <Field label="Confirm before anything that can’t be undone" description="Clicks on buttons that send, buy, delete or shut down wait for your OK.">
+          <Switch checked={cu.confirmRisky} disabled={!cu.enabled} onCheckedChange={(v) => set({ confirmRisky: v })} />
+        </Field>
+      </Group>
+      <Group>
+        <Field label="Take back control" description="While an agent uses your computer, a blue edge and a Stop button show at the top of the screen.">
+          <kbd className="rounded-md border bg-muted px-2 py-1 font-mono text-[12px]">{hotkey}</kbd>
+        </Field>
+      </Group>
+    </Section>
+  )
+}
+
 function BrowserSettings() {
   const toast = useApp((s) => s.toast)
   const settings = useApp((s) => s.settings)!
@@ -659,6 +695,7 @@ export function SettingsDialog() {
           {section === 'skills' && <SkillsSettings />}
           {section === 'appearance' && <Appearance />}
           {section === 'browser' && <BrowserSettings />}
+          {section === 'computer' && <ComputerSettings />}
           {section === 'about' && <About />}
         </div>
       </DialogContent>

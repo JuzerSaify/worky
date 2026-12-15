@@ -301,12 +301,12 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
                 <ModelIcon provider={plan.provider} model={plan.model} label={plan.modelLabel} size={13} />
                 <span>{agentName}</span>
                 {running ? (
-                  <span className="tabular-nums">
+                  <span className="-ml-1.5 tabular-nums">
                     {SEP}
                     <Elapsed since={message.createdAt} />
                   </span>
                 ) : (
-                  <span className={cn('tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
+                  <span className={cn('-ml-1.5 tabular-nums', !showUsage && 'hidden')} title={usageDetail(message.usage)}>
                     {message.durationMs != null && `${SEP}${formatDuration(message.durationMs)}`}
                     {message.usage?.outputTokens ? `${SEP}${formatTokens((message.usage.inputTokens ?? 0) + message.usage.outputTokens)} tokens` : ''}
                     {message.usage?.costUsd && message.usage.costUsd >= 0.005 ? `${SEP}$${message.usage.costUsd.toFixed(2)}` : ''}

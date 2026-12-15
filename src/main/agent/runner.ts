@@ -33,6 +33,7 @@ type Send = (e: AgentEvent) => void
 
 interface ActiveRun {
   id: string
+  threadId: string
   proc?: SpawnedProcess
   /** Stops an in-process agent (DeepSeek). */
   abort?: AbortController
@@ -114,6 +115,15 @@ export function browserForRun(runId: string): boolean {
   return Boolean(runs.get(runId)?.plan?.browserTools)
 }
 
+export function computerForRun(runId: string): boolean {
+  return Boolean(runs.get(runId)?.plan?.computerUse)
+}
+
+/** The chat a run belongs to. */
+export function threadForRun(runId: string): string | undefined {
+  return runs.get(runId)?.threadId
+}
+
 export function approvalsForRun(runId: string): boolean {
   return Boolean(runs.get(runId)?.approvals)
 }
@@ -126,10 +136,10 @@ export function approveForRun(runId: string, tool: string, input: Record<string,
 }
 
 /** A browser step that needs the user's OK (purchase, send, delete). */
-export function confirmForRun(runId: string, request: { title: string; detail: string; reason?: string; kind?: 'browser' | 'handoff' }, onAsk?: (r: ApprovalRequest) => void) {
+export function confirmForRun(runId: string, request: { title: string; detail: string; reason?: string; kind?: 'browser' | 'handoff' | 'computer' }, onAsk?: (r: ApprovalRequest) => void) {
   const run = runs.get(runId)
   if (!run || run.canceled) return Promise.resolve('denied' as const)
-  return confirmAction(runId, { tool: 'browser', kind: 'browser', ...request }, run.send, onAsk)
+  return confirmAction(runId, { tool: request.kind === 'computer' ? 'computer' : 'browser', kind: 'browser', ...request }, run.send, onAsk)
 }
 
 /** Send an event into a running chat turn (used by Worky tools such as worky_artifact). */
@@ -158,7 +168,7 @@ async function limitedProviders(): Promise<ProviderId[]> {
 }
 
 export async function startRun(req: RunRequest, send: Send, bridge: ToolBridge): Promise<void> {
-  const run: ActiveRun = { id: req.runId, canceled: false, started: Date.now(), send, approvals: false, attemptText: '' }
+  const run: ActiveRun = { id: req.runId, threadId: req.threadId, canceled: false, started: Date.now(), send, approvals: false, attemptText: '' }
   runs.set(req.runId, run)
   holdAwake()
   // "Remember that…" / "From now on…" in the person's own words: Worky saves it, whichever agent runs.
@@ -414,7 +424,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
     // (or back) safely, and the agent's own session stays untouched for its next cloud turn.
     const sessionId = local || opts.noSession ? undefined : req.sessions?.[plan.provider]
     // Code vs Cowork is inferred from the task itself, so users never have to switch modes.
-    const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
+    const mode = ['writing', 'files', 'research', 'browser', 'computer'].includes(plan.category) ? 'cowork' : 'code'
     // Connected apps reach the agent through Worky's loopback proxy (MCP-capable agents only).
     // Local models get a lean setup: fewer tools and a shorter brief keep small models on task.
     const connected = PROVIDERS[plan.provider].supportsBrowserTools && bridge.url && !local ? await connectorsForRun().catch(() => []) : []
@@ -430,7 +440,7 @@ function execute(req: RunRequest, plan: RunPlan, run: ActiveRun, send: Send, bri
       settings.skills?.share !== false ? discoverSkills(req.cwd ?? null).catch(() => []) : Promise.resolve([])
     ])
     const memoryBudget = local ? 600 : 1600
-    const useMcp = PROVIDERS[plan.provider].supportsBrowserTools && Boolean(bridge.url) && (!local || plan.browserTools)
+    const useMcp = PROVIDERS[plan.provider].supportsBrowserTools && Boolean(bridge.url) && (!local || plan.browserTools || Boolean(plan.computerUse))
     const instructions = workyInstructions({
       environment: environmentLine(),
       facts: facts.lines,
@@ -628,7 +638,7 @@ async function executeDeepSeek(
   const settings = getSettings()
   const cwd = req.cwd || homedir()
   run.cwd = cwd
-  const mode = ['writing', 'files', 'research', 'browser'].includes(plan.category) ? 'cowork' : 'code'
+  const mode = ['writing', 'files', 'research', 'browser', 'computer'].includes(plan.category) ? 'cowork' : 'code'
   const connected = bridge.url ? await connectorsForRun().catch(() => []) : []
   registerConnectors(connected)
   const recent = [req.prompt, ...(req.history ?? []).slice(-6).map((h) => h.text)].join('\n')
