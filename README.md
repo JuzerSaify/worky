@@ -11,7 +11,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 [![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.1](CHANGELOG.md#091) · [Build from source](#build-from-source)
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.2](CHANGELOG.md#092) · [Build from source](#build-from-source)
 
 </div>
 
@@ -21,12 +21,17 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 - **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel.
 - **Thinks as hard as the task needs.** Auto runs on `deepseek-flash`: simple questions get a quick answer with thinking off, and hard bugs, architecture and multi-step work get DeepSeek's thinking mode. Heavy switches to `deepseek-v4-pro` at full reasoning. Pick Fast, Thinking or Heavy from the **DeepSeek · Auto** chip in the message box, or pin one model.
+- **Plan first, then run.** For work on your files, apps and websites, Worky shows a short plan and waits for **Run this plan** before it changes anything.
+- **Ask from anywhere.** Press Ctrl+Shift+Space in any app to open a quick-ask bar; Enter starts the task in Worky.
+- **Office files.** Worky reads PDF, Word and Excel files, and writes Word documents, Excel workbooks (with formulas) and CSV files, offline.
 - **Grounded answers.** Before a reply is shown, Worky checks its claims against the evidence its tools returned, and corrects anything unsupported. A failed step is never reported as done. Repeated calls are stopped, and long tasks are summarised instead of running out of room.
 - **Computer use without screenshots.** Ask "open Notepad and write a to-do list" or "switch to Excel and sort column B". Worky reads the windows on screen as text through accessibility (UI Automation on Windows, System Events on macOS, AT-SPI on Linux), clicks and fills in controls by id, and sees what changed after every action. It asks once per chat, shows a glowing edge and a Stop button, stops on Ctrl+Alt+Esc (⌘⇧Esc on macOS), and waits for your OK before Buy, Pay, Send or Delete.
 - **A familiar, calm interface.** Plain-text replies, your messages in a soft bubble, chats in a simple sidebar, and a work log whose steps open the file or page they touched. The side panel opens on an **Overview** of the task: the current step with a live timer and Stop, the plan, changed files, what was made and the tokens used. Tabs for the screen, files, browser and pages open and close as you need them.
-- **Bots that keep working.** A bot keeps a name, standing instructions, a project, one ongoing chat and an optional schedule. Start from a template like Morning brief or Code reviewer, or turn any chat into a bot.
+- **Bots and workflows.** A bot keeps a name, standing instructions, a project, one ongoing chat and an optional schedule. Start from a template like Morning brief or Code reviewer, turn any chat into a bot, or save a task that worked as a workflow and run it again on a schedule.
 - **Connected apps.** Sign in to Linear, Notion, Jira, Sentry, GitHub, Vercel, Stripe and 50 more on their own pages. Tokens stay encrypted in your keychain, and Worky uses the apps' tools when a request names them.
 - **Every change can be undone.** Worky snapshots your folder before each run, so you can review or undo what it changed.
+- **Know what it costs.** Each reply shows its estimated cost; Settings → Usage shows your spend and takes an optional monthly budget.
+- **Replies in your language**, or in the one you choose.
 - **Skills and memory.** Playbooks in a `SKILL.md` folder (Worky's own or another tool's) are read when a task matches. Say "remember…" and Worky keeps it for later chats.
 
 <table>
@@ -48,9 +53,9 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 Worky updates itself: when a new version is out, it offers to install it.
 
-> The Windows build isn’t code-signed yet, so SmartScreen may warn on first run: choose **More info → Run anyway**.
+> The Windows build isn’t code-signed yet, so SmartScreen may warn on first run: choose **More info → Run anyway**. The release workflow is ready to sign it; see [docs/code-signing.md](docs/code-signing.md).
 
-**Requirements:** Windows 10 or 11 (64-bit) and a DeepSeek API key. DeepSeek bills your account by usage; Settings → Usage shows the tokens Worky used. macOS and Linux run from source (see below); computer use on Linux needs `python3-gi` and AT-SPI.
+**Requirements:** Windows 10 or 11 (64-bit) and a DeepSeek API key. DeepSeek bills your account by usage; Settings → Usage shows what Worky used and spent. macOS and Linux run from source (see below); computer use on Linux needs `python3-gi` and AT-SPI.
 
 ## Privacy and security
 
@@ -75,6 +80,7 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
    Read Write Edit  browser_* (built-in browser)  MCP over Streamable HTTP
    Bash Grep Glob   computer_* (accessibility)
    WebSearch/Fetch  worky_* (artifacts, memory, notify)
+   WriteDocument
                           │
      evidence log ─► fact check ─► reply (or a correction) ─► chat UI
 ```
@@ -86,7 +92,8 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
 - **Artifacts** (`src/main/artifacts`, `src/artifact-runtime`) — the `worky_artifact` tool, a `worky-artifact://` protocol serving composed pages with a strict CSP, and a bundled runtime built by `npm run build:runtime`.
 - **Checkpoints** (`src/main/checkpoints.ts`) — a git tree snapshot before and after each run, diffed for the change list; undo restores from the before snapshot.
 - **Connectors** (`src/main/connectors`, `src/shared/connectors.ts`) — MCP authorization (discovery, dynamic client registration, PKCE, refresh), tokens sealed with Electron `safeStorage`.
-- **Usage** (`src/main/usage.ts`, `src/shared/usage.ts`) — a 90-day ledger of runs, tokens and cache hits, by model.
+- **Documents** (`src/main/agent/documents.ts`, `src/shared/documents.ts`) — PDF text via pdf.js (`unpdf`), Word via `mammoth` and `docx`, Excel reading via `read-excel-file` and a small built-in `.xlsx` writer.
+- **Usage** (`src/main/usage.ts`, `src/shared/usage.ts`) — a 90-day ledger of runs, tokens, cache hits and estimated cost, by model, and the monthly budget.
 - **Permissions** — Read-only, Ask me first or Full access, enforced on every tool call.
 
 ## Build from source

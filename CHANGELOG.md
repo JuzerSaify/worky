@@ -2,6 +2,40 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.2
+
+### Works again with DeepSeek's current models
+- **Fixes every request failing.** DeepSeek retired `deepseek-chat` and `deepseek-reasoner`, so Worky 0.9.1 can no longer get answers. Worky now uses **DeepSeek Flash** (`deepseek-flash`) and **DeepSeek V4 Pro** (`deepseek-v4-pro`), and turns DeepSeek's thinking on or off per task. Chats and settings that named the old models move over by themselves.
+
+### Ask from anywhere
+- **Quick ask.** Press **Ctrl+Shift+Space** (⌘⇧Space on macOS) in any app, type, and press Enter: Worky opens with the task already running. Change the shortcut, or turn it off, in Settings → Preferences.
+
+### See the plan, then let it run
+- **Plan first.** Before it touches files, apps or websites, Worky shows a short plan: what it will do, step by step. Nothing happens until you choose **Run this plan**; choose **Not now** and say what to change. Settings → Agent sets this to Auto (for computer, file and browser work), Always or Off.
+- **Answers in your language.** Worky replies in the language you write in, or always in the one you pick in Settings → Agent.
+
+### A good first minute
+- **Ready tasks on the home screen.** Organise my Downloads, rename photos by date, summarise a PDF, turn a CSV into a report, fill in a form, write a note on the desktop: one click starts each.
+- **A first task at the end of setup.** Pick one and Worky starts it as soon as you finish.
+
+### Office files
+- **Reads PDF, Word and Excel.** Worky reads the text of `.pdf`, `.docx` and `.xlsx` files, with pages, sheets and tables marked.
+- **Writes Word, Excel and CSV.** Worky creates Word documents with headings, lists and tables, and Excel workbooks with several sheets, a bold header row and working formulas. All of it runs offline on your computer.
+
+### Workflows
+- **Save as workflow.** When a task worked, save it from the reply. It becomes a bot with that request as its task, to run again with one click or on a schedule.
+
+### Know what it costs
+- **Cost per reply.** Each reply shows what it cost, estimated from DeepSeek's prices (which double during its peak hours). Replies used to show only the last step's tokens; they now count the whole task.
+- **Spend and a monthly budget.** Settings → Usage shows what you've spent, and the Overview panel shows the cost of the chat. Set a monthly budget and Worky stops before starting new tasks once it's reached.
+
+### Fewer dead ends
+- **Clear reasons when something fails.** An empty balance, a wrong key, no connection or a busy DeepSeek each say what happened and offer the next step (Top up, Open settings, Try again), with the technical details folded away.
+- **Patience with slow apps.** When an app is slow to react, Worky looks again before deciding a click didn't work. When a window is "Not Responding", it waits for it to come back instead of clicking again.
+
+### For the project
+- **Ready for a signed installer.** The release build signs the Windows installer once signing secrets are added (Azure Trusted Signing or a certificate). [docs/code-signing.md](docs/code-signing.md) explains what's needed.
+
 ## 0.9.1
 
 ### One agent, on DeepSeek
