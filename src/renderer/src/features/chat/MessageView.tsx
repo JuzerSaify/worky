@@ -144,6 +144,10 @@ function toBlocks(parts: Part[]): Block[] {
       // The artifact card stands for the publish call; an empty work group would only add noise.
       continue
     }
+    else if (p.kind === 'tool' && p.tool.id.startsWith('plan-')) {
+      // The proposed plan: its card says it all (the to-do tray still reads this step).
+      continue
+    }
     else {
       const last = out[out.length - 1]
       if (last?.kind === 'work') last.parts.push(p)
