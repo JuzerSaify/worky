@@ -399,7 +399,12 @@ export function AboutTab() {
               {bot.schedule !== 'off' && <Chip icon={bot.paused ? <Play /> : <Pause />} label={bot.paused ? 'Resume' : 'Pause'} onClick={() => editBot(bot.id, { paused: !bot.paused })} />}
             </>
           ) : (
-            !thread.private && <Chip icon={<Robot />} label="Make it a bot" onClick={() => makeBotFromChat(thread.id)} />
+            !thread.private && (
+              <>
+                <Chip icon={thread.pinned ? <PinOff /> : <Pin />} label={thread.pinned ? 'Unpin' : 'Pin'} onClick={() => useThreads.getState().pin(thread.id, !thread.pinned)} />
+                <Chip icon={<Robot />} label="Make it a bot" onClick={() => makeBotFromChat(thread.id)} />
+              </>
+            )
           )}
           <Chip icon={<ArrowDownToLine />} label="Export" onClick={() => void exportChat(thread.id)} />
         </div>

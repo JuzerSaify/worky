@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
+import { FilePen, FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Pin, PinOff, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { botList, useBots } from '@/store/bots'
@@ -13,6 +13,8 @@ export function CommandPalette() {
   const open = useApp((s) => s.paletteOpen)
   const setOpen = useApp((s) => s.setPalette)
   const threads = useThreads((s) => s.threads)
+  const active = useThreads((s) => (s.activeId ? s.threads[s.activeId] : undefined))
+  const reviewing = useApp((s) => s.settings?.deepseek?.reviewEdits === true)
 
   const recent = useMemo(
     () =>
@@ -90,6 +92,20 @@ export function CommandPalette() {
           </CommandItem>
           <CommandItem onSelect={run(() => app.setSidebar(!app.sidebarOpen))}>
             <PanelLeft /> Toggle sidebar <CommandShortcut>{hotkey('B')}</CommandShortcut>
+          </CommandItem>
+          {active && active.messages.length > 0 && !active.private && !active.botId && (
+            <CommandItem onSelect={run(() => useThreads.getState().pin(active.id, !active.pinned))}>
+              {active.pinned ? <PinOff /> : <Pin />} {active.pinned ? 'Unpin this chat' : 'Pin this chat'}
+            </CommandItem>
+          )}
+          <CommandItem
+            value="review file changes before they are made diff apply"
+            onSelect={run(() => {
+              const s = useApp.getState().settings
+              if (s) void app.update({ deepseek: { ...s.deepseek, reviewEdits: !reviewing } })
+            })}
+          >
+            <FilePen /> {reviewing ? 'Stop reviewing file changes first' : 'Review file changes first'}
           </CommandItem>
         </CommandGroup>
         <CommandSeparator />

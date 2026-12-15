@@ -14,7 +14,7 @@ import { BotDialog } from '@/features/bots/BotDialog'
 import { useBotScheduler } from '@/features/bots/scheduler'
 import { useThreads } from '@/store/threads'
 import { useBots } from '@/store/bots'
-import { MIN_CHAT, MIN_PANEL, SIDEBAR_WIDTH, useWindowWidth } from '@/lib/layout'
+import { MIN_CHAT, MIN_PANEL, useWindowWidth } from '@/lib/layout'
 
 // Screens that aren't on the first view load the first time they open, which keeps launch fast.
 const SettingsDialog = lazy(() => import('@/features/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })))
@@ -36,11 +36,12 @@ function Later({ when, children }: { when: boolean; children: React.ReactNode })
 function useAutoSidebar() {
   const width = useWindowWidth()
   const sidebarOpen = useApp((s) => s.sidebarOpen)
+  const sidebarWidth = useApp((s) => s.sidebarWidth)
   const panelOpen = useApp((s) => s.panelOpen)
   const setSidebar = useApp((s) => s.setSidebar)
   const autoHidden = useRef(false)
   useEffect(() => {
-    const cramped = width - SIDEBAR_WIDTH - MIN_PANEL < MIN_CHAT
+    const cramped = width - sidebarWidth - MIN_PANEL < MIN_CHAT
     if (panelOpen && sidebarOpen && cramped) {
       autoHidden.current = true
       setSidebar(false)
@@ -48,7 +49,7 @@ function useAutoSidebar() {
       autoHidden.current = false
       setSidebar(true)
     }
-  }, [width, panelOpen, sidebarOpen, setSidebar])
+  }, [width, sidebarWidth, panelOpen, sidebarOpen, setSidebar])
   // A sidebar the user opens or closes by hand is theirs again.
   useEffect(() => {
     if (sidebarOpen) autoHidden.current = false

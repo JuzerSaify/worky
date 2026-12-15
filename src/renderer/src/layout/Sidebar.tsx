@@ -1,9 +1,10 @@
-import { forwardRef, memo, useMemo, useState } from 'react'
+import { forwardRef, memo, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   Ellipsis,
   ExternalLink,
   Folder,
+  FolderOpen,
   FolderPlus,
   Ghost,
   Keyboard,
@@ -56,6 +57,8 @@ import {
 import { Spinner } from '@/components/form'
 import { cn, isMac, hotkey } from '@/lib/utils'
 import { openBot, startNewTask } from '@/lib/run'
+import { groupSidebar, PROJECT_PREVIEW } from '@shared/sidebar'
+import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH } from '@/lib/layout'
 
 const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 
@@ -78,8 +81,8 @@ function previewOf(t: Thread | undefined): string {
 }
 
 type Row =
-  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null; agent: string | null; model: string; label: string }
-  | { kind: 'bot'; bot: Bot; at: number }
+  | { kind: 'chat'; id: string; title: string; preview: string; at: number; running: boolean; waiting: boolean; workspace: string | null; pinned: boolean; agent: string | null; model: string; label: string }
+  | { kind: 'bot'; id: string; bot: Bot; at: number; workspace: null; pinned: false }
 
 /**
  * The mascot mirrors every chat's agents at a glance; the plain mark if it's off.
@@ -106,7 +109,7 @@ function useRows(): Row[] {
   const key = useThreads((s) =>
     Object.values(s.threads)
       .filter((t) => t.messages.length > 0 && !t.botId && !t.private)
-      .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t), agentOf(t) ?? '', lastPlanOf(t)?.model ?? '', lastPlanOf(t)?.modelLabel ?? ''].join('\u0001'))
+      .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t), agentOf(t) ?? '', lastPlanOf(t)?.model ?? '', lastPlanOf(t)?.modelLabel ?? '', t.pinned ? 1 : 0].join('\u0001'))
       .join('\u0002')
   )
   const botAt = useThreads((s) =>
@@ -119,9 +122,9 @@ function useRows(): Row[] {
     const rows: Row[] = Object.values(bots)
       .map((b, i) => ({ b, at: at[i] ?? b.createdAt }))
       .filter(({ b }) => !b.pinned)
-      .map(({ b, at }) => ({ kind: 'bot' as const, bot: b, at }))
+      .map(({ b, at }) => ({ kind: 'bot' as const, id: b.id, bot: b, at, workspace: null, pinned: false as const }))
     for (const line of key ? key.split('\u0002') : []) {
-      const [id, title, at, running, waiting, workspace, preview, agent, model, label] = line.split('\u0001')
+      const [id, title, at, running, waiting, workspace, preview, agent, model, label, pinned] = line.split('\u0001')
       rows.push({
         kind: 'chat',
         id,
@@ -131,6 +134,7 @@ function useRows(): Row[] {
         running: running === '1',
         waiting: waiting === '1',
         workspace: workspace || null,
+        pinned: pinned === '1',
         agent: agent || null,
         model,
         label
@@ -144,13 +148,20 @@ function FullSidebar() {
   const rows = useRows()
   const activeId = useThreads((s) => s.activeId)
   const view = useApp((s) => s.view)
-  const pinned = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
+  const pinnedBots = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
   const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
   const setPalette = useApp((s) => s.setPalette)
   const computerLive = useComputer((s) => s.state.active)
+  const workspace = useApp((s) => s.settings?.workspace ?? null)
+  const width = useApp((s) => s.sidebarWidth)
+  const groups = useMemo(() => groupSidebar(rows, workspace ? [workspace] : []), [rows, workspace])
+  const isActive = (r: Row) => view === 'chat' && (r.kind === 'bot' ? activeBot === r.bot.id : r.id === activeId)
+  const row = (r: Row, indent = false) =>
+    r.kind === 'bot' ? <BotRow key={r.bot.id} bot={r.bot} active={isActive(r)} /> : <ChatRow key={r.id} row={r} active={isActive(r)} indent={indent} />
+  const empty = rows.length === 0 && pinnedBots.length === 0
 
   return (
-    <aside className="sidebar-in flex w-[268px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside className="sidebar-in relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground" style={{ width }}>
       <div className={cn('drag flex h-14 shrink-0 items-center gap-2 pr-2', isMac ? 'pl-[84px]' : 'pl-4')}>
         {!isMac && (
           <button onClick={startNewTask} className="no-drag flex items-center gap-2 rounded-lg pl-0.5" aria-label="Worky home">
@@ -168,25 +179,38 @@ function FullSidebar() {
         <NavRow icon={<Plug />} label="Connected apps" onClick={() => useApp.getState().setConnectorsOpen(true)} />
       </nav>
 
-      {pinned.length > 0 && (
-        <div className="shrink-0 px-2 pb-2">
-          <h2 className="px-2.5 pt-1 pb-1 text-[12.5px] text-muted-foreground">Pinned</h2>
-          {pinned.map((b) => (
-            <PinnedBot key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
-          ))}
-        </div>
-      )}
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {(groups.pinned.length > 0 || pinnedBots.length > 0) && (
+          <section className="mb-3 space-y-px" aria-label="Pinned">
+            <SectionLabel>Pinned</SectionLabel>
+            {pinnedBots.map((b) => (
+              <PinnedBot key={b.id} bot={b} active={view === 'chat' && activeBot === b.id} />
+            ))}
+            {groups.pinned.map((r) => row(r))}
+          </section>
+        )}
 
-      <div className="scroll-thin min-h-0 flex-1 space-y-px overflow-y-auto px-2 pb-4">
-        {rows.length > 0 && <h2 className="px-2.5 pt-1 pb-1 text-[12.5px] text-muted-foreground">Chats</h2>}
-        {rows.length === 0 && (
+        {groups.projects.length > 0 && (
+          <section className="mb-3 space-y-px" aria-label="Projects">
+            <SectionLabel action={<AddProject />}>Projects</SectionLabel>
+            {groups.projects.map((p) => (
+              <ProjectGroup key={p.path} path={p.path} name={p.name} items={p.items} activeId={view === 'chat' ? activeId : null} render={(r) => row(r, true)} />
+            ))}
+          </section>
+        )}
+
+        {groups.loose.length > 0 && (
+          <section className="space-y-px" aria-label="Chats">
+            <SectionLabel action={groups.projects.length === 0 ? <AddProject /> : undefined}>Chats</SectionLabel>
+            {groups.loose.map((r) => row(r))}
+          </section>
+        )}
+
+        {empty && (
           <div className="mx-1 mt-2 rounded-2xl border border-dashed px-4 py-5 text-center">
             <p className="text-[13px] font-medium">No chats yet</p>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">Your chats and bots show up here.</p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">Your chats, projects and bots show up here.</p>
           </div>
-        )}
-        {rows.map((r) =>
-          r.kind === 'bot' ? <BotRow key={r.bot.id} bot={r.bot} active={view === 'chat' && activeBot === r.bot.id} /> : <ChatRow key={r.id} row={r} active={view === 'chat' && r.id === activeId} />
         )}
       </div>
 
@@ -194,7 +218,145 @@ function FullSidebar() {
         <UpdateRow />
         <ProfileMenu full />
       </div>
+      <ResizeHandle />
     </aside>
+  )
+}
+
+/** A small heading over a part of the list, with an optional action on the right. */
+function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex h-7 items-center pr-1 pl-2.5">
+      <h2 className="flex-1 text-[12.5px] text-muted-foreground">{children}</h2>
+      {action}
+    </div>
+  )
+}
+
+/** Opens a folder as a project and starts a chat in it. */
+function AddProject() {
+  const update = useApp((s) => s.update)
+  const pick = async () => {
+    const dir = await window.worky.dialog.pickFolder()
+    if (!dir) return
+    await update({ workspace: dir })
+    startNewTask()
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button onClick={() => void pick()} aria-label="Open a folder as a project" className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground [&_svg]:size-3.5">
+          <FolderPlus />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="right">Open a folder as a project</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * One project: its folder as a row that folds open and shut, and its chats under it, newest
+ * first. The first few show; the rest wait behind "Show more", unless one of them is open.
+ */
+function ProjectGroup({ path, name, items, activeId, render }: { path: string; name: string; items: Row[]; activeId: string | null; render: (r: Row) => React.ReactNode }) {
+  const folded = useApp((s) => s.foldedProjects.includes(path))
+  const toggle = useApp((s) => s.toggleProject)
+  const update = useApp((s) => s.update)
+  const current = useApp((s) => s.settings?.workspace === path)
+  const hasInstructions = useApp((s) => Boolean(s.settings?.projects?.[path]?.instructions))
+  const [all, setAll] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const busy = items.some((r) => r.kind === 'chat' && (r.running || r.waiting))
+  const waiting = items.some((r) => r.kind === 'chat' && r.waiting)
+  const shown = all ? items : items.filter((r, i) => i < PROJECT_PREVIEW || r.id === activeId)
+  const more = items.length - shown.length
+  const newHere = async () => {
+    await update({ workspace: path })
+    startNewTask()
+  }
+  return (
+    <div>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={!folded}
+        onClick={() => toggle(path)}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(path))}
+        title={path}
+        className={cn('group relative flex h-9 items-center gap-2 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-sidebar-accent/60', menu && 'bg-sidebar-accent')}
+      >
+        <span className="relative flex size-5 shrink-0 items-center justify-center text-foreground/65 [&_svg]:size-[17px]">
+          {folded ? <Folder /> : <FolderOpen />}
+        </span>
+        <span className={cn('min-w-0 flex-1 truncate', current ? 'font-medium text-foreground' : 'text-foreground/85')}>{name}</span>
+        {folded && busy && <span className={cn('size-2 shrink-0 rounded-full group-hover:hidden', waiting ? 'bg-warning' : 'bg-ping')} />}
+        <button
+          onClick={(e) => (e.stopPropagation(), void newHere())}
+          aria-label={`New chat in ${name}`}
+          title={`New chat in ${name}`}
+          className="hidden size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground group-hover:flex hover:bg-background hover:text-foreground [&_svg]:size-4"
+        >
+          <SquarePen />
+        </button>
+        <RowMenu onOpenChange={setMenu}>
+          <DropdownMenuItem onSelect={() => void newHere()}>
+            <SquarePen /> New chat here
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useApp.getState().setProjectDialog(path)}>
+            <Pencil /> {hasInstructions ? 'Edit instructions' : 'Add instructions'}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void window.worky.shell.openPath(path)}>
+            <ExternalLink /> Open folder
+          </DropdownMenuItem>
+        </RowMenu>
+      </div>
+      {!folded && (
+        <div className="space-y-px">
+          {items.length === 0 && <div className="py-1.5 pl-9 text-[12.5px] text-muted-foreground">No chats yet</div>}
+          {shown.map(render)}
+          {(more > 0 || (all && items.length > PROJECT_PREVIEW)) && (
+            <button onClick={() => setAll((a) => !a)} className="flex h-8 w-full items-center rounded-lg pl-9 text-left text-[12.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground">
+              {all ? 'Show less' : `Show ${more} more`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Drag the sidebar's edge to make it wider or narrower; double-click to put it back. */
+function ResizeHandle() {
+  const width = useApp((s) => s.sidebarWidth)
+  const setWidth = useApp((s) => s.setSidebarWidth)
+  const [dragging, setDragging] = useState(false)
+  const start = useRef({ x: 0, w: 0 })
+  return (
+    <>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the sidebar"
+        aria-valuemin={SIDEBAR_MIN}
+        aria-valuemax={SIDEBAR_MAX}
+        aria-valuenow={width}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          start.current = { x: e.clientX, w: width }
+          setDragging(true)
+          ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => dragging && setWidth(start.current.w + (e.clientX - start.current.x))}
+        onPointerUp={() => setDragging(false)}
+        onDoubleClick={() => setWidth(SIDEBAR_WIDTH)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') setWidth(width - 16)
+          if (e.key === 'ArrowRight') setWidth(width + 16)
+        }}
+        className={cn('absolute inset-y-0 -right-[3px] z-30 w-[6px] cursor-col-resize outline-none transition-colors hover:bg-ring/30 focus-visible:bg-ring/40', dragging && 'bg-ring/40')}
+      />
+      {dragging && <div className="fixed inset-0 z-20 cursor-col-resize" />}
+    </>
   )
 }
 
@@ -455,8 +617,10 @@ function ListRow({
   waiting,
   running,
   menu,
-  hint
+  hint,
+  indent
 }: {
+  indent?: boolean
   active: boolean
   onOpen: () => void
   onRename?: () => void
@@ -478,7 +642,7 @@ function ListRow({
       onKeyDown={(e) => e.key === 'Enter' && onOpen()}
       title={hint ?? title}
       aria-current={active ? 'page' : undefined}
-      className={cn('group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 transition-colors', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
+      className={cn('group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 transition-colors', indent && 'pl-9', active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60')}
     >
       {face && <span className="flex size-5 shrink-0 items-center justify-center">{face}</span>}
       <span className={cn('min-w-0 flex-1 truncate text-[14px]', unread ? 'font-medium text-foreground' : 'text-foreground/85')} title={preview ? `${title}\n${preview}` : title}>
@@ -517,8 +681,9 @@ function RowMenu({ onOpenChange, children }: { onOpenChange: (open: boolean) => 
   )
 }
 
-const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kind: 'chat' }>; active: boolean }) {
+const ChatRow = memo(function ChatRow({ row, active, indent }: { row: Extract<Row, { kind: 'chat' }>; active: boolean; indent?: boolean }) {
   const setActive = useThreads((s) => s.setActive)
+  const pin = useThreads((s) => s.pin)
   const rename = useThreads((s) => s.rename)
   const remove = useThreads((s) => s.remove)
   const move = useThreads((s) => s.move)
@@ -551,7 +716,7 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
             setEditing(false)
           }
         }}
-        className="h-9 w-full rounded-lg border border-ring bg-background px-2.5 text-[14px] outline-none"
+        className={cn('h-9 w-full rounded-lg border border-ring bg-background px-2.5 text-[14px] outline-none', indent && 'pl-9')}
       />
     )
   }
@@ -560,6 +725,7 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
     <ListRow
       active={active || menuOpen}
       onOpen={open}
+      indent={indent}
       onRename={() => setEditing(true)}
       title={row.title}
       preview={row.preview}
@@ -568,6 +734,9 @@ const ChatRow = memo(function ChatRow({ row, active }: { row: Extract<Row, { kin
       hint={row.workspace ? `${row.title} · ${folderName(row.workspace)}` : row.title}
       menu={
         <RowMenu onOpenChange={setMenuOpen}>
+          <DropdownMenuItem onSelect={() => pin(row.id, !row.pinned)}>
+            {row.pinned ? <PinOff /> : <Pin />} {row.pinned ? 'Unpin' : 'Pin to the top'}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setEditing(true)}>
             <Pencil /> Rename
           </DropdownMenuItem>

@@ -107,6 +107,8 @@ interface ThreadState {
   remove(id: string): void
   /** Move a chat to another project (or none). Agents start fresh sessions there with the chat so far. */
   move(id: string, workspace: string | null): void
+  /** Keep a chat at the top of the sidebar, or let it go back to its place. */
+  pin(id: string, on: boolean): void
   /** Hands a chat to a bot: it becomes that bot's ongoing chat. */
   attachBot(id: string, botId: string): void
   setQueued(id: string, queued: { text: string; attachments: Attachment[] } | null): void
@@ -221,6 +223,10 @@ export const useThreads = create<ThreadState>()(
         if (!t || t.workspace === workspace) return
         // Agent sessions belong to a folder, so the next turn starts a new one (with the chat handed over).
         set({ threads: { ...get().threads, [id]: { ...t, workspace, sessions: {}, updatedAt: Date.now() } } })
+      },
+      pin(id, on) {
+        const t = get().threads[id]
+        if (t && Boolean(t.pinned) !== on) set({ threads: { ...get().threads, [id]: { ...t, pinned: on || undefined } } })
       },
       attachBot(id, botId) {
         const t = get().threads[id]
