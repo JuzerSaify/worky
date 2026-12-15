@@ -7,6 +7,7 @@ import { useThreads } from '@/store/threads'
 import { sendPrompt, startNewTask } from '@/lib/run'
 import { followConnectors } from '@/store/connectors'
 import { followUsage } from '@/store/usage'
+import { followedFile } from '@/lib/follow'
 
 export function useTheme(pref: ThemePref | undefined) {
   useEffect(() => {
@@ -47,6 +48,14 @@ export function useAgentEvents() {
         const threads = useThreads.getState()
         const threadId = threads.runs[e.runId]?.[0]
         threads.apply(e)
+        // Follow along: with the Files tab showing, each file the agent changes opens there.
+        if (e.type === 'tool' && e.status === 'done' && threadId && threadId === useThreads.getState().activeId) {
+          const app = useApp.getState()
+          if (app.followAgent && app.panelOpen && app.panelTab === 'files') {
+            const file = followedFile(useThreads.getState(), e.runId, e.toolId)
+            if (file) app.showFile(file)
+          }
+        }
         // A follow-up typed while this run worked goes out now.
         if (e.type === 'done' && threadId) setTimeout(() => sendQueued(threadId), 0)
         // A newly published artifact opens in the workspace panel, if its chat is the one on screen.

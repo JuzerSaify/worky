@@ -48,6 +48,8 @@ import {
   FileScriptIcon,
   Folder01Icon,
   FolderOpenIcon,
+  ViewIcon,
+  ViewOffIcon,
   FolderAddIcon,
   FolderSearchIcon,
   FolderTreeIcon,
@@ -275,6 +277,8 @@ export const Trash2 = icon(Delete02Icon as IconNode, 'Trash2')
 export const TriangleAlert = icon(Alert02Icon as IconNode, 'TriangleAlert')
 export const Undo2 = icon(Undo02Icon as IconNode, 'Undo2')
 export const User = icon(UserIcon as IconNode, 'User')
+export const Eye = icon(ViewIcon as IconNode, 'Eye')
+export const EyeOff = icon(ViewOffIcon as IconNode, 'EyeOff')
 export const Workflow = icon(WorkflowSquare01Icon as IconNode, 'Workflow')
 export const Wrench = icon(Wrench01Icon as IconNode, 'Wrench')
 export const X = icon(Cancel01Icon as IconNode, 'X')

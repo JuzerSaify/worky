@@ -27,6 +27,7 @@ import { discoverSkills } from './skills'
 import { gitBranch, searchFiles } from './files'
 import { homedir } from 'node:os'
 import { addCustom, cancel as cancelConnect, connect, disconnect, initConnectors, removeCustom, setEnabled, shutdownConnectors, snapshot as connectorSnapshot, test as testConnector } from './connectors'
+import { isDocument, readDocument } from './agent/documents'
 
 let win: BrowserWindow | null = null
 const browser = new BrowserController(() => win)
@@ -493,6 +494,18 @@ function registerIpc() {
       return { size, truncated: size > LIMIT, binary, text: binary ? '' : buf.toString('utf8') }
     } catch (err: any) {
       return { size: 0, truncated: false, binary: false, text: '', error: String(err?.message ?? err) }
+    }
+  })
+  // Word, Excel and PDF files as text (Markdown tables for sheets), for the Files panel's preview.
+  ipcMain.handle('fs:readDocument', async (_e, file: string) => {
+    const path = String(file ?? '')
+    if (!isDocument(path)) return { text: '', error: 'Not a document.' }
+    try {
+      if (statSync(path).size > 60_000_000) return { text: '', error: 'This document is too large to preview.' }
+      const text = await readDocument(path)
+      return { text: text.length > 400_000 ? text.slice(0, 400_000) : text, truncated: text.length > 400_000 }
+    } catch (err: any) {
+      return { text: '', error: String(err?.message ?? err) }
     }
   })
   ipcMain.handle('shell:showItem', (_e, p: string) => shell.showItemInFolder(p))

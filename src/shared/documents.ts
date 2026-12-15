@@ -97,3 +97,8 @@ export function htmlToMarkdown(html: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
+
+/** A document's text (as readDocument gives it) as Markdown: page and sheet markers become small headings. */
+export function documentMarkdown(text: string): string {
+  return text.replace(/^── (.+?) ──$/gm, '#### $1')
+}

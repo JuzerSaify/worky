@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   File,
   FileBraces,
   FileCode,
@@ -29,6 +31,8 @@ import { artifactTypeForName } from '@shared/artifacts'
 import { openAsArtifact } from '@/lib/artifacts'
 import { langForFile } from '@/lib/highlight'
 import { CodeView } from '../artifacts/viewers'
+import { Markdown } from '@/components/markdown'
+import { documentMarkdown } from '@shared/documents'
 import { LineCounts, STATUS_LETTER, STATUS_TONE } from '../chat/ChangesBar'
 
 type Entry = { name: string; path: string; dir: boolean }
@@ -150,13 +154,21 @@ function DirNode({ entry, depth, version, selected, onOpen }: { entry: Entry; de
   )
 }
 
+/** Word, Excel and PDF files preview as their text, read by Worky (the same text the agent sees). */
+const DOCUMENT = /\.(docx|xlsx|pdf)$/i
+
+
 function Preview({ path, root, version, onBack }: { path: string; root: string; version: number; onBack: () => void }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof window.worky.fs.read>> | null>(null)
+  const [doc, setDoc] = useState<{ text: string; truncated?: boolean; error?: string } | null>(null)
   const [copied, setCopied] = useState(false)
+  const isDoc = DOCUMENT.test(path)
   useEffect(() => {
     setData(null)
-    void window.worky.fs.read(path).then(setData)
-  }, [path, version])
+    setDoc(null)
+    if (isDoc) void window.worky.fs.readDocument(path).then(setDoc)
+    else void window.worky.fs.read(path).then(setData)
+  }, [path, version, isDoc])
   const name = path.split(/[\\/]/).pop()
   const artifactType = artifactTypeForName(path)
 
@@ -170,6 +182,7 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
         <div className="min-w-0 flex-1 px-1">
           <div className="truncate text-[13px] font-medium">{name}</div>
         </div>
+        <FollowToggle compact />
         {artifactType && data?.text != null && !data.binary && (
           <Button
             variant="outline"
@@ -209,7 +222,30 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
         </Tooltip>
       </div>
       <div className="truncate border-b bg-muted/30 px-4 py-1.5 font-mono text-[11px] text-muted-foreground">{relative(path, root)}</div>
-      {!data ? (
+      {isDoc ? (
+        !doc ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Spinner />
+          </div>
+        ) : doc.error ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
+            <p className="max-w-[300px] text-sm text-muted-foreground">Worky couldn’t read this document: {doc.error}</p>
+            <Button variant="outline" size="sm" onClick={() => window.worky.shell.openPath(path)}>
+              <ExternalLink /> Open with default app
+            </Button>
+          </div>
+        ) : (
+          <div className="relative min-h-0 flex-1">
+            <div className="scroll-thin selectable h-full overflow-y-auto">
+              <div className="border-b bg-muted/20 px-5 py-2 text-[12px] text-muted-foreground">The text of this document, as Worky reads it. Layout and images aren’t shown.</div>
+              <article className="doc-preview px-5 py-5 text-[14px]">
+                <Markdown text={documentMarkdown(doc.text)} />
+              </article>
+              {doc.truncated && <div className="border-t px-5 py-2 text-xs text-muted-foreground">Showing the first part of a long document.</div>}
+            </div>
+          </div>
+        )
+      ) : !data ? (
         <div className="flex flex-1 items-center justify-center">
           <Spinner />
         </div>
@@ -227,6 +263,30 @@ function Preview({ path, root, version, onBack }: { path: string; root: string; 
         </div>
       )}
     </div>
+  )
+}
+
+/** Follow Worky: while this tab shows, each file the agent writes or edits opens here. */
+function FollowToggle({ compact }: { compact?: boolean }) {
+  const on = useApp((s) => s.followAgent)
+  const set = useApp((s) => s.setFollowAgent)
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={on}
+          onClick={() => set(!on)}
+          aria-label="Follow Worky"
+          className={cn('h-7 gap-1.5 rounded-full text-[12px] font-normal', compact ? 'w-7 px-0' : 'px-2.5', on ? 'bg-accent text-foreground' : 'text-muted-foreground')}
+        >
+          {on ? <Eye /> : <EyeOff />}
+          {!compact && 'Follow'}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{on ? 'Opening each file Worky changes. Click to stop.' : 'Open each file Worky changes, as it works'}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -252,6 +312,8 @@ export function FilesTab() {
     if (preview) {
       setDiffSel(null)
       setSelected(preview.path)
+      // The same file again (the agent edited it once more): read it afresh.
+      setVersion((v) => v + 1)
     }
   }, [preview])
   // Review from a reply's "files changed" bar.
@@ -316,6 +378,7 @@ export function FilesTab() {
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={workspace}>
           {folderName(workspace)}
         </span>
+        <FollowToggle />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => setVersion((v) => v + 1)} aria-label="Refresh">

@@ -31,6 +31,8 @@ interface AppState {
   sidebarWidth: number
   /** Projects folded shut in the sidebar, by folder path. */
   foldedProjects: string[]
+  /** The Files tab opens each file the agent writes or edits, while it's showing. */
+  followAgent: boolean
   /** The main view: a chat (or the home screen), or the bots roster. */
   view: 'chat' | 'bots'
   /** New chats start private: not saved, not remembered. */
@@ -74,6 +76,7 @@ interface AppState {
   setSidebar(open: boolean): void
   setSidebarWidth(w: number): void
   toggleProject(path: string): void
+  setFollowAgent(on: boolean): void
   setView(view: 'chat' | 'bots'): void
   setPrivateMode(on: boolean): void
   setBotDialog(d: { id?: string; template?: string } | null): void
@@ -101,7 +104,7 @@ const LAYOUT_KEY = 'worky.layout.v1'
 
 const TABS: PanelTab[] = ['agent', 'browser', 'screen', 'files', 'artifacts']
 
-type Layout = Pick<AppState, 'sidebarOpen' | 'sidebarWidth' | 'foldedProjects' | 'panelOpen' | 'panelWidth' | 'panelTabs' | 'panelTab'>
+type Layout = Pick<AppState, 'sidebarOpen' | 'sidebarWidth' | 'foldedProjects' | 'followAgent' | 'panelOpen' | 'panelWidth' | 'panelTabs' | 'panelTab'>
 
 function readLayout(): Layout {
   try {
@@ -111,6 +114,7 @@ function readLayout(): Layout {
       sidebarOpen: raw.sidebarOpen ?? true,
       sidebarWidth: typeof raw.sidebarWidth === 'number' ? clampSidebar(raw.sidebarWidth) : SIDEBAR_WIDTH,
       foldedProjects: Array.isArray(raw.foldedProjects) ? raw.foldedProjects.filter((p: unknown) => typeof p === 'string').slice(0, 200) : [],
+      followAgent: raw.followAgent !== false,
       // The workspace starts closed; it opens when you or an agent opens something in it.
       panelOpen: false,
       panelWidth: raw.panelWidth ?? 480,
@@ -118,7 +122,7 @@ function readLayout(): Layout {
       panelTab: tabs.includes(raw.panelTab) ? raw.panelTab : (tabs[0] ?? 'files')
     }
   } catch {
-    return { sidebarOpen: true, sidebarWidth: SIDEBAR_WIDTH, foldedProjects: [], panelOpen: false, panelWidth: 480, panelTabs: [], panelTab: 'files' }
+    return { sidebarOpen: true, sidebarWidth: SIDEBAR_WIDTH, foldedProjects: [], followAgent: true, panelOpen: false, panelWidth: 480, panelTabs: [], panelTab: 'files' }
   }
 }
 
@@ -126,7 +130,7 @@ function saveLayout(s: Layout) {
   try {
     localStorage.setItem(
       LAYOUT_KEY,
-      JSON.stringify({ sidebarOpen: s.sidebarOpen, sidebarWidth: s.sidebarWidth, foldedProjects: s.foldedProjects, panelWidth: s.panelWidth, panelTabs: s.panelTabs, panelTab: s.panelTab })
+      JSON.stringify({ sidebarOpen: s.sidebarOpen, sidebarWidth: s.sidebarWidth, foldedProjects: s.foldedProjects, followAgent: s.followAgent, panelWidth: s.panelWidth, panelTabs: s.panelTabs, panelTab: s.panelTab })
     )
   } catch {
     /* storage unavailable */
@@ -192,6 +196,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setSidebarWidth(w) {
     set({ sidebarWidth: clampSidebar(w) })
+    saveLayout(get())
+  },
+  setFollowAgent(on) {
+    set({ followAgent: on })
     saveLayout(get())
   },
   toggleProject(path) {

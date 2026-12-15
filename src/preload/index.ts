@@ -138,7 +138,9 @@ const api = {
     /** Project files matching what follows "@" in the composer. */
     search: (root: string, query: string): Promise<Array<{ path: string; name: string }>> => ipcRenderer.invoke('fs:search', root, query),
     read: (file: string): Promise<{ size: number; truncated: boolean; binary: boolean; text: string; error?: string }> =>
-      ipcRenderer.invoke('fs:read', file)
+      ipcRenderer.invoke('fs:read', file),
+    /** A Word, Excel or PDF file's text, for previews. */
+    readDocument: (file: string): Promise<{ text: string; truncated?: boolean; error?: string }> => ipcRenderer.invoke('fs:readDocument', file)
   },
   shell: {
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:openExternal', url),
