@@ -201,10 +201,10 @@ describe('agent loop', () => {
   })
 
   it('edits files exactly once and refuses ambiguous edits', async () => {
-    writeFileSync(join(dir, 'b.ts'), 'const a = 1\nconst b = 1\n')
+    writeFileSync(join(dir, 'b.txt'), 'const a = 1\nconst b = 1\n')
     stubFetch(
-      () => sse(toolCall('c1', 'Edit', { file_path: 'b.ts', old_string: '= 1', new_string: '= 2' })),
-      () => sse(toolCall('c2', 'Edit', { file_path: 'b.ts', old_string: 'const a = 1', new_string: 'const a = 3' })),
+      () => sse(toolCall('c1', 'Edit', { file_path: 'b.txt', old_string: '= 1', new_string: '= 2' })),
+      () => sse(toolCall('c2', 'Edit', { file_path: 'b.txt', old_string: 'const a = 1', new_string: 'const a = 3' })),
       () => sse([delta({ content: 'Done.' }, 'stop')])
     )
     const { events, done } = run()
@@ -213,7 +213,39 @@ describe('agent loop', () => {
     expect(results[0].status).toBe('error')
     expect(results[0].output).toMatch(/appears 2 times/)
     expect(results[1].status).toBe('done')
-    expect(readFileSync(join(dir, 'b.ts'), 'utf8')).toBe('const a = 3\nconst b = 1\n')
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('const a = 3\nconst b = 1\n')
+  })
+
+  it('asks for a check before finishing when code changed and nothing ran', async () => {
+    writeFileSync(join(dir, 'calc.js'), 'module.exports = (a, b) => a - b\n')
+    stubFetch(
+      () => sse(toolCall('c1', 'Edit', { file_path: 'calc.js', old_string: 'a - b', new_string: 'a + b' })),
+      () => sse([delta({ content: 'Fixed.' }, 'stop')]),
+      () => sse(toolCall('c2', 'Bash', { command: 'node -e "console.log(require(\'./calc.js\')(2, 3))"' })),
+      () => sse([delta({ content: 'Fixed: it now adds, and 2 + 3 gives 5.' }, 'stop')])
+    )
+    const { events, done } = run()
+    expect(await done).toBe('ok')
+    expect(bodies).toHaveLength(4)
+    const nudge = bodies[2].messages.at(-1)
+    expect(nudge.role).toBe('user')
+    expect(nudge.content).toMatch(/Before you finish: you changed code \(calc\.js\)/)
+    expect(events.some((e) => e.type === 'retract')).toBe(true)
+    const ran = events.find((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool' && e.status === 'done' && e.name === 'Run command')
+    expect(ran?.output).toContain('5')
+  })
+
+  it('doesn’t ask again once something ran after the change, or for non-code files', async () => {
+    writeFileSync(join(dir, 'calc.js'), 'module.exports = 1\n')
+    writeFileSync(join(dir, 'notes.md'), '# Notes\n')
+    stubFetch(
+      () => sse(toolCall('c1', 'Edit', { file_path: 'calc.js', old_string: '= 1', new_string: '= 2' })),
+      () => sse(toolCall('c2', 'Bash', { command: 'node -e "require(\'./calc.js\')"' })),
+      () => sse(toolCall('c3', 'Edit', { file_path: 'notes.md', old_string: '# Notes', new_string: '# Notes\n- calc is 2' })),
+      () => sse([delta({ content: 'Done.' }, 'stop')])
+    )
+    expect(await run().done).toBe('ok')
+    expect(bodies).toHaveLength(4)
   })
 
   it('never writes in Read only mode', async () => {

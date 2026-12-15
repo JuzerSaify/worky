@@ -173,7 +173,10 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let steps = 0
   let checks = 0
   let continuations = 0
+  let verifies = 0
   let wroteText = false
+  // Code files changed since a command last ran: the answer is checked before it's final.
+  const track: Track = { unverified: new Set() }
 
   // ── plan then run: the steps first, and nothing happens until the person says yes ──
   if (run.planFirst && run.confirmPlan && !signal.aborted) {
@@ -274,6 +277,16 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         continue
       }
       const answer = result.content
+      if (track.unverified.size && verifies < 1 && run.autonomy !== 'readonly' && !signal.aborted) {
+        verifies++
+        const files = [...track.unverified].slice(0, 6)
+        send({ type: 'retract', runId })
+        send({ type: 'log', runId, line: 'Checking the changes before finishing…' })
+        messages.push(withReasoning({ role: 'assistant', content: answer }, result.reasoning, thinking))
+        messages.push({ role: 'user', content: verifyPrompt(files, track.unverified.size) })
+        wroteText = false
+        continue
+      }
       if (run.factCheck && checks < 1 && worthChecking(answer, evidence.length) && !signal.aborted) {
         checks++
         send({ type: 'log', runId, line: 'Checking the answer against the evidence…' })
@@ -310,7 +323,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       let j = i + 1
       if (isParallelSafe(calls[i].function.name)) while (j < calls.length && isParallelSafe(calls[j].function.name)) j++
       const batch = calls.slice(i, j)
-      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence)))
+      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track)))
       done.forEach((text, k) => (outputs[i + k] = text))
       i = j
     }
@@ -362,6 +375,29 @@ function withReasoning<T extends LoopMessage & { role: 'assistant' }>(m: T, reas
   return m
 }
 
+interface Track {
+  unverified: Set<string>
+}
+
+/** Source files: a change to one of these is worth running something before calling it done. */
+const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|kts|rb|php|cs|cpp|cc|c|h|hpp|swift|dart|vue|svelte|scala|lua|sh|ps1|sql)$/i
+
+/** Notes which code files changed, and clears them once a command runs (a test, a build, the script). */
+export function noteProgress(track: Track, name: string, args: Record<string, unknown>, error: boolean) {
+  if (name === 'Bash') {
+    track.unverified.clear()
+    return
+  }
+  if (error || (name !== 'Edit' && name !== 'Write')) return
+  const file = String(args.file_path ?? '')
+  if (CODE_FILE.test(file)) track.unverified.add(file.split(/[\\/]/).slice(-2).join('/'))
+}
+
+export function verifyPrompt(files: string[], total: number): string {
+  const list = files.join(', ') + (total > files.length ? ` and ${total - files.length} more` : '')
+  return `Before you finish: you changed code (${list}) and haven't run anything since. If the project has tests, a type check, a build, or a quick way to run this code, run the relevant one now: keep it fast and targeted. Fix anything that fails and run it again. Then write your final answer in full, saying what you ran and what it showed. If there is genuinely nothing you can run, write the same final answer again and say the change wasn't run. The user sees only the answer you write now.`
+}
+
 async function factCheck(request: string, evidence: string[], answer: string, signal: AbortSignal) {
   // Keep the newest evidence when there is a lot of it: the answer is about where the work ended.
   let log = evidence.join('\n')
@@ -384,7 +420,7 @@ async function factCheck(request: string, evidence: string[], answer: string, si
 const LOOK = /^(Read|LS|Glob|Grep|WebSearch|WebFetch|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)$/
 const LOOK_SIG = /^(Read|LS|Glob|Grep|computer_observe|computer_read|computer_find|browser_snapshot|browser_read)\b/
 
-async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, RemoteTool>, native: NativeContext, seen: Map<string, number>, evidence: string[]): Promise<string> {
+async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, RemoteTool>, native: NativeContext, seen: Map<string, number>, evidence: string[], track?: Track): Promise<string> {
   const { send, runId } = run
   const name = call.function.name
   const tool = remote.get(name)
@@ -428,6 +464,7 @@ async function runTool(run: EngineRun, call: ToolCallOut, remote: Map<string, Re
     }
   }
   evidence.push(evidenceLine(name, args, out.text, Boolean(out.error)))
+  if (track) noteProgress(track, name, args, Boolean(out.error))
   send({ type: 'tool', runId, toolId: call.id, name: pretty, connector: tool?.connector, output: clip(out.text, 8000), status: out.error ? 'error' : 'done' })
   return out.error ? `${out.text}\n[This step failed. Read the message above and adjust; do not claim it worked.]` : out.text
 }

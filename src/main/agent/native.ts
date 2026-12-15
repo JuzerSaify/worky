@@ -6,6 +6,7 @@ import { formatHits, htmlTitle, htmlToText, parseBing, parseDuckDuckGo } from '@
 import type { ToolSpec } from '../deepseek/api'
 import type { PromptResult } from './approvals'
 import { isDocument, readDocument, writeDocument, WRITABLE } from './documents'
+import { applyEdit } from '@shared/edits'
 
 /**
  * Worky's own tool pack: files, commands, the web and the plan, run inside Worky. Every tool
@@ -308,24 +309,20 @@ async function webFetch(url: string, offset: number, signal: AbortSignal): Promi
   return { text: `${hit.title ? `# ${hit.title}\n` : ''}Source: ${u}\n\n${part || '(no readable text)'}${more}` }
 }
 
-function applyEdit(text: string, from: string, to: string, all: boolean): { text: string; error?: string } {
-  if (!from) return { text, error: 'old_string is empty. To add text, include a nearby line in old_string and repeat it in new_string.' }
-  if (from === to) return { text, error: 'old_string and new_string are the same, so nothing would change.' }
-  let count = text.split(from).length - 1
-  let source = from
-  // Models often copy a snippet with different line endings or trailing spaces.
-  if (count === 0 && text.includes('\r\n') && !from.includes('\r\n')) {
-    source = from.replace(/\n/g, '\r\n')
-    count = text.split(source).length - 1
-    if (count) to = to.replace(/\n/g, '\r\n')
-  }
-  if (count === 0) {
-    const first = from.split('\n').find((l) => l.trim().length > 3)?.trim()
-    const near = first && text.includes(first) ? ` Its first line ("${first.slice(0, 60)}") is in the file, so the rest differs: Read that part again and copy it exactly.` : ''
-    return { text, error: `old_string was not found in the file.${near}` }
-  }
-  if (count > 1 && !all) return { text, error: `old_string appears ${count} times. Add surrounding lines so it matches once, or set replace_all.` }
-  return { text: all ? text.split(source).join(to) : text.replace(source, () => to) }
+/** Numbered lines around where `snippet` now sits in the file, for the Edit result. */
+function changedView(text: string, snippet: string): string {
+  const firstLine = snippet.split('\n').find((l) => l.trim())?.trim()
+  if (!firstLine) return ''
+  const lines = text.split(/\r?\n/)
+  const at = lines.findIndex((l) => l.includes(firstLine))
+  if (at < 0) return ''
+  const from = Math.max(0, at - 2)
+  const to = Math.min(lines.length, at + snippet.split('\n').length + 2)
+  const width = String(to).length
+  return lines
+    .slice(from, to)
+    .map((l, i) => `${String(from + i + 1).padStart(width)}\t${l}`)
+    .join('\n')
 }
 
 export async function runNative(ctx: NativeContext, name: string, a: Record<string, any>): Promise<ToolOutput> {
@@ -470,14 +467,21 @@ export async function runNative(ctx: NativeContext, name: string, a: Record<stri
       if (isDocument(file)) return { text: `${rel(cwd, file)} is a document, not plain text. Read it, then write a new version with WriteDocument.`, error: true }
       let text = readFileSync(file, 'utf8')
       const edits: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> = Array.isArray(a.edits) && a.edits.length ? a.edits : [{ old_string: a.old_string, new_string: a.new_string, replace_all: a.replace_all }]
+      let loose = 0
       for (let i = 0; i < edits.length; i++) {
         const e = edits[i]
         const r = applyEdit(text, String(e.old_string ?? ''), String(e.new_string ?? ''), Boolean(e.replace_all))
-        if (r.error) return { text: `${edits.length > 1 ? `Edit ${i + 1} of ${edits.length}: ` : ''}${r.error} Nothing was changed.`, error: true }
+        if (r.error) return { text: `${edits.length > 1 ? `Edit ${i + 1} of ${edits.length}: ` : ''}${r.error}\nNothing was changed.`, error: true }
+        if (r.loose) loose++
         text = r.text
       }
       writeFileSync(file, text)
-      return { text: `Edited ${rel(cwd, file)} (${edits.length} change${edits.length === 1 ? '' : 's'}).` }
+      ctx.readFiles.add(file)
+      const note = loose ? ` ${loose === edits.length ? 'It' : `${loose} of them`} matched only after ignoring indentation or spaces at line ends, and the new text was indented to fit.` : ''
+      // The changed lines as they now read, so the next edit nearby needs no fresh Read.
+      const last = String(edits[edits.length - 1].new_string ?? '')
+      const view = last.trim() && last.split('\n').length <= 30 ? changedView(text, last) : ''
+      return { text: `Edited ${rel(cwd, file)} (${edits.length} change${edits.length === 1 ? '' : 's'}).${note}${view ? `\nThe last change now reads:\n${view}` : ''}` }
     }
     case 'Bash': {
       const timeout = Math.min(Math.max(Number(a.timeout_ms) || 300_000, 5_000), 30 * 60_000)

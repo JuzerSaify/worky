@@ -7,7 +7,8 @@
  * a full run costs well under one US cent.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, type AgentEvent } from '@shared/types'
@@ -137,6 +138,70 @@ describe.skipIf(!KEY)('DeepSeek, live', () => {
     expect(outcome).toBe('ok')
     expect(readFileSync(join(dir, 'hello.txt'), 'utf8').trim()).toBe('hi from worky')
     expect(events.some((e) => e.type === 'tool' && e.name === TOOL_NAMES.Write)).toBe(true)
+  })
+
+  /**
+   * A small real coding task, as a measure of what the agent can do: a project with a bug and a
+   * failing test. It passes only if the tests pass afterwards, whatever the agent says.
+   */
+  it('fixes a bug so a failing test passes', async () => {
+    const proj = join(dir, 'cart')
+    mkdirSync(proj, { recursive: true })
+    writeFileSync(
+      join(proj, 'cart.js'),
+      [
+        '// Totals for a shopping cart. Prices are in cents.',
+        'function subtotal(items) {',
+        '  return items.reduce((sum, it) => sum + it.price, 0)',
+        '}',
+        '',
+        '// Percentage discount, e.g. 10 for 10% off, rounded to whole cents.',
+        'function applyDiscount(cents, percent) {',
+        '  return cents - percent',
+        '}',
+        '',
+        'module.exports = { subtotal, applyDiscount }',
+        ''
+      ].join('\n')
+    )
+    writeFileSync(
+      join(proj, 'test.js'),
+      [
+        "const assert = require('node:assert')",
+        "const { subtotal, applyDiscount } = require('./cart')",
+        'const items = [{ price: 1000, qty: 2 }, { price: 250, qty: 4 }]',
+        'assert.strictEqual(subtotal(items), 3000, "subtotal counts each item\'s quantity")',
+        'assert.strictEqual(applyDiscount(3000, 10), 2700, "10% off 3000 is 2700")',
+        'assert.strictEqual(applyDiscount(999, 15), 849, "rounds to whole cents")',
+        "console.log('all tests pass')",
+        ''
+      ].join('\n')
+    )
+    const settings = { ...DEFAULT_SETTINGS, autonomy: 'full' as const }
+    const prompt = 'The tests in this folder fail. Run `node test.js`, find the bugs in cart.js and fix them so every test passes. Don’t change test.js.'
+    const plan = planTask({ runId: 'eval', threadId: 'eval', prompt, cwd: proj, workMode: 'code' }, settings)
+    const events: AgentEvent[] = []
+    const outcome = await runEngine({
+      runId: 'eval',
+      model: plan.model ?? 'deepseek-flash',
+      thinking: plan.thinking ?? 'off',
+      cwd: proj,
+      autonomy: 'full',
+      approvals: false,
+      system: workyInstructions({ mode: 'code', cwd: proj, plan, environment: environmentLine() }),
+      messages: [{ role: 'user', content: prompt }],
+      toolkit: null,
+      connectors: [],
+      maxSteps: 16,
+      factCheck: true,
+      signal: AbortSignal.timeout(170_000),
+      send: (e) => events.push(e),
+      approve: async () => ({ behavior: 'allow' as const, updatedInput: {} })
+    })
+    expect(outcome).toBe('ok')
+    const out = execFileSync(process.execPath, ['test.js'], { cwd: proj, encoding: 'utf8' })
+    expect(out).toContain('all tests pass')
+    expect(readFileSync(join(proj, 'test.js'), 'utf8')).toContain('rounds to whole cents')
   })
 
   it('proposes a plan first and does nothing when it isn’t approved', async () => {
