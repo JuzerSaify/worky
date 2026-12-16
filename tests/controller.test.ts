@@ -118,6 +118,29 @@ describe('each step is checked, and recovered when it didn’t work (b)', () => 
     expect(Date.now() - t0).toBeLessThan(1_000)
   })
 
+  it('clicks a control by the name it shows, with no find step first', async () => {
+    const c = controller()
+    const r = text(await c.call('computer_click', { name: 'save' }, 'r1'))
+    expect(fake.actions).toEqual(['click Save'])
+    expect(r).toMatch(/Found button "Save" as \[\d+\]/)
+    expect(r).toMatch(/Clicked button "Save"/)
+  })
+
+  it('fills a field named by part of its name', async () => {
+    const c = controller()
+    const r = text(await c.call('computer_set_value', { name: 'Searc', text: 'cats' }, 'r1'))
+    expect(r).toMatch(/Filled field "Search" with "cats"/)
+    expect(r).not.toMatch(/No control named/)
+  })
+
+  it('says when no control has the name, and clicks nothing', async () => {
+    const c = controller()
+    const miss = await c.call('computer_click', { name: 'Print' }, 'r1')
+    expect(miss.isError).toBe(true)
+    expect(text(miss)).toMatch(/No control named "Print"/)
+    expect(fake.actions).toEqual([])
+  })
+
   it('presses a control through accessibility when the mouse click did nothing', async () => {
     const c = controller({ deadClicks: true })
     const r = text(await c.call('computer_click', { id: await idOf(c, 'Save') }, 'r1'))

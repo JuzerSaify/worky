@@ -37,7 +37,7 @@ export function prettyKeys(keys: string): string {
  */
 export function doneTitle(name: string, input: unknown, output: string): string | undefined {
   const i = (input ?? {}) as Record<string, any>
-  if (!/^computer_(click|point|set_value)$/.test(name) || i.label) return undefined
+  if (!/^computer_(click|point|set_value)$/.test(name) || i.label || i.name) return undefined
   const first = output.split('\n')[0] ?? ''
   const m = /"([^"]{1,80})"/.exec(first)
   return m ? m[1] : undefined
@@ -107,7 +107,7 @@ export function toolTitle(name: string, input: any): string {
       return short(i.window)
     case 'computer_click':
     case 'computer_point':
-      return i.label ? short(i.label) : i.id != null ? `#${i.id}` : ''
+      return i.label ? short(i.label) : i.name ? short(i.name) : i.id != null ? `#${i.id}` : ''
     case 'computer_wait':
       return i.until ? short(i.until) : ''
     case 'computer_observe':

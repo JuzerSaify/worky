@@ -1,6 +1,7 @@
 import type { ToolDef } from '../browser/controller'
 
 const id = { id: { type: 'number', description: 'Element id from computer_observe or computer_find' } }
+const name = { name: { type: 'string', description: 'Instead of id: the control\'s name exactly as the screen shows it ("Save", "File name"), when you have no id for it' } }
 
 /**
  * Desktop tools. The agent reads the screen as structured text from the accessibility tree (no
@@ -32,11 +33,12 @@ export const COMPUTER_TOOLS: ToolDef[] = [
   {
     name: 'computer_click',
     description:
-      'Click a control by id (the user sees a live cursor move there). Returns what changed on screen. For something you can only see in a picture from computer_look (no id for it), give x and y in that picture\'s pixels instead, and a label saying what it is.',
+      'Click a control by id (the user sees a live cursor move there), or by its name when you have no id. Returns what changed on screen. For something you can only see in a picture from computer_look (no id for it), give x and y in that picture\'s pixels instead, and a label saying what it is.',
     inputSchema: {
       type: 'object',
       properties: {
         ...id,
+        ...name,
         x: { type: 'number', description: 'Instead of id: x in the latest computer_look picture, in its pixels' },
         y: { type: 'number', description: 'Instead of id: y in the latest computer_look picture, in its pixels' },
         label: { type: 'string', description: 'With x and y: what you are clicking, e.g. "Send button", "the blue Play icon"' },
@@ -48,8 +50,8 @@ export const COMPUTER_TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_set_value',
-    description: "Replace the text in a field by id (clears what's there first). Set submit=true to press Enter afterwards. Returns what changed.",
-    inputSchema: { type: 'object', properties: { ...id, text: { type: 'string' }, submit: { type: 'boolean' } }, required: ['id', 'text'] }
+    description: "Replace the text in a field by id, or by its name (clears what's there first). Set submit=true to press Enter afterwards. Returns what changed.",
+    inputSchema: { type: 'object', properties: { ...id, ...name, text: { type: 'string' }, submit: { type: 'boolean' } }, required: ['text'] }
   },
   {
     name: 'computer_type',
@@ -118,7 +120,7 @@ export const LIVE_BRIEF = [
 export const COMPUTER_BRIEF = [
   "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",
   '- You read the screen as text through accessibility. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text. A window that shows almost nothing that way (a game, a canvas, a remote desktop) also comes with a small picture when your model can see pictures.',
-  '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
+  '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. When you know a control\'s name but have no id for it, give its name instead of looking it up first. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
   '- computer_look shows the screen as a picture. Use it to check how something looks, or when the control you need has no id (a custom-drawn app, a canvas, an icon accessibility does not name): then click it by its x and y in that picture, with a label. Ids are surer, so use them whenever there is one.',
   '- Every action is checked: the report says what changed (new window, dialog, values, focus), and whether a fill really holds the text. Worky already retries a dead click through accessibility and types a fill that did not take; if a report still says "No visible change" or the check failed, try another way instead of repeating it.',
   '- Between your steps Worky keeps watching: a report may start with what changed on screen while you were deciding (a dialog, a notification). Take it into account.',

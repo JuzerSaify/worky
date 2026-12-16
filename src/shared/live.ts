@@ -54,6 +54,27 @@ export function wantsPlan(request: string): boolean {
   return count >= 5 && /\b(then|after that|afterwards|and also|each|every|all (the|my|of)|until|unless|if|compare|find out|figure out|organi[sz]e|clean up|set up)\b|[,;]/i.test(words)
 }
 
+/**
+ * A control by its name, for a click or fill that names its target instead of giving an id: one
+ * exact match (case and spacing aside), else the one exact match that can be used, else the only
+ * control whose name contains it. Several equally good matches come back to choose from.
+ */
+export function pickByName<T extends ScreenElement>(elements: T[], wanted: string): { el?: T; several?: T[] } {
+  const norm = (s: string) => s.replace(/[\s\u00a0]+/g, ' ').replace(/[.…:]+$/, '').trim().toLowerCase()
+  const w = norm(wanted)
+  if (!w) return {}
+  const usable = (e: T) => e.enabled !== false && e.width > 0 && e.height > 0
+  const exact = elements.filter((e) => norm(e.name) === w)
+  if (exact.length === 1) return { el: exact[0] }
+  if (exact.length > 1) {
+    const ok = exact.filter(usable)
+    return ok.length === 1 ? { el: ok[0] } : { several: ok.length ? ok : exact }
+  }
+  const part = elements.filter((e) => e.name && norm(e.name).includes(w) && usable(e))
+  if (part.length === 1) return { el: part[0] }
+  return part.length ? { several: part } : {}
+}
+
 /** How long Worky waits for a first reaction, by action. */
 export const QUIET_MS = { click: 1_100, fill: 700, type: 600, key: 800, scroll: 600, open: 4_500, focus: 900, wait: 0 } as const
 

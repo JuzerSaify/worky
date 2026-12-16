@@ -1,7 +1,7 @@
 import { desktopCapturer, globalShortcut, powerMonitor, screen, type BrowserWindow, type NativeImage } from 'electron'
 import { elementAt, frameDifference, parseKeys, shotSize, shotToDisplay, toGrey } from '@shared/computer'
 import { assignIds, diffScreens, elementLine, isUnresponsive, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
-import { MOUSE_GLIDE_MS, QUIET_MS, RISK_PAUSE_MS, escPress, mergeChanges, needsFrame, nextPoll, refind, riskOf, screenSignature, sendsOnEnter, userIsActive, valueTook, type MouseSpeed } from '@shared/live'
+import { MOUSE_GLIDE_MS, QUIET_MS, RISK_PAUSE_MS, escPress, mergeChanges, needsFrame, nextPoll, pickByName, refind, riskOf, screenSignature, sendsOnEnter, userIsActive, valueTook, type MouseSpeed } from '@shared/live'
 import type { ComputerActivity, ComputerState } from '@shared/types'
 import type { ToolResult } from '../browser/controller'
 import { createDriver, sleep, type Button, type InputDriver, type WindowInfo } from './driver'
@@ -568,6 +568,7 @@ export class ComputerController {
   /** The element an id names, found again by role and name if the screen moved under it. */
   private async target(args: any): Promise<{ el: El; note?: string } | string> {
     const id = Number(args?.id)
+    if (args?.id == null && typeof args?.name === 'string' && args.name.trim()) return this.byName(args.name)
     if (!Number.isFinite(id)) return 'Give the id of an element from computer_observe or computer_find.'
     const el = this.elements.get(id)
     if (el) return { el }
@@ -579,6 +580,24 @@ export class ComputerController {
       return `No element [${id}] (${normalRole(known.role)} "${known.name}") on screen now. It may have closed or changed: call computer_observe again.`
     }
     return `No element [${id}] on screen now. It may have closed or changed: call computer_observe again.`
+  }
+
+  /**
+   * A control by the name it shows, when the agent has no id for it: saves a computer_find step.
+   * Only a clear match is used; several of the same name come back as a choice of ids.
+   */
+  private async byName(raw: string): Promise<{ el: El; note?: string } | string> {
+    if (!this.elements.size) {
+      this.screen = await this.observe()
+    }
+    const pick = pickByName([...this.elements.values()], raw)
+    if (pick.el) return { el: pick.el, note: `Found ${normalRole(pick.el.role)} "${pick.el.name}" as [${pick.el.id}].` }
+    if (pick.several?.length)
+      return `Several controls match "${raw.trim()}": ${pick.several
+        .slice(0, 6)
+        .map((e) => `[${e.id}] ${normalRole(e.role)} "${e.name}"`)
+        .join(', ')}. Give the id of the one you mean.`
+    return `No control named "${raw.trim()}" on screen now. Use computer_find to look for it, or computer_observe.`
   }
 
   /** The control with keyboard focus, as last read. */

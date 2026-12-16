@@ -10,6 +10,7 @@ import {
   screenSignature,
   sendsOnEnter,
   userIsActive,
+  pickByName,
   valueTook,
   wantsPlan
 } from '@shared/live'
@@ -137,5 +138,26 @@ describe('which Live requests get a short plan first', () => {
 
   it('reads only the request, not the screen that comes with it', () => {
     expect(wantsPlan('click Save\n\nActive window: Notepad, "notes.txt"; then a list of controls follows here')).toBe(false)
+  })
+})
+
+describe('finding a control by its name', () => {
+  const el = (id: number, role: string, name: string, extra: Partial<ScreenElement> = {}) => ({ id, role, name, x: 0, y: 0, width: 50, height: 20, enabled: true, ...extra }) as ScreenElement & { id: number }
+  const els = [el(1, 'Button', 'Save'), el(2, 'MenuItem', 'Save As...'), el(3, 'Edit', 'File name'), el(4, 'Button', 'OK'), el(5, 'Button', 'OK', { enabled: false })]
+
+  it('takes the one exact match, whatever the case, spacing or trailing dots', () => {
+    expect(pickByName(els, 'save').el?.id).toBe(1)
+    expect(pickByName(els, '  File   name ').el?.id).toBe(3)
+    expect(pickByName(els, 'Save as').el?.id).toBe(2)
+  })
+
+  it('prefers the one that can be used when several share the name', () => {
+    expect(pickByName(els, 'OK').el?.id).toBe(4)
+  })
+
+  it('falls back to the only name that contains it, and offers a choice when several do', () => {
+    expect(pickByName(els, 'file').el?.id).toBe(3)
+    expect(pickByName([el(1, 'Button', 'Save draft'), el(2, 'Button', 'Save and send')], 'save').several?.map((e) => e.id)).toEqual([1, 2])
+    expect(pickByName(els, 'Print')).toEqual({})
   })
 })
