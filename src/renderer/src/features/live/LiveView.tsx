@@ -51,9 +51,9 @@ export function LiveView() {
   const open = state.phase === 'working' || state.phase === 'waiting'
   const blocked = !hasKey ? 'key' : !cu.enabled ? 'computer' : null
 
-  const start = (request?: string) => {
+  const start = (request?: string, listen = live.listen) => {
     if (blocked) return
-    void window.worky.live.open({ fromApp: true, listen: request ? false : live.listen, ...(request ? { request } : {}) })
+    void window.worky.live.open({ fromApp: true, listen: request ? false : listen, ...(request ? { request } : {}) })
   }
 
   return (
@@ -83,7 +83,7 @@ export function LiveView() {
               )}
             </div>
           </div>
-          <BarPreview state={state} />
+          <BarPreview state={state} disabled={blocked !== null} onAsk={(text) => start(text)} onListen={() => start(undefined, true)} />
         </section>
 
         {blocked === 'key' && (
@@ -103,7 +103,7 @@ export function LiveView() {
           {EXAMPLES.map((e) => (
             <button
               key={e}
-              disabled={blocked !== null || open}
+              disabled={blocked !== null || state.phase === 'working'}
               onClick={() => start(e)}
               className="group/ex flex h-9 items-center gap-2 rounded-full border bg-card pr-3 pl-3.5 text-[13.5px] text-foreground/90 transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
             >
@@ -133,10 +133,20 @@ export function LiveView() {
   )
 }
 
-/** The bar as it looks on screen: the open session, or what it'll look like. */
-function BarPreview({ state }: { state: LiveState }) {
+/**
+ * The bar as it looks on screen, and a working one: type here and Live starts (or takes the next
+ * request) without opening a chat.
+ */
+function BarPreview({ state, disabled, onAsk, onListen }: { state: LiveState; disabled: boolean; onAsk: (text: string) => void; onListen: () => void }) {
   const open = state.phase === 'working' || state.phase === 'waiting'
   const caption = captionOf(state.caption)
+  const [text, setText] = useState('')
+  const send = () => {
+    const t = text.trim()
+    if (!t || disabled) return
+    onAsk(t)
+    setText('')
+  }
   return (
     <div className="relative mt-8">
       <div className="live-card mx-auto max-w-[560px] rounded-[22px] p-2.5 text-white">
@@ -151,22 +161,47 @@ function BarPreview({ state }: { state: LiveState }) {
             {caption && <div className="mt-1 line-clamp-2 text-[14px] leading-snug">{caption}</div>}
           </div>
         )}
-        <div className="flex items-center gap-2.5 rounded-[16px] bg-white/[0.07] py-2 pr-2 pl-2.5">
+        <form
+          className="flex items-center gap-2.5 rounded-[16px] bg-white/[0.07] py-2 pr-2 pl-2.5 focus-within:bg-white/[0.1]"
+          onSubmit={(e) => {
+            e.preventDefault()
+            send()
+          }}
+        >
           <Logo size={22} />
-          <span className="flex-1 truncate text-[14px] text-white/45">{open ? 'Ask the next thing…' : 'Ask Worky to do something on your screen…'}</span>
-          {open ? (
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            disabled={disabled}
+            aria-label={open ? 'Ask the next thing' : 'Ask Worky to do something on your screen'}
+            placeholder={open ? 'Ask the next thing…' : 'Ask Worky to do something on your screen…'}
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-white/45 disabled:cursor-not-allowed"
+          />
+          {text.trim() ? (
+            <button type="submit" aria-label="Start" className="flex size-8 items-center justify-center rounded-full bg-white text-black transition-opacity hover:opacity-90">
+              <ArrowUp className="size-4" />
+            </button>
+          ) : open ? (
             <button
+              type="button"
               onClick={() => void window.worky.live.close()}
               className="flex h-8 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-white/15"
             >
               <Square className="size-3.5" /> End
             </button>
           ) : (
-            <span className="flex size-8 items-center justify-center rounded-full bg-white/10 text-white/70" aria-hidden>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onListen}
+              aria-label="Start Live and talk"
+              title="Start Live and talk"
+              className="flex size-8 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/15 disabled:opacity-50"
+            >
               <Mic className="size-4" />
-            </span>
+            </button>
           )}
-        </div>
+        </form>
       </div>
     </div>
   )

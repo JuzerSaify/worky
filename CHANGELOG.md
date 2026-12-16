@@ -5,7 +5,7 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 ## 0.9.6
 
 ### Live: Worky works on your screen while you watch
-- **Its own place, no chat needed.** Choose **Live** in the sidebar, or press **Ctrl+Alt+Space** (⌥⇧Space on a Mac) in any app. A small bar opens at the bottom of the screen. Type or talk, and Worky starts on your screen at once.
+- **Its own place, no chat needed.** Choose **Live** in the sidebar, or press **Ctrl+Alt+Space** (⌥⇧Space on a Mac) in any app. A small bar opens at the bottom of the screen. Type or talk, and Worky starts on your screen at once. You can also type straight into the bar shown on the Live page.
 - **One session, many requests.** After each answer Worky waits for the next thing, with your screen still in view. Say *"now make it bold"* and it knows what *it* is. While it waits, your keyboard and Esc work as usual and Worky stops reading the screen. Press the shortcut again, **Stop**, or **Esc twice** to end the session. It also ends after 10 minutes with no request.
 - **Answers in the bar, marks on the screen.** The bar shows the step Worky is on and a short answer. Ask *"show me where…"* and it circles, boxes or points an arrow at the spot, with a few words. Marks work on Windows and macOS.
 - **Quick by design.** Each request comes with the screen as it is right now, so Worky acts in its first reply instead of looking first. At Low and Medium effort Live skips thinking, and after a step that didn't work it thinks briefly before the next one. Live always runs on DeepSeek Flash, which is trained for computer use.

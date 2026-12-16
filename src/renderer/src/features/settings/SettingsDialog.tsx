@@ -467,7 +467,7 @@ function ComputerSettings() {
         <div className="rounded-xl border border-warning/30 bg-warning/8 px-4 py-3 text-[13px] leading-relaxed text-warning">{status.reason}</div>
       )}
       <Group>
-        <Field label="Let Worky use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Worky reads the screen as text through accessibility. Only a window that shows nothing that way (a game, a drawing) is sent as a small picture.">
+        <Field label="Let Worky use my computer" description="For requests like “open Excel and sort column B” or “what’s on my screen?”. Worky reads the screen as text through accessibility. For what that doesn’t name (an icon in a custom app, a game, a drawing), it looks at a picture of the screen and clicks what it sees.">
           <Switch checked={cu.enabled} onCheckedChange={(v) => set({ enabled: v })} />
         </Field>
         <Field label="Step aside while Worky works" description="Worky minimizes itself so it can work in your apps, and comes back when it’s done.">
