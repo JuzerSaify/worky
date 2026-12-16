@@ -16,10 +16,9 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - **Plans before multi-part requests.** A request like *"open Notepad, type the list and save it to the desktop"* gets a short think before the first step, so the first moves are the right ones. One quick action, like *"scroll down"*, still starts at once.
 - **Clicks by name.** When Worky knows a control's name but has no id for it, it clicks or fills it straight away, without a lookup step first. If several controls share the name, it picks by id instead of guessing.
 
-### Steps you can follow at a glance
-- **A step timeline.** Each step shows its icon on a line, a turning ring while it runs, how long it took, and why it failed, right in the list. There's nothing to click open.
-- **Clear names.** A click shows the control it hit (*Clicked Save*), and keys read like keys (*Pressed Ctrl+S*).
-- **Long lists scroll in place.** While Worky works, the newest step stays in view. To always see the whole list, turn on **Settings → Preferences → Show long step lists in full**.
+### What Worky is doing, in one line
+- **No more step lists in the chat.** While Worky works, one line says what it's doing right now, like *Clicking Save · 0:12*, with a turning ring around its icon. When it's done, the line becomes one summary, like *Took 14 steps on your screen · 28s*. The **Show long step lists in full** setting is gone.
+- **Clear names.** The line names the control Worky is clicking (*Clicking Save*), and keys read like keys (*Pressed Ctrl+S*).
 
 ### Fixed
 - After a restart, a step that was running when Worky closed kept spinning. It now shows as stopped. A step cut short by **Stop** also reads *stopped*, not failed.

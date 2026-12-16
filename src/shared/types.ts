@@ -97,8 +97,6 @@ export interface Preferences {
   chatWidth: 'normal' | 'wide'
   /** Time, tokens and cost under each reply. */
   showUsage: boolean
-  /** Keep the work log open after a reply finishes. */
-  expandWork: boolean
   /** Desktop notification when an agent finishes a long task. */
   notify: 'background' | 'always' | 'off'
   launchAtLogin: boolean
@@ -402,7 +400,7 @@ export const DEFAULT_SETTINGS: Settings = {
   projects: {},
   memory: { enabled: true, autoSave: true },
   skills: { share: true, disabled: [] },
-  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, expandWork: false, notify: 'background', launchAtLogin: false, onClose: 'quit', newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
+  prefs: { sendKey: 'enter', zoom: 1, chatWidth: 'normal', showUsage: true, notify: 'background', launchAtLogin: false, onClose: 'quit', newChatOnLaunch: false, spellcheck: true, crashPrompt: true },
   deepseek: { baseUrl: 'https://api.deepseek.com', maxSteps: 60, factCheck: true, language: 'auto', monthlyBudget: 0, reviewEdits: false },
   proactive: { enabled: true, brief: true, mascot: true },
   browserTools: true,
