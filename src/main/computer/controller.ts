@@ -21,6 +21,8 @@ export interface ComputerHooks {
   stop(runId: string): void
   /** How fast the cursor glides to its target before acting (Settings → Computer). */
   mouseSpeed?(): MouseSpeed
+  /** The person is typing in Worky's Live bar: keys and clicks wait until they're done. */
+  typing?(): boolean
 }
 
 type El = ScreenElement & { id: number }
@@ -75,6 +77,8 @@ export class ComputerController {
   private escHeld = false
   /** A pause before an irreversible click, waiting on the person: Esc cancels it. */
   private pending: ((answer: 'go' | 'stop') => void) | null = null
+  /** The Live session that holds the computer, if any: it keeps it between requests. */
+  private live: string | null = null
 
   constructor(private hooks: ComputerHooks) {}
 
@@ -173,7 +177,7 @@ export class ComputerController {
     if (this.active !== runId) {
       this.active = runId
       this.steps = 0
-      this.overlay.show(this.hooks.label(runId), STOP_HOTKEY_LABEL)
+      this.overlay.show(this.hooks.label(runId), STOP_HOTKEY_LABEL, { live: this.live === runId })
       try {
         globalShortcut.register(STOP_HOTKEY, () => this.userStop())
       } catch {
@@ -266,9 +270,78 @@ export class ComputerController {
     if (this.active && this.overlay.supported) void this.overlay.heard(text)
   }
 
+  /**
+   * A Live session starts: opening Live is the person's go-ahead to use the computer, so there is
+   * no card to answer first. Worky steps aside and reads the screen at once, and keeps watching it
+   * between requests. Resolves why it can't start, or null.
+   */
+  async startLive(runId: string): Promise<string | null> {
+    this.consented.add(this.hooks.threadFor(runId) ?? runId)
+    this.live = runId
+    this.busy = true
+    try {
+      const blocked = await this.begin(runId)
+      if (blocked) {
+        this.live = null
+        return blocked
+      }
+      await sleep(350) // Worky just stepped aside
+      this.screen = await this.observe()
+      return null
+    } catch (err: any) {
+      return `Couldn't read the screen: ${err?.message ?? err}`
+    } finally {
+      this.busy = false
+    }
+  }
+
+  /**
+   * Live: the screen as it is now, read fresh, with what changed since the last step, for the
+   * next request. The agent can act on these ids straight away instead of looking first.
+   */
+  async screenNow(runId: string): Promise<string> {
+    if (this.active !== runId) return ''
+    this.busy = true
+    try {
+      await this.watching
+      // Back at work: Esc twice stops Worky again, and it keeps watching between steps.
+      this.holdEsc(true)
+      if (!this.watcher) this.startWatching()
+      const before = this.screen
+      this.screen = await this.observe()
+      const changes = mergeChanges(this.changesSince, before ? diffScreens(before, this.screen) : [])
+      this.changesSince = []
+      void this.overlay.clearNotes()
+      return [
+        changes.length ? `What changed on screen since your last step:\n${changes.slice(0, 12).map((c) => `- ${c}`).join('\n')}\n` : '',
+        `The screen right now (read just now: act on these ids directly, no need to observe first):\n${renderScreen(this.screen, 80)}`
+      ]
+        .filter(Boolean)
+        .join('\n')
+    } catch {
+      return ''
+    } finally {
+      this.busy = false
+    }
+  }
+
+  /**
+   * Live is waiting for the next request: the person has the computer back. Esc reaches their
+   * apps again and Worky stops reading the screen until they ask for something (screenNow).
+   * The marks it drew stay, and so does the session.
+   */
+  livePause(runId: string) {
+    if (this.active !== runId || this.live !== runId) return
+    this.holdEsc(false)
+    this.escAt = null
+    if (this.watcher) clearInterval(this.watcher)
+    this.watcher = null
+  }
+
   /** The run finished (or was stopped): put everything back. */
   end(runId: string) {
     if (this.active !== runId) return
+    if (this.live === runId) this.live = null
     this.active = null
     this.stopWatching()
     this.pending?.('stop')
@@ -541,9 +614,13 @@ export class ComputerController {
   private async act(name: string, args: any, runId: string): Promise<ToolResult> {
     {
       // Anything that uses the mouse or keyboard waits while the person is using them.
-      if (!/^computer_(observe|find|read|wait)$/.test(name)) {
+      if (!/^computer_(observe|find|read|wait|point)$/.test(name)) {
+        // Typing in the Live bar: wait until they send it (their words come in as an addition).
+        for (const t0 = Date.now(); this.hooks.typing?.() && Date.now() - t0 < 120_000; ) await sleep(150)
         const paused = await this.yieldToUser(runId)
         if (paused) return this.text(paused)
+        // Marks from computer_point were for before this action.
+        void this.overlay.clearNotes()
       }
       switch (name) {
         case 'computer_observe': {
@@ -731,6 +808,22 @@ export class ComputerController {
           if (!target) return this.text('target is required', true)
           await this.mine(this.input.open(target))
           return await this.report(runId, `Opened ${target}`, QUIET_MS.open)
+        }
+        case 'computer_point': {
+          if (args.clear === true) {
+            void this.overlay.clearNotes()
+            return this.text('Cleared the marks on screen.')
+          }
+          if (!this.overlay.supported) return this.text("Worky can't draw on this screen (marks work on Windows and macOS). Describe where it is instead.", true)
+          const found = await this.target(args)
+          if (typeof found === 'string') return this.text(found, true)
+          const { el } = found
+          if (!placed(el)) return this.text(`${normalRole(el.role)} "${el.name}" [${el.id}] doesn't report where it is on screen, so it can't be marked. Describe where it is instead.`, true)
+          const style = (['circle', 'box', 'arrow'].includes(args.style) ? args.style : 'circle') as 'circle' | 'box' | 'arrow'
+          const label = String(args.label ?? '').trim().slice(0, 80)
+          void this.overlay.note({ x: el.x, y: el.y, width: el.width, height: el.height }, label, style)
+          this.activity(runId, label ? `Pointed out ${el.name || normalRole(el.role)}: ${label}` : `Pointed out ${el.name || normalRole(el.role)}`)
+          return this.text(`Marked ${normalRole(el.role)} "${el.name}" [${el.id}] with a ${style}${label ? ` and "${label}"` : ''}. The user sees it now; it stays until your next action or their next request.`)
         }
         case 'computer_focus': {
           const title = String(args.window ?? '').trim()

@@ -10,6 +10,7 @@ import {
   Keyboard,
   MessageSquare,
   Monitor,
+  Live,
   Moon,
   PanelLeftOpen,
   Pause,
@@ -29,7 +30,6 @@ import {
   Palette
 } from '@/components/icons'
 import type { ThemePref } from '@shared/types'
-import { useComputer } from '@/store/computer'
 import { useApp } from '@/store/app'
 import { activeRunFor, agentOf, lastPlanOf, useThreads, waitingOnUser, type Thread } from '@/store/threads'
 import { botList, scheduleLabel, useBots, type Bot } from '@/store/bots'
@@ -108,7 +108,7 @@ function useRows(): Row[] {
   const bots = useBots((s) => s.bots)
   const key = useThreads((s) =>
     Object.values(s.threads)
-      .filter((t) => t.messages.length > 0 && !t.botId && !t.private)
+      .filter((t) => t.messages.length > 0 && !t.botId && !t.private && !t.live)
       .map((t) => [t.id, t.title, t.messages.at(-1)?.createdAt ?? t.createdAt, activeRunFor(t) ? 1 : 0, waitingOnUser(t) ? 1 : 0, t.workspace ?? '', previewOf(t), agentOf(t) ?? '', lastPlanOf(t)?.model ?? '', lastPlanOf(t)?.modelLabel ?? '', t.pinned ? 1 : 0].join('\u0001'))
       .join('\u0002')
   )
@@ -151,7 +151,8 @@ function FullSidebar() {
   const pinnedBots = botList(useBots((s) => s.bots)).filter((b) => b.pinned)
   const activeBot = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.botId : undefined))
   const setPalette = useApp((s) => s.setPalette)
-  const computerLive = useComputer((s) => s.state.active)
+  const liveOpen = useThreads((s) => Object.values(s.threads).some((t) => t.live && t.liveState))
+  const inLiveChat = useThreads((s) => Boolean(s.activeId && s.threads[s.activeId]?.live))
   const workspace = useApp((s) => s.settings?.workspace ?? null)
   const width = useApp((s) => s.sidebarWidth)
   const groups = useMemo(() => groupSidebar(rows, workspace ? [workspace] : []), [rows, workspace])
@@ -175,7 +176,7 @@ function FullSidebar() {
         <NavRow icon={<SquarePen />} label="New chat" kbd={hotkey('N')} onClick={startNewTask} />
         <NavRow icon={<Search />} label="Search chats" kbd={hotkey('K')} onClick={() => setPalette(true)} />
         <NavRow icon={<Robot />} label="Bots" active={view === 'bots'} onClick={() => useApp.getState().setView('bots')} />
-        <NavRow icon={<Monitor />} label="Screen" hint={computerLive ? 'Live' : undefined} onClick={() => useApp.getState().setPanel(true, 'screen')} />
+        <NavRow icon={<Live />} label="Live" active={view === 'live' || (view === 'chat' && inLiveChat)} hint={liveOpen ? 'On' : undefined} onClick={() => useApp.getState().setView('live')} />
         <NavRow icon={<Plug />} label="Connected apps" onClick={() => useApp.getState().setConnectorsOpen(true)} />
       </nav>
 
@@ -384,6 +385,9 @@ function Rail() {
             <Plus />
           </RoundButton>
         </NewMenu>
+        <RoundButton label="Live" side="right" onClick={() => useApp.getState().setView('live')}>
+          <Live />
+        </RoundButton>
         <div className="my-1 h-px w-8 bg-sidebar-border" />
         <RailFace label="Worky" active={view === 'chat' && !activeId} onClick={startNewTask}>
           <SidebarMark size={34} still />
@@ -800,7 +804,7 @@ function UpdateRow() {
   )
 }
 
-/** A place in the app: Bots, the Screen, connected apps. */
+/** A place in the app: Bots, Live, connected apps. */
 function NavRow({ icon, label, hint, kbd, active, onClick }: { icon: React.ReactNode; label: string; hint?: string; kbd?: string; active?: boolean; onClick: () => void }) {
   return (
     <button

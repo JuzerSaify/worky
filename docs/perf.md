@@ -6,6 +6,16 @@
 - **The agent loop** runs against a stubbed DeepSeek that answers instantly. That isolates what Worky itself adds per step, and what stays in view on a long task.
 - **Not included:** DeepSeek's own response time, and real Windows or macOS apps. Those need the live API and a real desktop. `npm run test:live` covers the API side, including speech-to-text.
 
+## 0.9.5 → 0.9.6
+
+| Agent step | 0.9.5 | 0.9.6 | Note |
+|---|---|---|---|
+| A reply that takes 1.15 s to stream and holds three commands: first command starts | 1153 ms | 703 ms | Each tool call starts as soon as it's written |
+| The same reply: all three commands done | 1802 ms | 1432 ms | |
+| Worky's own time per step | 1.3 ms | 1.3 ms | |
+
+The computer-action and long-task numbers didn't change (within 2 ms; `tests/perf/results-096-before.json` and `results-096-after.json`). The test streams a reply from a pretend DeepSeek that waits 400 ms before the first token, then writes three `Bash` calls over the rest of the reply.
+
 ## 0.9.4 → 0.9.5
 
 | Computer action | 0.9.4 | 0.9.5 | Note |

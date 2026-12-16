@@ -3,8 +3,9 @@ import { BrowserWindow, screen } from 'electron'
 /**
  * A click-through, always-on-top window over the screen while an agent uses the computer: a soft
  * glowing edge, the agent's cursor gliding to each target with the target outlined, a pill with
- * what Worky is doing (and, in voice mode, what it heard) and Stop, and a card that pauses before
- * anything that can't be undone. It is left out of the agent's screenshots. Only the pill and the
+ * what Worky is doing (and, in voice mode, what it heard) and Stop, a card that pauses before
+ * anything that can't be undone, and marks that point things out (a circle, box or arrow with a
+ * few words). In a Live session the pill gives way to the Live bar. It is left out of the agent's screenshots. Only the pill and the
  * card take the mouse: hovering them flips the window to clickable through a hash change, and
  * their buttons navigate to worky-stop:, worky-go: or worky-cancel:.
  */
@@ -36,11 +37,18 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent;font:500
 #cur .tag{position:absolute;left:20px;top:20px;padding:3px 8px;border-radius:999px;background:#569fff;color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap}
 .ripple{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:2px solid #569fff;pointer-events:none;animation:rip .55s ease-out forwards}
 @keyframes rip{from{transform:scale(.2);opacity:1}to{transform:scale(1.4);opacity:0}}
-@media (prefers-reduced-motion:reduce){#edge,#dot{animation:none}#cur{transition:none}}
+#notes{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#notes .ink{fill:none;stroke:#569fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(86,159,255,.55));stroke-dasharray:1;stroke-dashoffset:1;animation:draw .45s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.note{position:fixed;max-width:280px;padding:5px 10px;border-radius:10px;background:#569fff;color:#fff;font:600 13px/1.3 'Segoe UI',system-ui,-apple-system,sans-serif;box-shadow:0 8px 24px -8px rgba(0,0,0,.5);opacity:0;transform:translateY(4px);animation:pop .25s .2s ease-out forwards}
+@keyframes pop{to{opacity:1;transform:none}}
+body.live #pill{display:none}
+@media (prefers-reduced-motion:reduce){#edge,#dot{animation:none}#cur{transition:none}#notes .ink{animation:none;stroke-dashoffset:0}.note{animation:none;opacity:1;transform:none}}
 </style></head><body>
 <div id="edge"></div>
 <div id="pill"><span id="dot"></span><span><b id="who"></b> is using your computer</span><span id="heard"></span><span id="what"></span><button id="stop" title="Esc twice, or ${hotkey}">Stop<small>Esc Esc</small></button></div>
 <div id="mark"></div>
+<svg id="notes"></svg><div id="labels"></div>
 <div id="ask"><h4 id="askt"></h4><p id="askp"></p><div class="bar" id="askbar"><i id="askfill"></i></div><div class="row"><button class="yes" id="askyes"></button><button class="no" id="askno">Stop</button></div></div>
 <div id="cur"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2.5l15.5 9.2-6.6 1.6 3.9 7-2.9 1.6-3.9-7-4.9 4.6z" fill="#569fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag" id="tag"></span></div>
 <script>
@@ -58,6 +66,23 @@ window.__wk={
   say(t){document.getElementById('what').textContent=t?'· '+t:''},
   heard(t){const h=document.getElementById('heard');h.style.display=t?'inline':'none';h.textContent=t||''},
   who(t){who.textContent=t;tag.textContent=t},
+  live(on){document.body.classList.toggle('live',!!on)},
+  note(o){
+    const NS='http://www.w3.org/2000/svg',svg=document.getElementById('notes'),W=window.innerWidth,H=window.innerHeight;
+    const pad=8,cx=o.x+o.w/2,cy=o.y+o.h/2;let el,lx=cx,ly=o.y+o.h+pad+12,below=ly+34<H;
+    if(o.style==='box'){el=document.createElementNS(NS,'rect');el.setAttribute('x',o.x-pad);el.setAttribute('y',o.y-pad);el.setAttribute('width',o.w+pad*2);el.setAttribute('height',o.h+pad*2);el.setAttribute('rx',10)}
+    else if(o.style==='arrow'){
+      const fx=cx-130<12?cx+130:cx-130,fy=cy+90>H-12?cy-90:cy+90,tx=fx<cx?o.x-6:o.x+o.w+6,ty=fy>cy?o.y+o.h+6:o.y-6;
+      const a=Math.atan2(ty-fy,tx-fx),h=14,qx=(fx+tx)/2+(ty-fy)*.18,qy=(fy+ty)/2-(tx-fx)*.18;
+      el=document.createElementNS(NS,'path');
+      el.setAttribute('d','M'+fx+' '+fy+' Q'+qx+' '+qy+' '+tx+' '+ty+' M'+(tx-h*Math.cos(a-.45))+' '+(ty-h*Math.sin(a-.45))+' L'+tx+' '+ty+' L'+(tx-h*Math.cos(a+.45))+' '+(ty-h*Math.sin(a+.45)));
+      lx=fx;ly=fy+(fy>cy?10:-44);below=true
+    } else {el=document.createElementNS(NS,'ellipse');el.setAttribute('cx',cx);el.setAttribute('cy',cy);el.setAttribute('rx',o.w/2+pad+6);el.setAttribute('ry',o.h/2+pad+2);ly=cy+o.h/2+pad+14;below=ly+34<H}
+    el.setAttribute('class','ink');el.setAttribute('pathLength','1');svg.appendChild(el);
+    if(o.label){const d=document.createElement('div');d.className='note';d.textContent=o.label;document.getElementById('labels').appendChild(d);
+      const r=d.getBoundingClientRect();d.style.left=Math.min(Math.max(8,lx-r.width/2),W-r.width-8)+'px';d.style.top=(below?ly:Math.max(8,o.y-pad-12-r.height))+'px'}
+  },
+  clearNotes(){document.getElementById('notes').innerHTML='';document.getElementById('labels').innerHTML=''},
   ask(o){
     if(!o){ask.style.display='none';location.hash='cold';return}
     document.getElementById('askt').textContent=o.title;
@@ -73,6 +98,9 @@ window.__wk={
 };
 </script></body></html>`
 
+/** The overlay's page, for tests: the pointer, marks, notes and the pause card. */
+export const overlayPage = (label: string, hotkey: string) => HTML(label, hotkey)
+
 export class ComputerOverlay {
   private win: BrowserWindow | null = null
   private origin = { x: 0, y: 0 }
@@ -86,10 +114,11 @@ export class ComputerOverlay {
     return process.platform === 'win32' || process.platform === 'darwin'
   }
 
-  show(label: string, hotkey: string) {
+  show(label: string, hotkey: string, opts: { live?: boolean } = {}) {
     if (!this.supported) return
     if (this.win && !this.win.isDestroyed()) {
       void this.exec(`__wk.who(${JSON.stringify(label)})`)
+      void this.exec(`__wk.live(${opts.live ? 'true' : 'false'})`)
       if (!this.win.isVisible()) this.win.showInactive()
       return
     }
@@ -128,6 +157,7 @@ export class ComputerOverlay {
     })
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML(label, hotkey)))
+    if (opts.live) win.webContents.once('did-finish-load', () => void this.exec('__wk.live(true)'))
     win.once('ready-to-show', () => win.showInactive())
   }
 
@@ -172,6 +202,18 @@ export class ComputerOverlay {
       const rect = o.rect ? { x: o.rect.x - this.origin.x, y: o.rect.y - this.origin.y, width: o.rect.width, height: o.rect.height } : null
       void this.exec(`__wk.ask(${JSON.stringify({ title: o.title.slice(0, 90), pay: o.kind === 'pay', ms: o.ms, rect })})`)
     })
+  }
+
+  /** Point something out: a circle, box or arrow around a rectangle (in DIPs), with a few words. */
+  note(r: { x: number; y: number; width: number; height: number }, label: string, style: 'circle' | 'box' | 'arrow') {
+    return this.exec(
+      `__wk.note(${JSON.stringify({ x: Math.round(r.x - this.origin.x), y: Math.round(r.y - this.origin.y), w: Math.round(r.width), h: Math.round(r.height), label: label.slice(0, 80), style })})`
+    )
+  }
+
+  /** Take every mark off the screen. */
+  clearNotes() {
+    return this.exec('__wk.clearNotes()')
   }
 
   click(x: number, y: number) {

@@ -113,8 +113,11 @@ export function modelFor(effort: EffortLevel, opts: { computerUse?: boolean } = 
 }
 
 /** Exactly what one effort level sends to DeepSeek. */
-export function effortSettings(effort: EffortLevel, opts: { computerUse?: boolean } = {}): { model: DeepSeekModel; thinking: Thinking } {
-  return { model: modelFor(effort, opts), thinking: thinkingFor(effort) }
+export function effortSettings(effort: EffortLevel, opts: { computerUse?: boolean; live?: boolean } = {}): { model: DeepSeekModel; thinking: Thinking } {
+  // Live answers in a beat: no thinking up to Medium (a step that failed gets a think before the
+  // next one); High and above think as usual. It always runs on Flash, which sees the screen.
+  const quick = opts.live && (effort === 'low' || effort === 'medium')
+  return { model: modelFor(effort, { computerUse: opts.computerUse || opts.live }), thinking: quick ? 'off' : thinkingFor(effort) }
 }
 
 /** The model id to send: current ids as they are, retired ones as their replacement. */

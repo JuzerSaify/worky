@@ -1,6 +1,6 @@
 # Voice mode
 
-Press the voice shortcut (Ctrl+Alt+Space on Windows and Linux, ⌥⇧Space on a Mac; you can change it in Settings → Voice) or the mic in the chat box, and talk. Worky starts on your first sentence while you keep talking. What you say next goes into the running task: corrections ("no, the other folder"), additions ("and save it to my Desktop"). Say "stop" on its own, or press Esc twice, to stop. Worky shows what it heard but doesn't talk back.
+Press the mic in the chat box, or open [Live](live.md) (Ctrl+Alt+Space on Windows and Linux, ⌥⇧Space on a Mac; since 0.9.6 this shortcut opens Live), and talk. Worky starts on your first sentence while you keep talking. What you say next goes into the running task: corrections ("no, the other folder"), additions ("and save it to my Desktop"). Say "stop" on its own, or press Esc twice, to stop. Worky shows what it heard but doesn't talk back.
 
 ## How it works
 

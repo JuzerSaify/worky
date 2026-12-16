@@ -2,10 +2,7 @@ import { Mic, MicOff, X } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { useApp } from '@/store/app'
 import { useVoice, type Heard } from '@/store/voice'
-import { prettyAccelerator } from '@/features/settings/QuickAskPrefs'
-import { VOICE_HOTKEY } from '@shared/types'
 
 const AS: Record<Heard['as'], string> = {
   started: 'Started',
@@ -53,7 +50,7 @@ export function VoiceBar() {
                 Done
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Stop listening · {hotkeyLabel(useApp.getState().settings?.voice?.hotkey)}</TooltipContent>
+            <TooltipContent>Stop listening</TooltipContent>
           </Tooltip>
         </div>
       )}
@@ -81,7 +78,6 @@ function Levels({ level, live }: { level: number; live: boolean }) {
 export function MicButton() {
   const status = useVoice((s) => s.status)
   const on = status !== 'off'
-  const hotkey = hotkeyLabel(useApp((s) => s.settings?.voice?.hotkey))
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -96,11 +92,7 @@ export function MicButton() {
           <Mic className="size-[18px]" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{on ? 'Stop listening' : 'Talk: Worky starts as you speak'} · {hotkey}</TooltipContent>
+      <TooltipContent>{on ? 'Stop listening' : 'Talk: Worky starts as you speak'}</TooltipContent>
     </Tooltip>
   )
-}
-
-export function hotkeyLabel(accel: string | undefined): string {
-  return prettyAccelerator(accel || VOICE_HOTKEY)
 }

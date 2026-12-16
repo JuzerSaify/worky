@@ -63,6 +63,17 @@ export interface Settings {
   quickAsk: { enabled: boolean; hotkey: string }
   /** Voice mode: a global shortcut to talk to Worky; standing rules for what you ask by voice. */
   voice: VoiceSettings
+  /**
+   * Live: Worky works on your screen while you watch, from a bar over any app. The shortcut opens
+   * it (and ends it); listen: the microphone is on as it opens, so you can type or talk.
+   */
+  live: LiveSettings
+}
+
+export interface LiveSettings {
+  enabled: boolean
+  hotkey: string
+  listen: boolean
 }
 
 /** ⌘⌥Space opens Finder search on a Mac, so the Mac default is ⌥⇧Space. */
@@ -164,6 +175,8 @@ export interface RunPlan {
   computerUse?: boolean
   /** A short follow-up that continues the previous task in this chat. */
   continues?: boolean
+  /** A Live session (see RunRequest.live). */
+  live?: boolean
 }
 
 export type TaskCategory = 'quick' | 'code' | 'debug' | 'architecture' | 'research' | 'browser' | 'computer' | 'writing' | 'files'
@@ -196,6 +209,11 @@ export interface RunRequest {
   fromBot?: boolean
   /** A private chat: nothing from it is read from or saved to memory. */
   private?: boolean
+  /**
+   * A Live session: Worky works on the screen, and after each answer waits for the next request
+   * instead of ending, with the screen kept in view. It ends when the person stops it.
+   */
+  live?: boolean
 }
 
 /** A file or image attached to a message. */
@@ -317,6 +335,12 @@ export type AgentEvent =
   | { type: 'leftover'; runId: string; texts: string[] }
   | { type: 'error'; runId: string; message: string; code?: FailureCode }
   | { type: 'done'; runId: string; status: 'success' | 'error' | 'canceled'; durationMs: number }
+  /** Live: a new request in the session, shown as a new turn in its chat (runId is the turn's). */
+  | { type: 'turn'; runId: string; threadId: string; text: string; voice?: boolean }
+  /** Live: the session is working on a request, waiting for the next one, or over. */
+  | { type: 'live'; runId: string; state: LiveState }
+
+export type LiveState = 'working' | 'waiting' | 'ended'
 
 export interface UpdateState {
   status: 'unsupported' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'latest' | 'error'
@@ -391,7 +415,8 @@ export const DEFAULT_SETTINGS: Settings = {
   silentUpdates: true,
   updateChannel: 'stable',
   quickAsk: { enabled: true, hotkey: 'CommandOrControl+Shift+Space' },
-  voice: { enabled: true, hotkey: VOICE_HOTKEY, rules: '' }
+  voice: { enabled: true, hotkey: VOICE_HOTKEY, rules: '' },
+  live: { enabled: true, hotkey: VOICE_HOTKEY, listen: true }
 }
 
 /** One step an agent took on the user's computer, for the Screen tab. */

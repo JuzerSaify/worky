@@ -155,6 +155,9 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
   const toast = useApp((s) => s.toast)
   const connected = useConnectors((s) => Object.values(s.states).filter((c) => c.status === 'connected' && c.enabled).length)
   const activeId = useThreads((s) => s.activeId)
+  // A Live session waiting for its next request: what's typed here is that request.
+  const liveWaiting = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.liveState === 'waiting' : false))
+  const liveChat = useThreads((s) => Boolean(s.activeId && s.threads[s.activeId]?.live))
   const queued = useThreads((s) => (s.activeId ? s.threads[s.activeId]?.queued : undefined))
   const setQueued = useThreads((s) => s.setQueued)
 
@@ -276,6 +279,15 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
   }
   const submit = () => {
     if (!canSend) return
+    if (liveWaiting && activeId && !atts.length) {
+      const words = text
+      const thread = activeId
+      clearInput()
+      void steerRun(thread, words).then((ok) => {
+        if (!ok) void sendPrompt(words, [], { threadId: thread })
+      })
+      return
+    }
     if (runningId && activeId) {
       // Worky is working: words go straight into the task (it takes them in at its next step).
       // Files can't join a running task, so those wait for the next message.
@@ -417,7 +429,7 @@ export function Composer({ runningId, autoFocus, placeholder = 'Ask anything' }:
             }
           }
         }}
-        placeholder={runningId ? 'Add to the task, or correct it' : placeholder}
+        placeholder={runningId ? 'Add to the task, or correct it' : liveChat ? 'Ask the next thing: Worky goes on, live on your screen' : placeholder}
         className="scroll-thin block max-h-[260px] min-h-[46px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-[23px] outline-none placeholder:text-muted-foreground/70"
       />
       <div className="flex items-center gap-1 px-2 pb-2">

@@ -6,6 +6,8 @@ import { toast as sonner } from 'sonner'
 import type { Settings, UpdateState } from '@shared/types'
 
 export type PanelTab = 'agent' | 'artifacts' | 'files' | 'browser' | 'screen'
+/** The main view: a chat (or the home screen), the bots roster, or Live. */
+export type AppView = 'chat' | 'bots' | 'live'
 export type SettingsSection = 'general' | 'preferences' | 'agent' | 'connectors' | 'usage' | 'memory' | 'skills' | 'appearance' | 'browser' | 'computer' | 'voice' | 'about'
 
 interface Toast {
@@ -33,8 +35,8 @@ interface AppState {
   foldedProjects: string[]
   /** The Files tab opens each file the agent writes or edits, while it's showing. */
   followAgent: boolean
-  /** The main view: a chat (or the home screen), or the bots roster. */
-  view: 'chat' | 'bots'
+  /** The main view: a chat (or the home screen), the bots roster, or Live. */
+  view: AppView
   /** New chats start private: not saved, not remembered. */
   privateMode: boolean
   /** The bot editor: a bot to edit, a template to start from, or a blank bot. */
@@ -78,7 +80,7 @@ interface AppState {
   setSidebarWidth(w: number): void
   toggleProject(path: string): void
   setFollowAgent(on: boolean): void
-  setView(view: 'chat' | 'bots'): void
+  setView(view: AppView): void
   setPrivateMode(on: boolean): void
   setBotDialog(d: { id?: string; template?: string } | null): void
   /** Open (adding the tab if needed) or hide the panel. */

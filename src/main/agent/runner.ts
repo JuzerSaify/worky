@@ -42,9 +42,29 @@ interface ActiveRun {
   approvals: boolean
   /** What the person added while the task runs, waiting for the engine's next step. */
   inbox: string[]
+  /** A Live session: it keeps going, one request after another, until the person stops it. */
+  live?: LiveSession
 }
 
+interface LiveSession {
+  /** The current request's id: its events show under it in the chat. */
+  turn: string
+  turnStarted: number
+  /** The current request's turn is still open in the chat. */
+  open: boolean
+  /** Every request's id (each is also a key in `runs`, so Stop on any of them ends the session). */
+  turns: string[]
+  /** Set while the session waits for the next request: resolves it, or null to end. */
+  waiter: ((text: string | null) => void) | null
+  idle: NodeJS.Timeout | null
+}
+
+/** A Live session left waiting this long ends by itself. */
+const LIVE_IDLE_MS = 10 * 60_000
+
+/** Runs by id; a Live session is listed under each of its requests' ids too. */
 const runs = new Map<string, ActiveRun>()
+const allRuns = () => [...new Set(runs.values())]
 
 /**
  * Where each chat's last task stopped (its plan, notes and summary), so "continue" after a step
@@ -70,9 +90,14 @@ function releaseAwake() {
   }
 }
 
-/** Runs in progress (an app update waits for them). */
+/** Runs in progress (an app update waits for them; a Live session waiting for a request doesn't count). */
 export function activeRunCount(): number {
-  return runs.size
+  return allRuns().filter((r) => !r.live?.waiter).length
+}
+
+/** The chat of the Live session that's open, if any. */
+export function liveThread(): string | undefined {
+  return allRuns().find((r) => r.live && !r.canceled)?.threadId
 }
 
 export function labelForRun(_runId?: string): string {
@@ -112,8 +137,15 @@ export function setRunEffort(runId: string, level: EffortLevel): boolean {
 export function steerThread(threadId: string, text: string): boolean {
   const words = String(text ?? '').trim().slice(0, 4000)
   if (!words) return false
-  for (const r of runs.values()) {
+  for (const r of allRuns()) {
     if (r.threadId !== threadId || r.canceled || r.abort.signal.aborted) continue
+    // A Live session waiting for its next request: this is it.
+    if (r.live?.waiter) {
+      const next = r.live.waiter
+      r.live.waiter = null
+      next(words)
+      return true
+    }
     r.inbox.push(words)
     r.send({ type: 'steer', runId: r.id, text: words })
     return true
@@ -124,7 +156,7 @@ export function steerThread(threadId: string, text: string): boolean {
 /** Change the effort of whatever is running in a chat. */
 export function setThreadEffort(threadId: string, level: EffortLevel): boolean {
   let any = false
-  for (const r of runs.values()) if (r.threadId === threadId) any = setRunEffort(r.id, level) || any
+  for (const r of allRuns()) if (r.threadId === threadId) any = setRunEffort(r.id, level) || any
   return any
 }
 
@@ -160,10 +192,12 @@ export function cwdForRun(runId: string): string {
 }
 
 /** Spoken requests: transcripts mishear, the person may keep talking, and their standing voice rules. */
-function voiceInstructions(settings: Settings): string {
+function voiceInstructions(settings: Settings, live = false): string {
   const rules = settings.voice?.rules?.trim()
   return [
-    'The user is talking to you (voice mode); their words reach you as a speech-to-text transcript.',
+    live
+      ? 'The user types or talks to you; what they say reaches you as a speech-to-text transcript.'
+      : 'The user is talking to you (voice mode); their words reach you as a speech-to-text transcript.',
     '- A word may be misheard. Go with the most sensible reading in context; ask only if two readings would lead to different actions.',
     '- They may keep talking while you work: later phrases arrive as additions and corrections. Act on the first request right away; don\'t wait for them to finish.',
     '- Keep replies short: they are watching the screen, not reading a long answer.',
@@ -179,13 +213,21 @@ function extraInstructions(req: RunRequest, settings: Settings): string | undefi
     req.cwd ? settings.projects?.[req.cwd]?.instructions?.trim() : undefined,
     req.botInstructions?.trim() ? `This chat belongs to a Worky bot. Its standing instructions from the user:\n${req.botInstructions.trim().slice(0, 4000)}` : undefined,
     req.private ? 'This is a private chat: do not save anything to memory, and do not refer to past chats.' : undefined,
-    req.voice ? voiceInstructions(settings) : undefined
+    req.voice || req.live ? voiceInstructions(settings, req.live) : undefined
   ].filter(Boolean)
   return parts.length ? parts.join('\n\n') : undefined
 }
 
-export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): Promise<void> {
-  const run: ActiveRun = { id: req.runId, threadId: req.threadId, abort: new AbortController(), canceled: false, started: Date.now(), send, approvals: false, inbox: [] }
+export async function startRun(req: RunRequest, deliver: Send, toolkit: Toolkit): Promise<void> {
+  const run: ActiveRun = { id: req.runId, threadId: req.threadId, abort: new AbortController(), canceled: false, started: Date.now(), send: deliver, approvals: false, inbox: [] }
+  // In a Live session each request is its own turn in the chat: events go to the current one.
+  const send: Send = (e) => deliver(run.live ? ({ ...e, runId: run.live.turn } as AgentEvent) : e)
+  run.send = send
+  // One Live session at a time: a new one (or a follow-up in an older Live chat) ends the open one.
+  if (req.live) {
+    endLive()
+    run.live = { turn: req.runId, turnStarted: run.started, open: true, turns: [req.runId], waiter: null, idle: null }
+  }
   runs.set(req.runId, run)
   holdAwake()
   const settings = getSettings()
@@ -209,9 +251,15 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       const files = await endCheckpoint(req.runId)
       if (files?.length) send({ type: 'changes', runId: req.runId, files })
     }
-    send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - run.started })
+    if (!run.live || run.live.open) send({ type: 'done', runId: req.runId, status, durationMs: Date.now() - (run.live?.turnStarted ?? run.started) })
+    if (run.live) {
+      run.live.open = false
+      send({ type: 'live', runId: req.runId, state: 'ended' })
+    }
   }
   const used = { in: 0, out: 0, cached: 0, cost: 0 }
+  // This request's share (a Live session has many; any other run, one).
+  const turnUsed = { in: 0, out: 0, cached: 0, cost: 0 }
   let plan: RunPlan | undefined
   try {
     if (!hasDeepSeekKey()) {
@@ -233,6 +281,9 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     plan = planTask(req, settings)
     run.plan = plan
     send({ type: 'plan', runId: req.runId, plan })
+    if (run.live) send({ type: 'live', runId: req.runId, state: 'working' })
+    // Live: Worky steps aside and reads the screen while the brief is put together.
+    const liveReady = req.live ? (plan.computerUse ? toolkit.liveStart(req.runId) : Promise.resolve('Live needs computer use. Turn it on in Settings → Computer.')) : null
 
     // The brief: the machine and date, the project's facts, memory, skills and connected apps.
     const mode = ['writing', 'files', 'research', 'browser', 'computer', 'quick'].includes(plan.category) ? 'cowork' : 'code'
@@ -264,10 +315,22 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
     const imageNote = req.images?.length
       ? `\n\n(Images attached: ${req.images.join(', ')}. You cannot see images. Say so if the answer depends on what they show, and ask the user to describe it; you can still read their file names and sizes.)`
       : ''
+    // Live: the screen as it is right now goes with the request, so the first step can be an action.
+    let screenNote = ''
+    if (liveReady) {
+      const blocked = await liveReady
+      if (blocked) {
+        send({ type: 'error', runId: req.runId, message: blocked })
+        await finish('error')
+        return
+      }
+      const now = await toolkit.screenNow(req.runId)
+      if (now) screenNote = `\n\n${now}`
+    }
     const transcript = plan.thinking && plan.thinking !== 'off' ? historyTranscript(req.history) : ''
     const messages = transcript
-      ? [{ role: 'user' as const, content: `${transcript}\n\n---\n\nThe new request:\n${req.prompt}${imageNote}` }]
-      : [...historyMessages(req.history), { role: 'user' as const, content: req.prompt + imageNote }]
+      ? [{ role: 'user' as const, content: `${transcript}\n\n---\n\nThe new request:\n${req.prompt}${imageNote}${screenNote}` }]
+      : [...historyMessages(req.history), { role: 'user' as const, content: req.prompt + imageNote + screenNote }]
 
     const autonomy = req.autonomy ?? settings.autonomy
     run.approvals = autonomy === 'balanced' && settings.approvals !== false
@@ -283,8 +346,13 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
         used.in += e.inputTokens ?? 0
         used.out += e.outputTokens ?? 0
         used.cached += e.cachedTokens ?? 0
-        used.cost += estimateCost(run.plan?.model ?? plan?.model, { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }, Date.now())
-        send({ type: 'usage', runId: e.runId, inputTokens: used.in, outputTokens: used.out, cachedTokens: used.cached, costUsd: used.cost })
+        const cost = estimateCost(run.plan?.model ?? plan?.model, { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }, Date.now())
+        used.cost += cost
+        turnUsed.in += e.inputTokens ?? 0
+        turnUsed.out += e.outputTokens ?? 0
+        turnUsed.cached += e.cachedTokens ?? 0
+        turnUsed.cost += cost
+        send({ type: 'usage', runId: e.runId, inputTokens: turnUsed.in, outputTokens: turnUsed.out, cachedTokens: turnUsed.cached, costUsd: turnUsed.cost })
         return
       }
       send(e)
@@ -316,11 +384,50 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       goal: goalFor(req.prompt, req.history, plan.continues === true),
       seed: seedFrom(lastState.get(req.threadId), plan.continues === true),
       onState: (s) => keepState(req.threadId, s),
-      inbox: () => run.inbox.splice(0)
+      inbox: () => run.inbox.splice(0),
+      brisk: req.live,
+      next: run.live
+        ? async () => {
+            const live = run.live!
+            // This request is answered: close its turn in the chat, then wait for the next one.
+            send({ type: 'done', runId: live.turn, status: 'success', durationMs: Date.now() - live.turnStarted })
+            live.open = false
+            send({ type: 'live', runId: live.turn, state: 'waiting' })
+            toolkit.livePause(req.runId)
+            const text = await new Promise<string | null>((resolve) => {
+              // Something said while the answer was being written starts the next request at once.
+              const left = run.inbox.splice(0)
+              if (left.length) return resolve(left.join('\n'))
+              if (run.canceled) return resolve(null)
+              live.waiter = resolve
+              live.idle = setTimeout(() => {
+                live.waiter = null
+                send({ type: 'notice', runId: live.turn, level: 'info', message: 'Live ended after 10 minutes without a request.' })
+                resolve(null)
+              }, LIVE_IDLE_MS)
+            })
+            if (live.idle) clearTimeout(live.idle)
+            live.idle = null
+            live.waiter = null
+            if (!text || run.canceled) return null
+            const turn = `${req.runId}~${live.turns.length + 1}`
+            live.turns.push(turn)
+            runs.set(turn, run)
+            live.turn = turn
+            live.turnStarted = Date.now()
+            live.open = true
+            turnUsed.in = turnUsed.out = turnUsed.cached = turnUsed.cost = 0
+            send({ type: 'turn', runId: turn, threadId: req.threadId, text })
+            send({ type: 'live', runId: turn, state: 'working' })
+            if (run.plan) send({ type: 'plan', runId: turn, plan: run.plan })
+            const now = await toolkit.screenNow(req.runId)
+            return now ? `${text}\n\n${now}` : text
+          }
+        : undefined
     })
     // Words that came in after the agent's last chance to take them in go out as the next message.
     const left = run.inbox.splice(0)
-    if (left.length && !run.canceled) send({ type: 'leftover', runId: req.runId, texts: left })
+    if (left.length && !run.canceled && !run.live) send({ type: 'leftover', runId: req.runId, texts: left })
     await finish(run.canceled ? 'canceled' : outcome === 'ok' ? 'success' : 'error')
   } catch (err: any) {
     send({ type: 'error', runId: req.runId, message: String(err?.message ?? err) })
@@ -339,7 +446,8 @@ export async function startRun(req: RunRequest, send: Send, toolkit: Toolkit): P
       })
     }
     endApprovals(req.runId)
-    runs.delete(req.runId)
+    for (const id of run.live?.turns ?? [req.runId]) runs.delete(id)
+    if (run.live?.idle) clearTimeout(run.live.idle)
     releaseAwake()
   }
 }
@@ -349,10 +457,24 @@ export function cancelRun(runId: string) {
   const run = runs.get(runId)
   if (!run) return
   run.canceled = true
-  endApprovals(runId)
+  endApprovals(run.id)
   run.abort.abort()
+  // A Live session waiting for its next request ends now.
+  const waiting = run.live?.waiter
+  if (waiting) {
+    run.live!.waiter = null
+    waiting(null)
+  }
+}
+
+/** End the Live session that's open, if any. */
+export function endLive(): boolean {
+  const r = allRuns().find((x) => x.live && !x.canceled)
+  if (!r) return false
+  cancelRun(r.id)
+  return true
 }
 
 export function cancelAll() {
-  for (const id of runs.keys()) cancelRun(id)
+  for (const r of allRuns()) cancelRun(r.id)
 }

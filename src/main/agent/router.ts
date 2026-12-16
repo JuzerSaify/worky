@@ -1,5 +1,5 @@
 import { wantsComputer } from '@shared/computer'
-import { EFFORT_META, effortSettings, normalizeEffort } from '@shared/models'
+import { EFFORT_META, effortSettings, normalizeEffort, type Thinking } from '@shared/models'
 import type { EffortLevel, RunPlan, RunRequest, Settings, TaskCategory, WorkMode } from '@shared/types'
 
 /**
@@ -149,9 +149,12 @@ export function planTask(req: RunRequest, settings: Settings): RunPlan {
   if (followUp && prev) cls.category = prev.category
   // One effort control: the level the person chose, nothing guessed. What it sends is in EFFORT_META.
   const effort = normalizeEffort(req.effort ?? settings.effort)
-  const browserTools = settings.browserTools !== false && ((followUp && prev?.browserTools === true) || needsBrowser(req.prompt, cls.category))
+  // A Live session works on the screen whatever the request says, in the apps the person is
+  // watching (a web page too), never in Worky's own browser out of sight.
+  if (req.live) cls.category = 'computer'
+  const browserTools = !req.live && settings.browserTools !== false && ((followUp && prev?.browserTools === true) || needsBrowser(req.prompt, cls.category))
   const computerUse = settings.computerUse?.enabled !== false && (cls.category === 'computer' || (followUp && prev?.computerUse === true))
-  const { model, thinking } = effortSettings(effort, { computerUse })
+  const { model, thinking } = effortSettings(effort, { computerUse, live: req.live })
   return {
     provider: 'deepseek',
     effort,
@@ -162,12 +165,13 @@ export function planTask(req: RunRequest, settings: Settings): RunPlan {
     browserTools,
     ...(computerUse ? { computerUse } : {}),
     ...(followUp ? { continues: true } : {}),
-    reason: planReason(followUp ? 'Continuing' : CATEGORY_LABEL[cls.category], effort, model.label)
+    ...(req.live ? { live: true } : {}),
+    reason: planReason(req.live ? 'Live' : followUp ? 'Continuing' : CATEGORY_LABEL[cls.category], effort, model.label, thinking)
   }
 }
 
 /** "Coding task · DeepSeek Flash · High effort, thinking high." */
-export function planReason(what: string, effort: EffortLevel, modelLabel: string): string {
-  const t = EFFORT_META[effort].thinking
+export function planReason(what: string, effort: EffortLevel, modelLabel: string, thinking: Thinking = EFFORT_META[effort].thinking): string {
+  const t = thinking
   return `${what} · ${modelLabel} · ${EFFORT_META[effort].label} effort, ${t === 'off' ? 'no thinking' : `thinking ${t}`}.`
 }

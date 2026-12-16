@@ -19,9 +19,10 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 
 ## What it does
 
-- **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel.
+- **One agent, its own tools.** Worky runs on DeepSeek with your API key. It reads, searches and edits files, runs commands, searches and reads the web, drives its own browser, works in your desktop apps, keeps a plan and remembers what matters. Independent reads run in parallel, and each step starts as soon as DeepSeek has written it.
 - **One effort control.** Low, Medium, High, Extra high or Max, under the message box. Each level is a real DeepSeek setting: Low to High run `deepseek-flash` with thinking off, low or high; Extra high and Max run `deepseek-v4-pro` with thinking high or max. Change it mid-task and it applies from the next step, in the same conversation.
-- **Talk to it.** Press Ctrl+Alt+Space (⌥⇧Space on a Mac) in any app, or the mic, and say what you want. Worky starts on your first sentence while you keep talking, takes what you say next into the task, and stops when you say "stop". DeepSeek's speech-to-text uses the same key. See [docs/voice.md](docs/voice.md).
+- **Live.** Press Ctrl+Alt+Space (⌥⇧Space on a Mac) in any app, or **Live** in the sidebar. A small bar opens over your apps: type or talk, and Worky works on your screen while you watch, answers in the bar and circles what you asked about. It waits for the next request with the screen still in view, so one session can take many requests. See [docs/live.md](docs/live.md).
+- **Talk to it.** Press the mic in the message box or in Live and say what you want. Worky starts on your first sentence while you keep talking, takes what you say next into the task, and stops when you say "stop". DeepSeek's speech-to-text uses the same key. See [docs/voice.md](docs/voice.md).
 - **Add to a task while it runs.** Press Enter while Worky works and your words go into the task before its next step. Nothing restarts.
 - **Checks its own work.** In a code project Worky starts from a map of its folders, makes edits that survive small differences in spacing, and before it says it's done it runs the tests, type check or build and fixes what fails.
 - **Review changes before they're made.** With **Review file changes first** on, each file change appears as a diff in the chat and is written only when you choose **Apply**. Skip one and say why, and Worky does that instead.
@@ -40,6 +41,9 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 - **Skills and memory.** Playbooks in a `SKILL.md` folder (Worky's own or another tool's) are read when a task matches. Say "remember…" and Worky keeps it for later chats.
 
 <table>
+<tr>
+<td colspan="2"><img src="docs/screenshots/live.png" alt="Live: a session waiting for the next request, with Worky's last answer in the bar" /></td>
+</tr>
 <tr>
 <td><img src="docs/screenshots/voice.png" alt="Voice mode: a spoken correction added to the running task" /></td>
 <td><img src="docs/screenshots/chat.png" alt="Worky finds and fixes a flaky test, with each step it took" /></td>
@@ -97,9 +101,10 @@ See [SECURITY.md](SECURITY.md) for details and how to report a problem privately
 
 - **Planner** (`src/main/agent/router.ts`, `src/shared/models.ts`) — classifies the task and picks which tool groups it needs (browser, computer, connected apps); the effort level you chose maps to a DeepSeek model and thinking setting.
 - **Task state** (`src/main/agent/taskstate.ts`) — the goal, the agent's to-do list, its notes and a summary of folded steps, shown with the newest message on every step; the final check that sends it back to work.
-- **Agent loop** (`src/main/agent/engine.ts`, `src/shared/agent.ts`) — streams from DeepSeek, runs tool calls (read-only ones in parallel), repairs malformed JSON arguments, stops repeated calls, continues cut-off replies, compacts old steps past a token budget, retries busy responses, and fact-checks the final answer against an evidence log.
+- **Agent loop** (`src/main/agent/engine.ts`, `src/main/agent/pipeline.ts`, `src/shared/agent.ts`) — streams from DeepSeek, starts each tool call as soon as it's written (read-only ones in parallel), repairs malformed JSON arguments, stops repeated calls, continues cut-off replies, compacts old steps past a token budget, retries busy responses, and fact-checks the final answer against an evidence log.
 - **Tools** (`src/main/agent/native.ts`, `src/main/agent/toolkit.ts`) — files, shell, search and web tools built in, plus Worky's browser, computer and app tools. Step names for the work log come from `src/main/agent/naming.ts`.
 - **Computer use** (`src/main/computer`, `src/shared/screen.ts`, `src/shared/live.ts`) — accessibility readers per platform (a C# UI Automation helper on Windows, JXA on macOS, a python3-gi AT-SPI script on Linux), stable element ids, a screen diff after every action, polling until the screen settles, recovery (press instead of click, type instead of set value, find a moved control), a watcher between steps, the pause when you use the mouse or keyboard, and the pause before Send or Delete.
+- **Live** (`src/main/livebar.ts`, `src/shared/livebar.ts`, `src/renderer/src/features/live`) — the bar over your apps, a run that waits for its next request after each answer, the screen read fresh for each request, and marks drawn on screen.
 - **Voice** (`src/main/voice.ts`, `src/shared/voice.ts`, `src/main/deepseek/asr.ts`, `src/renderer/src/lib/mic.ts`) — the microphone in 20 ms frames, a local voice detector that cuts each phrase at a pause, 16 kHz WAV to DeepSeek speech-to-text, and each phrase started as a task or added to the running one.
 - **Artifacts** (`src/main/artifacts`, `src/artifact-runtime`) — the `worky_artifact` tool, a `worky-artifact://` protocol serving composed pages with a strict CSP, and a bundled runtime built by `npm run build:runtime`.
 - **Checkpoints** (`src/main/checkpoints.ts`) — a git tree snapshot before and after each run, diffed for the change list; undo restores from the before snapshot.

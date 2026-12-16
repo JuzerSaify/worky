@@ -19,7 +19,12 @@ function withoutKeys<T extends object>(o: T, keys: string[]): T {
   return out as T
 }
 
-function merge(raw: Partial<Settings>): Settings {
+export function liveFromVoice(voice: Partial<Settings['voice']> | undefined): Partial<Settings['live']> {
+  if (!voice) return {}
+  return { ...(voice.hotkey ? { hotkey: voice.hotkey } : {}), ...(voice.enabled === false ? { enabled: false } : {}) }
+}
+
+export function mergeSettings(raw: Partial<Settings>): Settings {
   const clean = { ...raw } as Record<string, unknown>
   for (const k of RETIRED) delete clean[k]
   return {
@@ -34,22 +39,24 @@ function merge(raw: Partial<Settings>): Settings {
     deepseek: withoutKeys({ ...DEFAULT_SETTINGS.deepseek, ...(raw.deepseek ?? {}) }, ['model', 'planFirst']),
     proactive: { ...DEFAULT_SETTINGS.proactive, ...(raw.proactive ?? {}) },
     quickAsk: { ...DEFAULT_SETTINGS.quickAsk, ...(raw.quickAsk ?? {}) },
-    voice: { ...DEFAULT_SETTINGS.voice, ...(raw.voice ?? {}) }
+    voice: { ...DEFAULT_SETTINGS.voice, ...(raw.voice ?? {}) },
+    // Since 0.9.6 the voice shortcut opens Live (type or talk): a shortcut someone picked carries over.
+    live: { ...DEFAULT_SETTINGS.live, ...(raw.live ? {} : liveFromVoice(raw.voice)), ...(raw.live ?? {}) }
   }
 }
 
 export function getSettings(): Settings {
   if (cache) return cache
   try {
-    cache = merge(JSON.parse(readFileSync(file(), 'utf8')))
+    cache = mergeSettings(JSON.parse(readFileSync(file(), 'utf8')))
   } catch {
-    cache = merge({})
+    cache = mergeSettings({})
   }
   return cache
 }
 
 export function updateSettings(patch: Partial<Settings>): Settings {
-  const next = merge({ ...getSettings(), ...patch })
+  const next = mergeSettings({ ...getSettings(), ...patch })
   if (next.workspace) {
     next.recentWorkspaces = [next.workspace, ...next.recentWorkspaces.filter((w) => w !== next.workspace)].slice(0, 8)
   }

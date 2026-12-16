@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FilePen, Keyboard, FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Pin, PinOff, Plus, Robot, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
+import { FilePen, Keyboard, FolderOpen, FolderTree, Ghost, Globe, MessageSquare, Pin, PinOff, Plus, Robot, Live, Monitor, Moon, PanelLeft, Settings, SlidersHorizontal, SquarePen, Sun, Bug } from '@/components/icons'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
 import { botList, useBots } from '@/store/bots'
@@ -69,6 +69,12 @@ export function CommandPalette() {
             })}
           >
             <Ghost /> New private chat
+          </CommandItem>
+          <CommandItem value="start live screen computer use" onSelect={run(() => void window.worky.live.open({ fromApp: true, listen: app.settings?.live?.listen !== false }))}>
+            <Live /> Start Live
+          </CommandItem>
+          <CommandItem onSelect={run(() => app.setView('live'))}>
+            <Live /> Live sessions and settings
           </CommandItem>
           <CommandItem onSelect={run(() => app.setView('bots'))}>
             <Robot /> Bots

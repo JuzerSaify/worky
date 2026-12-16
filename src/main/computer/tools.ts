@@ -75,10 +75,34 @@ export const COMPUTER_TOOLS: ToolDef[] = [
     name: 'computer_wait',
     description: 'Wait for the screen to settle (a page loading, a dialog opening): up to `seconds` (0.5–20). With `until`, returns as soon as that text shows anywhere on screen. Returns what changed.',
     inputSchema: { type: 'object', properties: { seconds: { type: 'number' }, until: { type: 'string', description: 'Text to wait for' } } }
+  },
+  {
+    name: 'computer_point',
+    description:
+      'Show the user something on their screen without using it: draws a circle, box or arrow around a control, with a few words next to it. Use it when they ask where something is or how to do something themselves ("show me", "where do I…"), or to point out what you found. Give the control\'s id. Marks stay until your next action or their next request; clear: true removes them. Several calls mark several things.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'The control to mark, by id' },
+        label: { type: 'string', description: 'A few words shown next to the mark, e.g. "Click here to export"' },
+        style: { type: 'string', enum: ['circle', 'box', 'arrow'], description: 'circle (default) for a button or icon, box for an area or field, arrow to point from the side' },
+        clear: { type: 'boolean', description: 'Remove every mark instead' }
+      }
+    }
   }
 ]
 
-export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 'computer_read', 'computer_wait'])
+export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 'computer_read', 'computer_wait', 'computer_point'])
+
+/** Live sessions: how to work while the person watches and talks. */
+export const LIVE_BRIEF = [
+  'Live: the user started a Live session and is watching their screen while you work. They type or talk in a small bar at the bottom of the screen; each request reaches you with the screen as it is right now.',
+  '- Act at once. The screen in the request is fresh: use its ids directly, without observing first. Send several actions in one reply when you are sure of them (they run in order and each is checked; after one fails, the rest are skipped and you look again).',
+  '- Your reply text is shown to them as a caption on screen. Keep it to one or two short sentences: what you did, or what you see. No headings, lists or markdown.',
+  '- When they ask where something is or how to do it themselves, point at it with computer_point (with a few words) instead of doing it.',
+  '- When the request is done, stop and answer: the session stays open and their next request comes to you with the screen as it is then. Don\'t ask whether there is anything else.',
+  '- If a request is unclear, do the most likely thing and say so in a few words; ask only when a wrong guess would be costly.'
+].join('\n')
 
 export const COMPUTER_BRIEF = [
   "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",

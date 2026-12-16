@@ -94,6 +94,10 @@ export interface Thread {
   artifacts?: Record<string, Artifact>
   /** A follow-up typed while an agent was working: sent when the run ends. */
   queued?: { text: string; attachments: Attachment[] }
+  /** A Live session's chat: each request is a turn, and a new message here goes on in Live. */
+  live?: boolean
+  /** While the session is open: working on a request, or waiting for the next. */
+  liveState?: 'working' | 'waiting'
   messages: Message[]
 }
 
@@ -103,7 +107,8 @@ interface ThreadState {
   /** runId → [threadId, messageId] */
   runs: Record<string, [string, string]>
 
-  create(opts: { workspace: string | null; mode: WorkMode; botId?: string; private?: boolean; title?: string }): string
+  /** A new chat, opened unless `open` is false (a Live session's chat starts in the background). */
+  create(opts: { workspace: string | null; mode: WorkMode; botId?: string; private?: boolean; title?: string; live?: boolean; open?: boolean }): string
   setActive(id: string | null): void
   rename(id: string, title: string): void
   remove(id: string): void
@@ -117,7 +122,7 @@ interface ThreadState {
   /** Drop a message and everything after it (editing a message reruns from there). */
   truncateFrom(threadId: string, messageId: string): Message | undefined
   clearAll(): void
-  addTurn(threadId: string, prompt: string, attachments?: Attachment[]): { runId: string; messageId: string }
+  addTurn(threadId: string, prompt: string, attachments?: Attachment[], runId?: string): { runId: string; messageId: string }
   markUndone(runId: string, paths: string[]): void
   /** Add or update an artifact; returns the version number it became. */
   putArtifact(threadId: string, payload: ArtifactPayload, runId?: string): number
@@ -204,10 +209,14 @@ export const useThreads = create<ThreadState>()(
       activeId: null,
       runs: {},
 
-      create({ workspace, mode, botId, private: priv, title }) {
+      create({ workspace, mode, botId, private: priv, title, live, open = true }) {
         const id = uid('th')
         const now = Date.now()
-        const thread: Thread = { id, title: title ?? 'New task', createdAt: now, updatedAt: now, workspace, mode, sessions: {}, messages: [], botId, private: priv || undefined }
+        const thread: Thread = { id, title: title ?? 'New task', createdAt: now, updatedAt: now, workspace, mode, sessions: {}, messages: [], botId, private: priv || undefined, live: live || undefined }
+        if (!open) {
+          set({ threads: { ...get().threads, [id]: thread } })
+          return id
+        }
         set({ threads: { ...dropPrivate(get().threads, get().activeId), [id]: thread }, activeId: id })
         return id
       },
@@ -256,9 +265,9 @@ export const useThreads = create<ThreadState>()(
       clearAll() {
         set({ threads: {}, activeId: null, runs: {} })
       },
-      addTurn(threadId, prompt, attachments) {
+      addTurn(threadId, prompt, attachments, given) {
         const t = get().threads[threadId]
-        const runId = uid('run')
+        const runId = given ?? uid('run')
         const now = Date.now()
         const user: Message = { id: uid('m'), role: 'user', text: prompt, parts: [], createdAt: now, ...(attachments?.length ? { attachments } : {}) }
         const assistant: Message = { id: uid('m'), role: 'assistant', text: '', parts: [], createdAt: now, runId, status: 'running' }
@@ -298,6 +307,19 @@ export const useThreads = create<ThreadState>()(
         set({ threads })
       },
       apply(e) {
+        // Live: a new request in the session becomes a turn of its own, under the id main gave it.
+        if (e.type === 'turn') {
+          if (!get().runs[e.runId] && get().threads[e.threadId]) get().addTurn(e.threadId, e.text, undefined, e.runId)
+          return
+        }
+        if (e.type === 'live') {
+          const threadId = get().runs[e.runId]?.[0] ?? Object.values(get().threads).find((t) => t.messages.some((m) => m.runId === e.runId))?.id
+          const t = threadId ? get().threads[threadId] : undefined
+          if (!t) return
+          const liveState = e.state === 'ended' ? undefined : e.state
+          if (t.liveState !== liveState) set({ threads: { ...get().threads, [t.id]: { ...t, liveState } } })
+          return
+        }
         set((state) =>
           patchMessage(state, e.runId, (m, t) => {
             const last = m.parts[m.parts.length - 1]
@@ -448,6 +470,7 @@ export const useThreads = create<ThreadState>()(
         // Runs can't survive a restart; mark anything left running as canceled.
         if (!state) return
         for (const t of Object.values(state.threads)) {
+          delete t.liveState
           t.messages = t.messages.map((m) =>
             m.status === 'running'
               ? { ...m, status: 'canceled', parts: m.parts.map((p) => (p.kind === 'approval' && p.state === 'pending' ? { ...p, state: 'expired' } : p)) }

@@ -2,6 +2,24 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.6
+
+### Live: Worky works on your screen while you watch
+- **Its own place, no chat needed.** Choose **Live** in the sidebar, or press **Ctrl+Alt+Space** (⌥⇧Space on a Mac) in any app. A small bar opens at the bottom of the screen. Type or talk, and Worky starts on your screen at once.
+- **One session, many requests.** After each answer Worky waits for the next thing, with your screen still in view. Say *"now make it bold"* and it knows what *it* is. While it waits, your keyboard and Esc work as usual and Worky stops reading the screen. Press the shortcut again, **Stop**, or **Esc twice** to end the session. It also ends after 10 minutes with no request.
+- **Answers in the bar, marks on the screen.** The bar shows the step Worky is on and a short answer. Ask *"show me where…"* and it circles, boxes or points an arrow at the spot, with a few words. Marks work on Windows and macOS.
+- **Quick by design.** Each request comes with the screen as it is right now, so Worky acts in its first reply instead of looking first. At Low and Medium effort Live skips thinking, and after a step that didn't work it thinks briefly before the next one. Live always runs on DeepSeek Flash, which is trained for computer use.
+- **You stay in charge.** While you type in the bar, Worky's clicks and keys wait. After you send, the keyboard goes back to the app you were in. The bar never appears in what Worky sees. When Worky needs your OK, you answer in the bar.
+- **Every session is kept.** The Live page lists earlier sessions. Open one to see each request and what Worky did. Typing a follow-up there carries on in Live.
+- **Settings.** On the Live page and in **Settings → Live and voice**, you can change the shortcut, turn it off, and choose whether Live starts listening when it opens. **Start Live** is also in the tray menu and the command palette (**Ctrl+K**).
+
+### Faster on every task
+- **Acts while the reply is still being written.** Each tool call now starts as soon as DeepSeek has finished writing it, not after the whole reply. In Worky's timing test with three steps, the first started 0.45 s sooner (1.15 s → 0.70 s) and all three were done 0.37 s sooner (1.80 s → 1.43 s). If the connection drops after steps have started, Worky keeps what ran instead of doing it again.
+
+### Changed
+- **The voice shortcut now opens Live.** If you had changed it, your shortcut carries over; if you had turned voice off, the Live shortcut starts off too. The mic in the message box works as before.
+- **Live replaces Screen in the sidebar.** The Screen tab is still in the side panel.
+
 ## 0.9.5
 
 ### Talk to Worky

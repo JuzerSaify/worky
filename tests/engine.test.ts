@@ -802,3 +802,41 @@ describe('acting while the reply streams (0.9.6)', () => {
     expect(second.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'a', content: expect.stringContaining('Clicked Send.') })
   })
 })
+
+describe('Live sessions (0.9.6)', () => {
+  it('waits for the next request after answering, and carries on in the same conversation', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const asks = ['Now open b.txt\n\nThe screen right now: …', null]
+    const next = vi.fn(async () => asks.shift() ?? null)
+    stubFetch(
+      () => sse(toolCall('c1', 'Read', { file_path: 'a.txt' })),
+      () => sse([delta({ content: 'It says hello.' }, 'stop')]),
+      () => sse([delta({ content: 'There is no b.txt.' }, 'stop')])
+    )
+    const { events, done } = run({ next, brisk: true })
+    expect(await done).toBe('ok')
+    expect(next).toHaveBeenCalledTimes(2)
+    // The second request goes on from the first: its answer and the new request are in view.
+    const second = bodies[2].messages
+    expect(second.some((m: any) => m.role === 'assistant' && m.content === 'It says hello.')).toBe(true)
+    expect(second.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Now open b.txt') })
+    expect(events.filter((e) => e.type === 'retract')).toHaveLength(0)
+  })
+
+  it('skips the long-task check for a short request, and thinks after a step that failed on screen', async () => {
+    const kit = {
+      tools: [{ name: 'computer_click', description: 'click', inputSchema: { type: 'object', properties: {} } }],
+      call: vi.fn(async () => ({ content: [{ type: 'text', text: 'No element [4] on screen now.' }], isError: true }))
+    }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_click', { id: 4 })),
+      () => sse([delta({ content: 'The button was gone.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any, brisk: true, factCheck: true, live: () => ({ model: 'deepseek-flash', thinking: 'off' }) })
+    expect(await done).toBe('ok')
+    expect(bodies).toHaveLength(2) // no final check for a one-step request
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1].thinking).toEqual({ type: 'enabled' })
+    expect(bodies[1].reasoning_effort).toBe('low')
+  })
+})

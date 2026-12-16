@@ -30,7 +30,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; icon: ReactNode }> =
   { id: 'appearance', label: 'Appearance', icon: <Palette /> },
   { id: 'browser', label: 'Browser', icon: <Globe /> },
   { id: 'computer', label: 'Computer use', icon: <Monitor /> },
-  { id: 'voice', label: 'Voice', icon: <Mic /> },
+  { id: 'voice', label: 'Live and voice', icon: <Mic /> },
   { id: 'about', label: 'About', icon: <Info /> }
 ]
 

@@ -1,4 +1,4 @@
-import { COMPUTER_BRIEF } from '../computer/tools'
+import { COMPUTER_BRIEF, LIVE_BRIEF } from '../computer/tools'
 import type { HistoryEntry, RunPlan, WorkMode } from '@shared/types'
 import type { SkillInfo } from '@shared/skills'
 import type { LoopMessage } from '@shared/agent'
@@ -168,6 +168,7 @@ export function workyInstructions(opts: BriefOptions): string {
   if (plan.computerUse) {
     lines.push('', COMPUTER_BRIEF)
     if (plan.category === 'computer') lines.push("- This task happens on the user's own desktop. Do it with the computer_* tools while they watch; do not just describe the steps.")
+    if (plan.live) lines.push('', LIVE_BRIEF)
   }
   return lines.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n')
 }

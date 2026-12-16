@@ -39,7 +39,7 @@ vi.mock('electron', () => {
 })
 
 /** The on-screen overlay, recorded: what it said, and how the person answers a pause. */
-const overlay = { supported: false, said: [] as string[], asked: [] as any[], answer: 'go' as 'go' | 'stop' }
+const overlay = { supported: false, said: [] as string[], asked: [] as any[], answer: 'go' as 'go' | 'stop', notes: [] as any[], cleared: 0 }
 vi.mock('../src/main/computer/overlay', () => ({
   ComputerOverlay: function () {
     return new Proxy(
@@ -50,6 +50,8 @@ vi.mock('../src/main/computer/overlay', () => ({
           if (p === 'hideForCapture') return (fn: () => unknown) => fn()
           if (p === 'say') return (t: string) => (overlay.said.push(t), Promise.resolve(true))
           if (p === 'confirm') return (o: unknown) => (overlay.asked.push(o), Promise.resolve(overlay.answer))
+          if (p === 'note') return (r: unknown, label: string, style: string) => (overlay.notes.push({ r, label, style }), Promise.resolve(true))
+          if (p === 'clearNotes') return () => (overlay.cleared++, Promise.resolve(true))
           return () => Promise.resolve(true)
         }
       }
@@ -99,6 +101,8 @@ afterEach(() => {
   overlay.said = []
   overlay.asked = []
   overlay.answer = 'go'
+  overlay.notes = []
+  overlay.cleared = 0
 })
 
 describe('each step is checked, and recovered when it didn’t work (b)', () => {
@@ -267,4 +271,88 @@ describe('the person stays in charge (d)', () => {
     expect(r).toMatch(/^While you were deciding, the screen changed:/)
     expect(r).toMatch(/Download complete/)
   }, 10_000)
+})
+
+describe('Live sessions (0.9.6)', () => {
+  it('reads the screen when Live starts, and hands each request the screen as it is now', async () => {
+    const c = controller()
+    expect(await c.startLive('r1')).toBeNull()
+    const first = await c.screenNow('r1')
+    expect(first).toMatch(/The screen right now \(read just now: act on these ids directly/)
+    expect(first).toMatch(/\[\d+\]/)
+    expect(first).toContain('Save')
+    // Only the session that's open gets the screen.
+    expect(await c.screenNow('someone-else')).toBe('')
+  })
+
+  it('says what changed on screen since the last request', async () => {
+    const c = controller()
+    await c.startLive('r1')
+    await c.screenNow('r1')
+    await c.call('computer_click', { id: await idOf(c, 'Save') }, 'r1')
+    const next = await c.screenNow('r1')
+    expect(next).toContain('Save As')
+  })
+
+  it('points things out on screen with a circle, a box or an arrow, and clears them', async () => {
+    overlay.supported = true
+    const c = controller()
+    await c.startLive('r1')
+    const id = await idOf(c, 'Save')
+    const r = text(await c.call('computer_point', { id, label: 'Save is here' }, 'r1'))
+    expect(r).toMatch(/Marked button "Save" \[\d+\] with a circle and "Save is here"/)
+    expect(overlay.notes).toEqual([{ r: expect.objectContaining({ width: expect.any(Number) }), label: 'Save is here', style: 'circle' }])
+    await c.call('computer_point', { id, style: 'arrow' }, 'r1')
+    expect(overlay.notes[1].style).toBe('arrow')
+    // Pointing isn't an action: the marks stay until the next real one.
+    const before = overlay.cleared
+    await c.call('computer_point', { clear: true }, 'r1')
+    expect(overlay.cleared).toBe(before + 1)
+    await c.call('computer_click', { id }, 'r1')
+    expect(overlay.cleared).toBe(before + 2)
+  })
+
+  it('says it can’t draw where the overlay isn’t available', async () => {
+    const c = controller()
+    await c.startLive('r1')
+    const r = await c.call('computer_point', { id: await idOf(c, 'Save') }, 'r1')
+    expect(text(r)).toMatch(/can't draw on this screen/)
+    expect(overlay.notes).toEqual([])
+  })
+
+  it('waits while the person is typing in the Live bar before its next click', async () => {
+    let typing = true
+    const c = controller({}, { typing: () => typing })
+    await c.startLive('r1')
+    const id = await idOf(c, 'Save')
+    setTimeout(() => (typing = false), 400)
+    const t0 = Date.now()
+    await c.call('computer_click', { id }, 'r1')
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(380)
+    expect(fake.actions[0]).toBe('click Save')
+  })
+
+  it('gives Esc back to the person’s apps while Live waits, and takes it again for the next request', async () => {
+    const c = controller()
+    await c.startLive('r1')
+    expect(shortcuts.has('Escape')).toBe(true)
+    c.livePause('someone-else')
+    expect(shortcuts.has('Escape')).toBe(true)
+    c.livePause('r1')
+    expect(shortcuts.has('Escape')).toBe(false)
+    // No screen reads while it waits.
+    const reads = fake.reads
+    await new Promise((r) => setTimeout(r, 1_700))
+    expect(fake.reads).toBe(reads)
+    await c.screenNow('r1')
+    expect(shortcuts.has('Escape')).toBe(true)
+  })
+
+  it('reads and finds without waiting for the person to finish typing', async () => {
+    const c = controller({}, { typing: () => true })
+    await c.startLive('r1')
+    const t0 = Date.now()
+    await c.call('computer_find', { query: 'Save' }, 'r1')
+    expect(Date.now() - t0).toBeLessThan(300)
+  })
 })

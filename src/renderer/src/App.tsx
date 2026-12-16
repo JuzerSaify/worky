@@ -11,6 +11,7 @@ import { CommandPalette } from '@/features/palette/CommandPalette'
 import { ShortcutsDialog } from '@/features/shortcuts/ShortcutsDialog'
 import { ProjectDialog } from '@/features/projects/ProjectDialog'
 import { BotsView } from '@/features/bots/BotsView'
+import { LiveView } from '@/features/live/LiveView'
 import { BotDialog } from '@/features/bots/BotDialog'
 import { useBotScheduler } from '@/features/bots/scheduler'
 import { useThreads } from '@/store/threads'
@@ -110,7 +111,7 @@ function Shell() {
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col bg-background">
         <ChatHeader />
-        <div className="min-h-0 flex-1">{view === 'bots' ? <BotsView /> : <ChatView />}</div>
+        <div className="min-h-0 flex-1">{view === 'bots' ? <BotsView /> : view === 'live' ? <LiveView /> : <ChatView />}</div>
       </main>
       {view === 'chat' && <AgentPanel />}
       <Later when={botDialog !== null}>

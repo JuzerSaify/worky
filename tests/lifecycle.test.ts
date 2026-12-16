@@ -97,12 +97,13 @@ describe('coming back to Worky', () => {
 })
 
 describe('the tray menu', () => {
-  it('offers Open, New chat and Quit, each doing what it says', () => {
-    const a = { open: vi.fn(), newChat: vi.fn(), quit: vi.fn() }
+  it('offers Open, Start Live, New chat and Quit, each doing what it says', () => {
+    const a = { open: vi.fn(), newChat: vi.fn(), live: vi.fn(), quit: vi.fn() }
     const menu = trayMenu(a)
-    expect(menu.map((m) => m.label ?? m.type)).toEqual(['Open Worky', 'New chat', 'separator', 'Quit Worky'])
+    expect(menu.map((m) => m.label ?? m.type)).toEqual(['Open Worky', 'Start Live', 'New chat', 'separator', 'Quit Worky'])
     menu.forEach((m) => m.click?.())
     expect(a.open).toHaveBeenCalledOnce()
+    expect(a.live).toHaveBeenCalledOnce()
     expect(a.newChat).toHaveBeenCalledOnce()
     expect(a.quit).toHaveBeenCalledOnce()
   })

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, powerMonitor, ipcMain, dialog, shell, nativeImage, nativeTheme, Menu, Notification, session, desktopCapturer, globalShortcut, screen, clipboard, type WebContents } from 'electron'
 import { applyQuickAsk, disposeQuickAsk, initQuickAsk } from './quickask'
 import { applyVoice, disposeVoice, initVoice } from './voice'
+import { applyLive, disposeLive, initLive, liveEvent, liveTyping, openLive } from './livebar'
 import { join, isAbsolute, resolve } from 'node:path'
 import { existsSync, statSync, readFileSync, mkdirSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
@@ -15,7 +16,7 @@ import { diffFile, initCheckpoints, undoRun } from './checkpoints'
 import { cancelWaiting, checkForUpdates, downloadUpdate, initUpdater, installUpdate, releaseNotes, seenUpdate, settingsChanged, startupWindowMode, updateState } from './updater'
 import { BrowserController } from './browser/controller'
 import { Toolkit } from './agent/toolkit'
-import { activeRunCount, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, labelForRun, sendForRun, setThreadEffort, startRun, steerThread, threadForRun } from './agent/runner'
+import { activeRunCount, browserForRun, computerForRun, confirmForRun, cancelAll, cancelRun, cwdForRun, endLive, labelForRun, liveThread, sendForRun, setThreadEffort, startRun, steerThread, threadForRun } from './agent/runner'
 import { ComputerController } from './computer/controller'
 import { artifactFromArgs } from './artifacts/tool'
 import { initArtifactProtocol, registerArtifactScheme, serveArtifact } from './artifacts/protocol'
@@ -62,7 +63,8 @@ const computer = new ComputerController({
   threadFor: threadForRun,
   confirm: (runId, request) => confirmForRun(runId, { ...request, kind: 'computer' }, (r) => notifyApproval(runId, r)),
   stop: (runId) => void cancelRun(runId),
-  mouseSpeed: () => getSettings().computerUse?.mouseSpeed ?? 'normal'
+  mouseSpeed: () => getSettings().computerUse?.mouseSpeed ?? 'normal',
+  typing: liveTyping
 })
 
 // End-to-end tests drive the controller directly.
@@ -194,6 +196,7 @@ function notifyFinished(req: RunRequest, status: string, agent: string) {
 
 let quickStatus: { ok: boolean; error?: string } = { ok: true }
 let voiceStatus: { ok: boolean; error?: string } = { ok: true }
+let liveStatus: { ok: boolean; error?: string } = { ok: true }
 
 /** Set once Worky is really quitting, so closing the window no longer hides it. */
 let quitting = false
@@ -206,6 +209,7 @@ function showMain(): BrowserWindow {
 const trayActions = {
   open: () => void showMain(),
   newChat: () => showMain().webContents.send('app:shortcut', 'new-chat'),
+  live: () => openLive({ listen: getSettings().live?.listen !== false }),
   quit: () => app.quit()
 }
 
@@ -376,6 +380,7 @@ function registerIpc() {
     if (patch.updateChannel !== undefined || patch.autoUpdate === true) settingsChanged()
     if (patch.quickAsk) quickStatus = applyQuickAsk(next)
     if (patch.voice) voiceStatus = applyVoice(next)
+    if (patch.live) liveStatus = applyLive(next)
     return next
   })
   ipcMain.handle('settings:reset', () => {
@@ -383,6 +388,7 @@ function registerIpc() {
     applyTheme(next.theme)
     quickStatus = applyQuickAsk(next)
     voiceStatus = applyVoice(next)
+    liveStatus = applyLive(next)
     return next
   })
 
@@ -398,6 +404,12 @@ function registerIpc() {
         if (!sender.isDestroyed()) sender.send('agent:event', event)
         // Failures are remembered (redacted, on this computer) for the next problem report.
         if (event.type === 'error') noteError(event.code ?? 'run', event.message)
+        if (req.live) {
+          // Live: the bar follows the session; the computer is given back only when it ends.
+          liveEvent(event)
+          if (event.type === 'live' && event.state === 'ended') computer.end(req.runId)
+          return
+        }
         // The run is over: give the computer back (overlay off, Worky restored).
         if (event.type === 'done') computer.end(req.runId)
         // A long run that ends while Worky is in the background gets a desktop notification.
@@ -686,6 +698,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('quick:status', () => quickStatus)
     voiceStatus = initVoice(() => win, getSettings(), (text) => computer.heard(text))
     ipcMain.handle('voice:status', () => voiceStatus)
+    liveStatus = initLive(() => win, getSettings(), { thread: liveThread, say: steerThread, end: endLive }, getSettings)
+    ipcMain.handle('live:status', () => liveStatus)
     initUpdater((state) => win?.webContents.send('updater:state', state), { activeRuns: activeRunCount, waitingOnPerson: anyPendingApproval, window: () => win })
     // macOS Dock icon. (Counting windows isn't enough: the hidden quick-ask bar is one.)
     app.on('activate', () => {
@@ -699,6 +713,7 @@ if (!app.requestSingleInstanceLock()) {
     computer.dispose()
     disposeQuickAsk()
     disposeVoice()
+    disposeLive()
     globalShortcut.unregisterAll()
     cancelAll()
     shutdownConnectors()

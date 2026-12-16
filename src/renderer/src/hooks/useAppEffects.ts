@@ -4,11 +4,10 @@ import { sendQueued } from '@/lib/run'
 import type { AgentEvent, ThemePref } from '@shared/types'
 import { useApp } from '@/store/app'
 import { useThreads } from '@/store/threads'
-import { sendPrompt, startNewTask } from '@/lib/run'
+import { sendPrompt, startLive, startNewTask } from '@/lib/run'
 import { followConnectors } from '@/store/connectors'
 import { followUsage } from '@/store/usage'
 import { followedFile } from '@/lib/follow'
-import { useVoice } from '@/store/voice'
 
 export function useTheme(pref: ThemePref | undefined) {
   useEffect(() => {
@@ -130,8 +129,8 @@ export function useShortcuts() {
       startNewTask()
       void sendPrompt(prompt)
     })
-    // The voice shortcut, pressed in any app.
-    const offVoice = window.worky.voice.onToggle(() => useVoice.getState().toggle())
+    // Live: the first request of a session, from the bar (this window keeps its chat).
+    const offLive = window.worky.live.onStart(({ text, voice }) => void startLive(text, { voice }))
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return
       const action = KEYS[e.key.toLowerCase()]
@@ -143,7 +142,7 @@ export function useShortcuts() {
     return () => {
       off()
       offQuick()
-      offVoice()
+      offLive()
       window.removeEventListener('keydown', onKey)
     }
   }, [])

@@ -78,6 +78,22 @@ export class Toolkit {
     ]
   }
 
+  /** Live: the computer is the session's from the start. Resolves why it can't be, or null. */
+  liveStart(runId: string): Promise<string | null> {
+    if (!this.computer) return Promise.resolve('Computer use isn’t available in this build.')
+    return this.computer.startLive(runId)
+  }
+
+  /** Live: the screen as it is now, for the next request ('' when it can't be read). */
+  screenNow(runId: string): Promise<string> {
+    return this.computer ? this.computer.screenNow(runId) : Promise.resolve('')
+  }
+
+  /** Live is waiting for the next request: give the person their keyboard back. */
+  livePause(runId: string): void {
+    this.computer?.livePause(runId)
+  }
+
   async call(name: string, args: any, runId: string): Promise<ToolResult> {
     try {
       if (name.startsWith('worky_')) return await this.hooks.callWorkyTool(name, args ?? {}, runId)

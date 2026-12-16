@@ -89,6 +89,8 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
   const { runId } = useThreads.getState().addTurn(threadId, shown, attachments)
   const prompt = shown + attachmentContext(attachments, thread.workspace ?? settings.workspace)
   const prev = [...thread.messages].reverse().find((m) => m.role === 'assistant' && m.plan)?.plan
+  // A follow-up in a Live chat goes on in Live: Worky steps aside and the bar shows the work.
+  if (thread.live) void window.worky.live.open({ fromApp: true, quiet: true })
   try {
     await window.worky.agent.run({
       runId,
@@ -105,7 +107,39 @@ export async function sendPrompt(text: string, attachments: Attachment[] = [], o
       images: attachments.filter((a) => a.image).map((a) => a.path),
       botInstructions: bot?.instructions || undefined,
       fromBot: bot ? true : undefined,
-      private: thread.private || undefined
+      private: thread.private || undefined,
+      // A Live chat goes on in Live: Worky steps aside and works on the screen again.
+      live: thread.live || undefined
+    })
+  } catch (err) {
+    useThreads.getState().apply({ type: 'error', runId, message: String(err) })
+    useThreads.getState().apply({ type: 'done', runId, status: 'error', durationMs: 0 })
+  }
+}
+
+/**
+ * Start a Live session with its first request (from the Live bar or the Live page): a chat of its
+ * own, where each request is a turn. Worky steps aside and starts on the screen at once.
+ */
+export async function startLive(text: string, opts: { voice?: boolean } = {}): Promise<void> {
+  const words = text.trim()
+  const settings = useApp.getState().settings
+  if (!words || !settings) return
+  // The session's chat is kept for later, without taking over the chat that's open in Worky.
+  const threadId = useThreads.getState().create({ workspace: null, mode: settings.workMode, live: true, open: false })
+  const { runId } = useThreads.getState().addTurn(threadId, words)
+  try {
+    await window.worky.agent.run({
+      runId,
+      threadId,
+      prompt: words,
+      effort: settings.effort,
+      voice: opts.voice || undefined,
+      autonomy: settings.autonomy,
+      workMode: settings.workMode,
+      cwd: null,
+      history: [],
+      live: true
     })
   } catch (err) {
     useThreads.getState().apply({ type: 'error', runId, message: String(err) })

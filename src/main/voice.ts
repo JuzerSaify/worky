@@ -1,45 +1,25 @@
-import { BrowserWindow, globalShortcut, ipcMain, systemPreferences } from 'electron'
-import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
+import { BrowserWindow, ipcMain, systemPreferences } from 'electron'
+import type { Settings } from '@shared/types'
 import { AsrError, transcribe } from './deepseek/asr'
 
 /**
- * Voice mode: a global shortcut starts and stops listening, from any app. The microphone is read
- * in Worky's window (even when it's minimized or in the tray); each phrase comes here to be
- * transcribed by DeepSeek, and what was heard shows on screen next to Worky's cursor.
+ * Voice: each phrase comes here to be transcribed by DeepSeek, and what was heard shows on screen
+ * next to Worky's cursor. Since 0.9.6 the voice shortcut opens Live (livebar.ts), which listens
+ * from any app; the mic in a chat's composer still talks to that chat.
  */
 
-let registered: string | null = null
-let mainWindow: () => BrowserWindow | null = () => null
 let showHeard: (text: string) => void = () => {}
 
-function toggle() {
-  const w = mainWindow()
-  if (!w || w.isDestroyed()) return
-  w.webContents.send('voice:toggle')
-}
-
-/** Registers the shortcut from settings (again when it changes). Says why it couldn't. */
-export function applyVoice(settings: Settings): { ok: boolean; error?: string } {
-  const v = { ...DEFAULT_SETTINGS.voice, ...(settings.voice ?? {}) }
-  const want = v.enabled ? v.hotkey.trim() : ''
-  if (registered && registered !== want) {
-    globalShortcut.unregister(registered)
-    registered = null
-  }
-  if (!want || registered === want) return { ok: true }
-  try {
-    if (globalShortcut.register(want, toggle)) {
-      registered = want
-      return { ok: true }
-    }
-    return { ok: false, error: `${want} is already used by another app. Pick another shortcut.` }
-  } catch {
-    return { ok: false, error: `${want} isn't a shortcut Worky can use.` }
-  }
+/**
+ * The voice shortcut belongs to Live since 0.9.6 (it opens the Live bar, listening), so voice has
+ * no global shortcut of its own any more.
+ */
+export function applyVoice(_settings: Settings): { ok: boolean; error?: string } {
+  return { ok: true }
 }
 
 export function initVoice(getMain: () => BrowserWindow | null, settings: Settings, heard: (text: string) => void) {
-  mainWindow = getMain
+  void getMain
   showHeard = heard
   ipcMain.handle('voice:transcribe', async (_e, bytes: Uint8Array) => {
     try {
@@ -61,7 +41,4 @@ export function initVoice(getMain: () => BrowserWindow | null, settings: Setting
   return applyVoice(settings)
 }
 
-export function disposeVoice() {
-  if (registered) globalShortcut.unregister(registered)
-  registered = null
-}
+export function disposeVoice() {}

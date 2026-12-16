@@ -7,6 +7,7 @@ import type { ConnectorsSnapshot, ConnectorState } from '@shared/connectors'
 import type { UsageSnapshot } from '@shared/usage'
 import type { MemorySnapshot } from '@shared/memory'
 import type { SkillInfo } from '@shared/skills'
+import type { LiveView } from '@shared/livebar'
 import type { AgentEvent, AppInfo, ComputerActivity, ComputerState, ProactiveBrief, Attachment, ApprovalAnswer, ArtifactType, EffortLevel, CursorCommand, RunRequest, Settings, UndoResult, UpdateState } from '@shared/types'
 
 function listen<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -174,6 +175,26 @@ const api = {
     status: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('voice:status'),
     /** The voice shortcut was pressed (from any app). */
     onToggle: (cb: () => void) => listen<void>('voice:toggle', cb)
+  },
+  live: {
+    /** Open the Live bar (fromApp: Worky's window steps aside first). */
+    open: (opts?: { listen?: boolean; fromApp?: boolean; request?: string; quiet?: boolean }): Promise<void> => ipcRenderer.invoke('live:open', opts),
+    /** Close the bar and end the session. */
+    close: (): Promise<void> => ipcRenderer.invoke('live:close'),
+    /** A request from the bar, typed or heard: to the open session, or a new one. */
+    submit: (text: string, voice?: boolean): Promise<boolean> => ipcRenderer.invoke('live:submit', text, voice),
+    get: (): Promise<LiveView> => ipcRenderer.invoke('live:get'),
+    /** The person is typing in the bar (Worky's keys and clicks wait). */
+    typing: (on: boolean): Promise<void> => ipcRenderer.invoke('live:typing', on),
+    /** The bar's content height, so the window fits it. */
+    resize: (height: number): Promise<void> => ipcRenderer.invoke('live:resize', height),
+    /** Whether the Live shortcut is registered, and why not. */
+    status: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('live:status'),
+    onState: (cb: (v: LiveView) => void) => listen<LiveView>('live:state', cb),
+    /** The bar was opened (listen: start the microphone). */
+    onShown: (cb: (o: { listen: boolean }) => void) => listen<{ listen: boolean }>('live:shown', cb),
+    /** In the main window: start a session with this first request. */
+    onStart: (cb: (o: { text: string; voice: boolean }) => void) => listen<{ text: string; voice: boolean }>('live:start', cb)
   },
   app: {
     info: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),

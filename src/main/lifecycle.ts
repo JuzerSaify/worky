@@ -53,6 +53,8 @@ export function bringToFront<W extends Showable>(current: W | null | undefined, 
 export interface TrayActions {
   open: () => void
   newChat: () => void
+  /** Open the Live bar. */
+  live?: () => void
   quit: () => void
 }
 
@@ -60,6 +62,7 @@ export interface TrayActions {
 export function trayMenu(a: TrayActions): Array<{ label?: string; type?: 'separator'; click?: () => void }> {
   return [
     { label: 'Open Worky', click: a.open },
+    ...(a.live ? [{ label: 'Start Live', click: a.live }] : []),
     { label: 'New chat', click: a.newChat },
     { type: 'separator' },
     { label: 'Quit Worky', click: a.quit }

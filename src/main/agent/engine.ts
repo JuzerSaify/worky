@@ -76,6 +76,16 @@ export interface EngineRun {
   onState?: (state: TaskState) => void
   /** What the person said while the task runs (typed or spoken), taken in before the next step. */
   inbox?: () => string[]
+  /**
+   * A Live session: once a request is answered, wait for the next one instead of ending. Resolves
+   * the next request as the model should read it (with the screen as it is now), or null to end.
+   */
+  next?: () => Promise<string | null>
+  /**
+   * Live pace: the checks that make sense for long tasks run only for requests that took several
+   * steps, and a step that failed on screen gets a think before the next one even with thinking off.
+   */
+  brisk?: boolean
   toolkit: Toolkit | null
   connectors: RunConnector[]
   maxSteps: number
@@ -213,9 +223,9 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   const tools: ToolSpec[] = [...NATIVE_TOOLS, ...remote.map((t) => t.spec)].slice(0, 128)
 
   const messages: LoopMessage[] = [{ role: 'system', content: run.system }, ...run.messages]
-  const userRequest = [...run.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
+  let userRequest = [...run.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
   // The person's request: nothing at or before it is ever folded.
-  const requestIndex = messages.length - 1
+  let requestIndex = messages.length - 1
   const state = newTaskState(run.goal || userRequest.slice(-2000), run.seed)
   const native: NativeContext = { cwd: run.cwd, autonomy: run.autonomy, approvals: run.approvals, signal, approve: run.approve, readFiles: new Set(), reviewEdits: run.reviewEdits }
   const evidence: string[] = []
@@ -242,10 +252,39 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let frames: string[] = []
   // Code files changed since a command last ran: the answer is checked before it's final.
   const track: Track = { unverified: new Set() }
+  // Live: the last step's action on the screen failed, so the next call thinks first.
+  let stumbled = false
   const end = (o: EngineOutcome): EngineOutcome => {
     stripState(messages)
     run.onState?.(state)
     return o
+  }
+  /**
+   * Live: the request is answered. Keep the answer in the conversation and wait for the next
+   * request; it starts with a fresh budget and plan, and the session's history stays in view.
+   */
+  const nextRequest = async (answer: string, reasoning: string): Promise<boolean> => {
+    if (!run.next || signal.aborted) return false
+    stripState(messages)
+    messages.push(withReasoning({ role: 'assistant', content: answer.trim() || 'Done.' }, reasoning, thinking))
+    run.onState?.(state)
+    const asked = await run.next()
+    if (!asked || signal.aborted) return false
+    messages.push({ role: 'user', content: asked })
+    requestIndex = messages.length - 1
+    userRequest = asked
+    state.goal = asked.slice(0, 2000)
+    state.todos = []
+    steps = 0
+    state.steps = 0
+    extraSteps = extensions = checks = continuations = verifies = openNudges = emptyNudges = 0
+    wroteText = false
+    stumbled = false
+    outcomes.length = 0
+    evidence.length = 0
+    seen.clear()
+    track.unverified.clear()
+    return true
   }
 
   for (;;) {
@@ -255,7 +294,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       const now = run.live()
       model = now.model
       if (now.maxSteps) maxSteps = now.maxSteps
-      const want = thinkingRefused ? 'off' : now.thinking
+      let want: Thinking = thinkingRefused ? 'off' : now.thinking
+      if (run.brisk && stumbled && want === 'off' && !thinkingRefused) want = 'low'
       if (want !== thinking) {
         switchThinking(messages, want)
         thinking = want
@@ -427,7 +467,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       }
       // Is every part of the request done, and does the answer match what the tools found?
       // (Worth a call for real work: a few steps, a plan, or an answer the fact check covers.)
-      const worth = (run.factCheck && worthChecking(answer, evidence.length)) || steps >= 3 || state.todos.length > 0
+      const worth = run.brisk ? steps >= 6 : (run.factCheck && worthChecking(answer, evidence.length)) || steps >= 3 || state.todos.length > 0
       if (steps > 0 && worth && checks < 2 && !signal.aborted) {
         checks++
         send({ type: 'log', runId, line: 'Checking the work against your request and the evidence…' })
@@ -450,6 +490,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
         }
       }
       if (reply.finish === 'length') send({ type: 'notice', runId, level: 'warn', message: 'The reply reached the output limit, so it may be cut short. Say “continue” to get the rest.' })
+      if (await nextRequest(answer, reply.reasoning)) continue
       return end('ok')
     }
 
@@ -460,6 +501,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     const outputs = await pipe.settle()
     if (signal.aborted) return end('error')
     calls.forEach((c, k) => messages.push({ role: 'tool', tool_call_id: c.id, content: outputs[k] }))
+    stumbled = calls.some((c, k) => ACTS_ON_SCREEN.test(c.function.name) && outputs[k].includes('[This step failed'))
     steps++
     state.steps = steps
 
@@ -477,12 +519,15 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       send({ type: 'notice', runId, level: 'warn', message: `Worky stopped after ${steps} steps (the limit in Settings → Agent). Say “continue” to pick up where it stopped.` })
       attachState(messages, state, requestIndex)
       messages.push({ role: 'user', content: 'You have reached the step limit. Stop using tools now. Summarize what you did, what you verified, and exactly what is left.' })
+      let summary = ''
       try {
-        await streamChat({ model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
+        const r = await streamChat({ model, messages, tools, tool_choice: 'none', thinking }, { text: (d) => send({ type: 'text', runId, delta: d }), reasoning: () => {} }, signal)
+        summary = r.content
       } catch {
         /* the summary is a courtesy */
       }
       messages.pop()
+      if (await nextRequest(summary || 'I stopped at the step limit for that request.', '')) continue
       return end('ok')
     }
   }

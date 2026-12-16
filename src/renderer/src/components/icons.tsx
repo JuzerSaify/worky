@@ -1,6 +1,7 @@
 import { createElement, forwardRef, type SVGProps } from 'react'
 import {
   Add01Icon,
+  CursorMagicSelection02Icon,
   Mic01Icon,
   MicOff01Icon,
   Alert02Icon,
@@ -295,6 +296,8 @@ export const Calendar = icon(Calendar03Icon as IconNode, 'Calendar')
 export const Play = icon(PlayIcon as IconNode, 'Play')
 export const Pause = icon(PauseIcon as IconNode, 'Pause')
 export const Mic = icon(Mic01Icon as IconNode, 'Mic')
+/** Live: Worky working on your screen while you watch. */
+export const Live = icon(CursorMagicSelection02Icon as IconNode, 'Live')
 export const MicOff = icon(MicOff01Icon as IconNode, 'MicOff')
 export const Library = icon(LibraryIcon as IconNode, 'Library')
 export const Robot = icon(Robot01Icon as IconNode, 'Robot')
