@@ -10,7 +10,8 @@ import {
   screenSignature,
   sendsOnEnter,
   userIsActive,
-  valueTook
+  valueTook,
+  wantsPlan
 } from '@shared/live'
 import type { ScreenElement, ScreenState } from '@shared/screen'
 
@@ -118,5 +119,23 @@ describe('live computer use: the view between steps (d)', () => {
     expect(needsFrame(state(null))).toBe(true)
     expect(needsFrame(state([el('Pane', ''), el('Button', 'OK')]))).toBe(true)
     expect(needsFrame(state([el('Button', 'OK'), el('Edit', 'Name'), el('Text', 'Hello')]))).toBe(false)
+  })
+})
+
+describe('which Live requests get a short plan first', () => {
+  it('lets one quick action go at once', () => {
+    for (const r of ['scroll down', 'click Save', 'open notepad', 'what is this button?', 'close this window please'])
+      expect(wantsPlan(r)).toBe(false)
+  })
+
+  it('plans a request with several parts or a goal to work out', () => {
+    expect(wantsPlan('open notepad, type hello and save it')).toBe(true)
+    expect(wantsPlan('find the invoice from March then send it to Sam')).toBe(true)
+    expect(wantsPlan('clean up my desktop icons into folders')).toBe(true)
+    expect(wantsPlan('go through every unread email in this inbox and star the ones from my manager about the launch')).toBe(true)
+  })
+
+  it('reads only the request, not the screen that comes with it', () => {
+    expect(wantsPlan('click Save\n\nActive window: Notepad, "notes.txt"; then a list of controls follows here')).toBe(false)
   })
 })

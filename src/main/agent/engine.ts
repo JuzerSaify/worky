@@ -10,6 +10,7 @@ import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type Frame, type NativeCon
 import { doneTitle, prettyToolName, toolTitle } from './naming'
 import { CallPipeline } from './pipeline'
 import type { Thinking } from '@shared/models'
+import { wantsPlan } from '@shared/live'
 import {
   SUMMARY_SYSTEM,
   fold,
@@ -258,6 +259,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   const track: Track = { unverified: new Set() }
   // Live: the last step's action on the screen failed, so the next call thinks first.
   let stumbled = false
+  // Live: a request with several parts gets a short think before its first step.
+  let planFirst = Boolean(run.brisk) && wantsPlan(userRequest)
   const end = (o: EngineOutcome): EngineOutcome => {
     stripState(messages)
     run.onState?.(state)
@@ -277,6 +280,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     messages.push({ role: 'user', content: asked })
     requestIndex = messages.length - 1
     userRequest = asked
+    planFirst = Boolean(run.brisk) && wantsPlan(asked)
     state.goal = asked.slice(0, 2000)
     state.todos = []
     steps = 0
@@ -299,7 +303,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       model = now.model
       if (now.maxSteps) maxSteps = now.maxSteps
       let want: Thinking = thinkingRefused ? 'off' : now.thinking
-      if (run.brisk && stumbled && want === 'off' && !thinkingRefused) want = 'low'
+      if (run.brisk && (stumbled || (planFirst && steps === 0)) && want === 'off' && !thinkingRefused) want = 'low'
       if (want !== thinking) {
         switchThinking(messages, want)
         thinking = want

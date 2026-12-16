@@ -853,4 +853,28 @@ describe('Live sessions (0.9.6)', () => {
     expect(bodies[1].thinking).toEqual({ type: 'enabled' })
     expect(bodies[1].reasoning_effort).toBe('low')
   })
+
+  it('Live: plans a request with several parts before its first step, then goes at speed', async () => {
+    const kit = {
+      tools: [{ name: 'computer_click', description: 'click', inputSchema: { type: 'object', properties: {} } }],
+      call: vi.fn(async () => ({ content: [{ type: 'text', text: 'Clicked button "File".' }] }))
+    }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_click', { id: 4 })),
+      () => sse([delta({ content: 'Saved it.' }, 'stop')])
+    )
+    const ask = 'Open the File menu, save this as notes.txt on the desktop and then close Notepad\n\nActive window: Notepad\n[4] MenuItem "File"'
+    const { done } = run({ toolkit: kit as any, brisk: true, messages: [{ role: 'user', content: ask }], live: () => ({ model: 'deepseek-flash', thinking: 'off' }) })
+    expect(await done).toBe('ok')
+    expect(bodies[0].thinking).toEqual({ type: 'enabled' })
+    expect(bodies[0].reasoning_effort).toBe('low')
+    expect(bodies[1].thinking).toEqual({ type: 'disabled' })
+  })
+
+  it('Live: a one-step request goes at once, without a think', async () => {
+    stubFetch(() => sse([delta({ content: 'Scrolled.' }, 'stop')]))
+    const { done } = run({ brisk: true, messages: [{ role: 'user', content: 'scroll down\n\nActive window: Notepad, with, commas; and then more' }], live: () => ({ model: 'deepseek-flash', thinking: 'off' }) })
+    expect(await done).toBe('ok')
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+  })
 })

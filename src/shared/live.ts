@@ -41,6 +41,19 @@ export function nextPoll(s: SettleState): number | null {
   return s.elapsed < s.quietMs + 2_500 ? 90 : null
 }
 
+/**
+ * Live: whether a request deserves a short think before its first step. One quick action ("scroll
+ * down", "click Save") goes at once; a request with several parts, or a goal to work out, gets a
+ * plan first, so the first moves are the right ones instead of corrections.
+ */
+export function wantsPlan(request: string): boolean {
+  // The request's own words: the screen that comes with it starts after a blank line.
+  const words = request.split(/\n\s*\n/)[0].trim()
+  const count = words.split(/\s+/).filter(Boolean).length
+  if (count >= 14) return true
+  return count >= 5 && /\b(then|after that|afterwards|and also|each|every|all (the|my|of)|until|unless|if|compare|find out|figure out|organi[sz]e|clean up|set up)\b|[,;]/i.test(words)
+}
+
 /** How long Worky waits for a first reaction, by action. */
 export const QUIET_MS = { click: 1_100, fill: 700, type: 600, key: 800, scroll: 600, open: 4_500, focus: 900, wait: 0 } as const
 
