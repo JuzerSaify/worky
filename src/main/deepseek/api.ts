@@ -126,12 +126,14 @@ export async function verifyKey(key: string): Promise<number> {
 }
 
 /**
- * One streamed completion. Text and reasoning arrive through the callbacks as they stream;
- * tool calls are assembled from their fragments and returned at the end.
+ * One streamed completion. Text and reasoning arrive through the callbacks as they stream. Tool
+ * calls are assembled from their fragments; each is handed to `on.call` as soon as it is complete
+ * (the next one starts, or the reply ends), so the agent can act on the first while the model is
+ * still writing the rest. All of them are also returned at the end, with the same ids.
  */
 export async function streamChat(
   body: { model: string; messages: ChatMessage[]; tools?: ToolSpec[]; tool_choice?: 'auto' | 'none'; temperature?: number; max_tokens?: number; thinking?: Thinking },
-  on: { text(delta: string): void; reasoning(delta: string): void },
+  on: { text(delta: string): void; reasoning(delta: string): void; call?(c: ToolCallOut): void },
   signal: AbortSignal
 ): Promise<StreamResult> {
   const key = requireKey()
@@ -159,6 +161,17 @@ export async function streamChat(
 
   const out: StreamResult = { content: '', reasoning: '', toolCalls: [], finish: null }
   const calls: Array<{ id: string; name: string; args: string }> = []
+  const stamp = Date.now()
+  const finished = (i: number): ToolCallOut => {
+    const c = calls[i]
+    c.id ||= `call_${stamp}_${i}`
+    return { id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }
+  }
+  // Calls handed out so far, in order: a call is complete once a later one starts.
+  let handed = 0
+  const handOut = (upTo: number) => {
+    for (; handed < Math.min(upTo, calls.length); handed++) if (calls[handed]?.name) on.call?.(finished(handed))
+  }
   const reader = r.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
@@ -193,17 +206,20 @@ export async function streamChat(
       }
       for (const tc of d.tool_calls ?? []) {
         const i = typeof tc.index === 'number' ? tc.index : calls.length
+        if (i > handed) handOut(i)
         calls[i] ??= { id: '', name: '', args: '' }
         if (tc.id) calls[i].id = tc.id
         if (tc.function?.name) calls[i].name += tc.function.name
         if (tc.function?.arguments) calls[i].args += tc.function.arguments
       }
-      if (choice.finish_reason) out.finish = choice.finish_reason
+      if (choice.finish_reason) {
+        out.finish = choice.finish_reason
+        handOut(calls.length)
+      }
     }
   }
-  out.toolCalls = calls
-    .filter((c) => c && c.name)
-    .map((c, i) => ({ id: c.id || `call_${Date.now()}_${i}`, type: 'function' as const, function: { name: c.name, arguments: c.args || '{}' } }))
+  handOut(calls.length)
+  out.toolCalls = calls.flatMap((c, i) => (c?.name ? [finished(i)] : []))
   return out
 }
 

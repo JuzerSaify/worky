@@ -158,7 +158,7 @@ async function runScripted(script: Script, opts: { maxSteps?: number; cwd: strin
     maxSteps: opts.maxSteps ?? 400,
     factCheck: false,
     signal: new AbortController().signal,
-    send: (e: any) => events.push(e),
+    send: (e: any) => events.push({ ...e, at: performance.now() }),
     approve: async () => ({ behavior: 'allow' as const, updatedInput: {} })
   } as any)
   vi.unstubAllGlobals()
@@ -233,6 +233,57 @@ describe(`agent loop (${LABEL})`, () => {
     )
     const texts = r.events.filter((e) => e.type === 'text').map((e: any) => e.delta).join('')
     results.unfinished = { finishedThePlan: /index page/.test(texts.split('I renamed the photos.').pop() ?? '') && texts.includes('made the index page'), modelCalls: r.bodies.length }
+  })
+
+  it('measures when the first action starts while the model is still writing', async () => {
+    // A model that starts answering after 400 ms and writes each of three actions over 300 ms
+    // (about what DeepSeek Flash takes for a short tool call), then answers.
+    const paced = (pieces: Array<[number, unknown]>) => {
+      const enc = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          async start(ctrl) {
+            for (const [wait, chunk] of pieces) {
+              await new Promise((r) => setTimeout(r, wait))
+              ctrl.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+            }
+            ctrl.enqueue(enc.encode('data: [DONE]\n\n'))
+            ctrl.close()
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+    }
+    const files = [0, 1, 2].map((k) => join(dir, 'data', `part${k}.txt`))
+    const actions = (): Array<[number, unknown]> =>
+      files.flatMap((f, k): Array<[number, unknown]> => {
+        const args = JSON.stringify({ command: `sleep 0.2 && head -c 20 ${JSON.stringify(f)}` })
+        return [
+          [k === 0 ? 400 : 150, delta({ tool_calls: [{ index: k, id: `s${k}`, type: 'function', function: { name: 'Bash', arguments: args.slice(0, 10) } }] })],
+          [150, delta({ tool_calls: [{ index: k, function: { arguments: args.slice(10) } }] }, k === 2 ? 'tool_calls' : null)]
+        ]
+      })
+    let t0 = 0
+    const r = await runScripted(
+      (body, n) => {
+        if (!body?.stream) return jsonReply({ ok: true, done: true })
+        if (n === 0) {
+          t0 = performance.now()
+          return paced(actions())
+        }
+        return say('Done.')
+      },
+      { cwd: dir, prompt: 'Run the three checks.' }
+    )
+    const starts: number[] = []
+    const ends: number[] = []
+    for (const e of r.events as any[]) if (e.type === 'tool' && e.at) (e.status === 'running' ? starts : ends).push(e.at - t0)
+    results.streamedActions = {
+      replyWritingMs: 400 + 300 * 3 - 150,
+      firstActionStartsMs: Math.round(starts[0]),
+      allActionsDoneMs: Math.round(Math.max(...ends)),
+      actionsRun: ends.length
+    }
   })
 
   afterAll(() => {

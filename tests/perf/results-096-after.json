@@ -1,0 +1,64 @@
+{
+  "computer": {
+    "click → dialog opens (app reacts in 150 ms)": {
+      "ms": 423,
+      "sawDialog": true
+    },
+    "fill a field (app reacts in 50 ms)": {
+      "ms": 272,
+      "sawValue": true
+    },
+    "type into the editor (50 ms)": {
+      "ms": 212,
+      "sawText": true
+    },
+    "click on a control that does nothing": {
+      "ms": 1991,
+      "saidNoChange": true
+    },
+    "click → dialog in a slow app (900 ms)": {
+      "ms": 1177,
+      "sawDialog": true
+    },
+    "click a control that ignores mouse clicks": {
+      "ms": 1537,
+      "recovered": true,
+      "actions": "click Save, press Save"
+    },
+    "fill a field that ignores the value": {
+      "ms": 1206,
+      "noticed": true,
+      "fixed": true,
+      "report": "Filled field \"Search\" with \"hello\". | Setting the field directly didn’t take, so Worky clicked it and typed the text instead. | Checked: the field holds the text."
+    }
+  },
+  "loopOverhead": {
+    "steps": 30,
+    "totalMs": 40,
+    "perStepMs": 1.3
+  },
+  "longTask": {
+    "steps": 150,
+    "totalMs": 253,
+    "lastRequestKChars": 295,
+    "largestRequestKChars": 363,
+    "goalInView": true,
+    "planInView": true,
+    "earlyFactInView": false,
+    "notedFactInView": true,
+    "part140InView": true,
+    "folds": 1,
+    "stateInView": true,
+    "currentPlanStatusInView": true
+  },
+  "unfinished": {
+    "finishedThePlan": true,
+    "modelCalls": 9
+  },
+  "streamedActions": {
+    "replyWritingMs": 1150,
+    "firstActionStartsMs": 703,
+    "allActionsDoneMs": 1432,
+    "actionsRun": 3
+  }
+}

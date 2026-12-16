@@ -706,3 +706,99 @@ describe('live computer use in the loop (b)(d)', () => {
     expect(events.some((e) => e.type === 'retract')).toBe(true)
   })
 })
+
+describe('acting while the reply streams (0.9.6)', () => {
+  const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object', properties: {} } })
+  /** An SSE stream that waits for `gate` before sending the pieces after `at`. */
+  function gated(chunks: unknown[], at: number, gate: Promise<void>, failAfter = false): Response {
+    const enc = new TextEncoder()
+    let i = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctrl) {
+        if (i === at) await gate
+        if (i >= chunks.length) {
+          if (failAfter) return ctrl.error(new Error('socket hang up'))
+          ctrl.enqueue(enc.encode('data: [DONE]\n\n'))
+          return ctrl.close()
+        }
+        ctrl.enqueue(enc.encode(`data: ${JSON.stringify(chunks[i++])}\n\n`))
+      }
+    })
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+
+  it('hands each tool call over the moment the next one starts, with the ids it returns', async () => {
+    const handed: string[] = []
+    stubFetch(() =>
+      sse([
+        delta({ tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'Read', arguments: '{"file_' } }] }),
+        delta({ tool_calls: [{ index: 0, function: { arguments: 'path":"a.txt"}' } }] }),
+        delta({ tool_calls: [{ index: 1, type: 'function', function: { name: 'LS', arguments: '{}' } }] }, 'tool_calls')
+      ])
+    )
+    const out = await streamChat(
+      { model: 'deepseek-flash', messages: [] },
+      { text() {}, reasoning() {}, call: (c) => handed.push(`${c.id}:${c.function.name}:${c.function.arguments}`) },
+      new AbortController().signal
+    )
+    expect(handed).toHaveLength(2)
+    expect(handed[0]).toBe('a:Read:{"file_path":"a.txt"}')
+    expect(out.toolCalls.map((c) => `${c.id}:${c.function.name}:${c.function.arguments}`)).toEqual(handed)
+  })
+
+  it('starts the first action before the model has finished writing the second', async () => {
+    let open!: () => void
+    const gate = new Promise<void>((r) => (open = r))
+    const order: string[] = []
+    const kit = {
+      tools: [tool('computer_click'), tool('computer_type')],
+      call: vi.fn(async (name: string) => {
+        order.push(`ran ${name}`)
+        if (name === 'computer_click') open() // the rest of the reply only arrives once the click ran
+        return { content: [{ type: 'text', text: 'ok' }] }
+      })
+    }
+    stubFetch(
+      () =>
+        gated(
+          [
+            delta({ tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'computer_click', arguments: '{"id":3}' } }] }),
+            delta({ tool_calls: [{ index: 1, id: 'b', type: 'function', function: { name: 'computer_type', arguments: '{"text"' } }] }),
+            delta({ tool_calls: [{ index: 1, function: { arguments: ':"hi"}' } }] }, 'tool_calls')
+          ],
+          2,
+          gate
+        ),
+      () => sse([delta({ content: 'Done.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any })
+    // Without streaming, this would deadlock: the click must run before the reply can end.
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('waited for the whole reply')), 3000))
+    await expect(Promise.race([done, timeout])).resolves.toBe('ok')
+    expect(order).toEqual(['ran computer_click', 'ran computer_type'])
+  })
+
+  it('keeps the actions that ran when the connection drops mid-reply, instead of repeating them', async () => {
+    const kit = { tools: [tool('computer_click')], call: vi.fn(async () => ({ content: [{ type: 'text', text: 'Clicked Send.' }] })) }
+    stubFetch(
+      () =>
+        gated(
+          [
+            delta({ tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'computer_click', arguments: '{"id":1}' } }] }),
+            delta({ tool_calls: [{ index: 1, id: 'b', type: 'function', function: { name: 'computer_click', arguments: '{"id"' } }] })
+          ],
+          99,
+          Promise.resolve(),
+          true
+        ),
+      () => sse([delta({ content: 'Sent it.' }, 'stop')])
+    )
+    const { events, done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    expect(kit.call).toHaveBeenCalledTimes(1) // the half-written second click never ran, the first never ran twice
+    expect(events.some((e) => e.type === 'retract')).toBe(false)
+    const second = bodies[1].messages
+    expect(second.at(-2)).toMatchObject({ role: 'assistant', tool_calls: [{ id: 'a' }] })
+    expect(second.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'a', content: expect.stringContaining('Clicked Send.') })
+  })
+})

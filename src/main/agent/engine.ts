@@ -8,6 +8,7 @@ import type { ToolDef, ToolResult } from '../browser/controller'
 import type { PromptResult } from './approvals'
 import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type NativeContext, type ToolOutput } from './native'
 import { prettyToolName, toolTitle } from './naming'
+import { CallPipeline } from './pipeline'
 import type { Thinking } from '@shared/models'
 import {
   SUMMARY_SYSTEM,
@@ -286,29 +287,59 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
     attachState(messages, state, requestIndex)
 
     // ── one model turn, with retries for dropped connections, overloads and rate limits ──
+    // Each tool call runs as soon as the model has written it, while the rest of the reply streams.
     let result: Awaited<ReturnType<typeof streamChat>> | undefined
+    let pipe!: CallPipeline
+    // Pictures the tools return from now on go with the next call; these go with this one.
+    const shown = frames
+    frames = []
     for (let attempt = 0; ; attempt++) {
       let streamed = false
+      let partText = ''
+      let partReasoning = ''
+      pipe = new CallPipeline({
+        parallel: isParallelSafe,
+        run: (c) => runTool(run, c, byName, native, seen, evidence, track, state, outcomes, frames),
+        failedAction: (c) => ACTS_ON_SCREEN.test(c.function.name) && outcomes.at(-1) === true,
+        skip: (c) => {
+          send({ type: 'tool', runId, toolId: c.id, name: prettyToolName(c.function.name), title: 'Skipped', status: 'error', output: 'Skipped: an earlier action in this step failed.' })
+          return 'Not run: an earlier action in this step failed, so the screen may not be what you expected. Look again and decide the next step from what is there.'
+        },
+        stopped: () => signal.aborted
+      })
       try {
         result = await streamChat(
-          { model, messages: withFrames(messages, frames, model), tools, thinking, temperature: 0.2 },
+          { model, messages: withFrames(messages, shown, model), tools, thinking, temperature: 0.2 },
           {
             text: (d) => {
               streamed = true
+              partText += d
               if (!wroteText && steps > 0) send({ type: 'text', runId, delta: '\n\n' })
               wroteText = true
               send({ type: 'text', runId, delta: d })
             },
             reasoning: (d) => {
               streamed = true
+              partReasoning += d
               send({ type: 'thinking', runId, delta: d })
-            }
+            },
+            call: (c) => pipe.push(c)
           },
           signal
         )
         break
       } catch (err) {
-        if (signal.aborted) return end('error')
+        if (signal.aborted) {
+          await pipe.settle()
+          return end('error')
+        }
+        // The reply broke off after Worky had started acting on it: asking again could repeat
+        // those actions, so what ran stands as this step and the loop carries on from there.
+        if (pipe.calls.length) {
+          send({ type: 'log', runId, line: `The connection dropped after ${pipe.calls.length === 1 ? 'an action' : `${pipe.calls.length} actions`} had started; keeping what ran and carrying on.` })
+          result = { content: partText, reasoning: partReasoning, toolCalls: [...pipe.calls], finish: 'tool_calls' }
+          break
+        }
         // A reply cut off mid-stream is dropped and asked for again: the task carries on.
         if (streamed) {
           send({ type: 'retract', runId })
@@ -344,7 +375,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       }
     }
     if (!result) return end('error')
-    frames = []
+    // Every call is in the pipeline (streamChat hands each one over; this catches any it didn't).
+    for (const c of result.toolCalls) pipe.push(c)
     if (result.usage) {
       send({ type: 'usage', runId, inputTokens: result.usage.prompt_tokens, outputTokens: result.usage.completion_tokens, cachedTokens: result.usage.prompt_cache_hit_tokens })
     }
@@ -421,34 +453,12 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       return end('ok')
     }
 
-    // ── tool calls ──
-    messages.push(withReasoning({ role: 'assistant', content: result.content || null, tool_calls: result.toolCalls }, result.reasoning, thinking))
+    // ── tool calls: already running (they started as the reply streamed); wait for them all ──
+    const calls = pipe.calls
+    messages.push(withReasoning({ role: 'assistant', content: result.content || null, tool_calls: calls }, result.reasoning, thinking))
     wroteText = false
-
-    // Read-only calls side by side run together; anything that changes things runs in order.
-    const calls = result.toolCalls
-    const outputs: string[] = new Array(calls.length)
-    let i = 0
-    // After a failed action on the screen or a page, the rest of this turn's actions aren't run
-    // blind: the agent looks again and decides.
-    let blind = false
-    while (i < calls.length) {
-      if (signal.aborted) return end('error')
-      if (blind) {
-        const c = calls[i]
-        send({ type: 'tool', runId, toolId: c.id, name: prettyToolName(c.function.name), title: 'Skipped', status: 'error', output: 'Skipped: an earlier action in this step failed.' })
-        outputs[i] = 'Not run: an earlier action in this step failed, so the screen may not be what you expected. Look again and decide the next step from what is there.'
-        i++
-        continue
-      }
-      let j = i + 1
-      if (isParallelSafe(calls[i].function.name)) while (j < calls.length && isParallelSafe(calls[j].function.name)) j++
-      const batch = calls.slice(i, j)
-      const done = await Promise.all(batch.map((c) => runTool(run, c, byName, native, seen, evidence, track, state, outcomes, frames)))
-      done.forEach((text, k) => (outputs[i + k] = text))
-      if (j === i + 1 && ACTS_ON_SCREEN.test(calls[i].function.name) && outcomes.at(-1) === true) blind = true
-      i = j
-    }
+    const outputs = await pipe.settle()
+    if (signal.aborted) return end('error')
     calls.forEach((c, k) => messages.push({ role: 'tool', tool_call_id: c.id, content: outputs[k] }))
     steps++
     state.steps = steps
