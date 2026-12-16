@@ -1,5 +1,5 @@
 import { desktopCapturer, globalShortcut, powerMonitor, screen, type BrowserWindow, type NativeImage } from 'electron'
-import { frameDifference, parseKeys, shotSize, toGrey } from '@shared/computer'
+import { elementAt, frameDifference, parseKeys, shotSize, shotToDisplay, toGrey } from '@shared/computer'
 import { assignIds, diffScreens, elementLine, isUnresponsive, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState } from '@shared/screen'
 import { MOUSE_GLIDE_MS, QUIET_MS, RISK_PAUSE_MS, escPress, mergeChanges, needsFrame, nextPoll, refind, riskOf, screenSignature, sendsOnEnter, userIsActive, valueTook, type MouseSpeed } from '@shared/live'
 import type { ComputerActivity, ComputerState } from '@shared/types'
@@ -44,12 +44,23 @@ function placed(e: ScreenElement): boolean {
   return !(e.x <= 0 && e.y <= 0)
 }
 
+/** A 64-pixel-wide greyscale copy of a capture, to tell whether the screen moved. */
+function thumbGrey(img: NativeImage): Uint8Array {
+  const { width, height } = img.getSize()
+  return toGrey(new Uint8Array(img.resize({ width: 64, height: Math.max(1, Math.round((64 * height) / width)) }).toBitmap()))
+}
+
+/** How much the screen may change (frameDifference) before a position in the last picture is stale. */
+const STALE_PICTURE = 1.2
+
 export class ComputerController {
   private driver: InputDriver | null = null
   private ready: string | null | undefined = undefined
   private overlay = new ComputerOverlay(() => this.userStop())
   private lastGrey: Uint8Array | null = null
   private greyAt = 0
+  /** The last picture the agent was shown: x and y it gives are in this picture's pixels. */
+  private shot: { width: number; height: number; bounds: { x: number; y: number; width: number; height: number }; at: number; grey: Uint8Array } | null = null
   /** The last look at the screen, its elements by id, and each id's index in the driver's list. */
   private screen: ScreenState | null = null
   private elements = new Map<number, ScreenElement & { id: number }>()
@@ -417,8 +428,7 @@ export class ComputerController {
       const d = this.display()
       const want = shotSize(d.size, 480)
       const img = await this.grab(want.width, want.height)
-      const size = img.getSize()
-      const grey = toGrey(new Uint8Array(img.resize({ width: 64, height: Math.max(1, Math.round((64 * size.height) / size.width)) }).toBitmap()))
+      const grey = thumbGrey(img)
       // No earlier picture to compare with: "moved" is unknown, not "everything moved".
       const moved = this.lastGrey ? frameDifference(this.lastGrey, grey) : 0
       this.lastGrey = grey
@@ -482,15 +492,47 @@ export class ComputerController {
   private async withFrame(result: ToolResult, s: ScreenState): Promise<ToolResult> {
     if (!needsFrame(s)) return result
     try {
-      const d = this.display()
-      const want = shotSize(d.size, 1024)
-      const img = await this.grab(want.width, want.height)
-      result.content.push({ type: 'image', data: img.toJPEG(60).toString('base64'), mimeType: 'image/jpeg' } as any)
-      result.content[0] = { type: 'text', text: `${(result.content[0] as { text: string }).text}\n\n(This window shows little through accessibility, so a small picture of the screen is attached. Coordinates are not given: act by keyboard, or by the controls listed when there are any.)` }
+      const pic = await this.picture()
+      result.content.push(pic.image)
+      result.content[0] = {
+        type: 'text',
+        text: `${(result.content[0] as { text: string }).text}\n\n(This window shows little through accessibility, so a picture of the screen is attached, ${pic.width}×${pic.height} pixels. To click or mark something in it, give computer_click or computer_point its x and y in the picture's pixels, with a label.)`
+      }
     } catch {
       /* no picture: the text stands */
     }
     return result
+  }
+
+  /**
+   * A picture of the screen sharp enough to point into (DeepSeek Flash reads it at original detail,
+   * up to about 1300 pixels a side). Positions the agent gives next are read against it.
+   */
+  private async picture(): Promise<{ image: any; width: number; height: number }> {
+    const d = this.display()
+    const want = shotSize(d.size, 1280)
+    const img = await this.grab(want.width, want.height)
+    const { width, height } = img.getSize()
+    this.shot = { width, height, bounds: d.bounds, at: Date.now(), grey: thumbGrey(img) }
+    return { image: { type: 'image', data: img.toJPEG(70).toString('base64'), mimeType: 'image/jpeg', detail: 'original' }, width, height }
+  }
+
+  /**
+   * A position in the last picture, on the screen: where a click by x and y lands, and the
+   * control there when accessibility knows it.
+   */
+  private spot(args: any): { p: { x: number; y: number }; label: string; under?: El; at: string } | string {
+    const shot = this.shot
+    if (!shot || Date.now() - shot.at > 10 * 60_000) return 'Call computer_look first: x and y are positions in its picture.'
+    const x = Number(args?.x)
+    const y = Number(args?.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return 'Give the id of a control, or x and y in the computer_look picture.'
+    if (x < 0 || y < 0 || x > shot.width || y > shot.height) return `(${Math.round(x)}, ${Math.round(y)}) is outside the picture, which is ${shot.width}×${shot.height} pixels.`
+    const p = shotToDisplay({ x, y }, shot, shot.bounds)
+    const under = elementAt([...this.elements.values()].filter(placed), p)
+    const named = String(args?.label ?? '').trim().slice(0, 80)
+    const label = named || (under ? `${normalRole(under.role)} "${under.name || under.value || ''}"` : 'the spot')
+    return { p, label, under, at: `${Math.round(x)}, ${Math.round(y)}` }
   }
 
   /** The person is using the mouse or keyboard: wait until they stop, and tell the agent. */
@@ -569,6 +611,39 @@ export class ComputerController {
    * Allow; a send or delete counts down a few seconds with Stop and Go now, and Esc cancels it.
    * Elsewhere the question goes to the chat.
    */
+  /** A click at a position in the last picture, for what accessibility doesn't name. */
+  private async clickAt(runId: string, args: any): Promise<ToolResult> {
+    const s = this.spot(args)
+    if (typeof s === 'string') return this.text(s, true)
+    // What the click lands on decides whether it pauses first: the label Worky gave it, or the
+    // control under the point when accessibility knows one there.
+    const named = riskOf(s.label) ? s.label : s.under && riskOf(s.under.name) ? s.under.name : null
+    if (named) {
+      const no = await this.risky(runId, named, 'Click', { x: s.p.x - 30, y: s.p.y - 22, width: 60, height: 44 })
+      if (no) return this.text(no, true)
+    }
+    // A position is only good for the screen it was seen on: if that moved, look again.
+    const shot = this.shot!
+    // Captured at the picture's own size, so the two small copies line up.
+    const now = await this.grab(shot.width, shot.height).then(thumbGrey, () => null)
+    if (now && frameDifference(shot.grey, now) > STALE_PICTURE) {
+      this.shot = null
+      return this.text('The screen has changed since your last computer_look, so that position may now be something else. Call computer_look again and click by the new picture.', true)
+    }
+    const button = (['left', 'right', 'middle'].includes(args.button) ? args.button : 'left') as Button
+    const before = this.screen
+    if (!this.lastGrey || Date.now() - this.greyAt > 2_500) await this.glance()
+    await this.point(s.p, s.under)
+    void this.overlay.click(s.p.x, s.p.y)
+    const n = this.native(s.p)
+    const mods = args.modifiers ? parseKeys(String(args.modifiers)) : []
+    await this.mine(this.input.click(n.x, n.y, button, args.double ? 2 : 1, mods))
+    const verb = args.double ? 'Double-clicked' : button === 'right' ? 'Right-clicked' : 'Clicked'
+    const out = await this.look(QUIET_MS.click)
+    this.shot = null // what it showed may have moved: the next click by position needs a new look
+    return this.describe(runId, `${verb} ${s.label} (at ${s.at} in the picture)`, out, before, ['To click by position again, call computer_look first: the screen may have changed.'])
+  }
+
   private async risky(runId: string, label: string | undefined, what: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string | null> {
     const kind = riskOf(label)
     if (!kind || !this.hooks.confirmRisky()) return null
@@ -614,7 +689,7 @@ export class ComputerController {
   private async act(name: string, args: any, runId: string): Promise<ToolResult> {
     {
       // Anything that uses the mouse or keyboard waits while the person is using them.
-      if (!/^computer_(observe|find|read|wait|point)$/.test(name)) {
+      if (!/^computer_(observe|find|read|look|wait|point)$/.test(name)) {
         // Typing in the Live bar: wait until they send it (their words come in as an addition).
         for (const t0 = Date.now(); this.hooks.typing?.() && Date.now() - t0 < 120_000; ) await sleep(150)
         const paused = await this.yieldToUser(runId)
@@ -668,6 +743,7 @@ export class ComputerController {
           return await this.report(runId, `Waited ${secs}s`, QUIET_MS.wait)
         }
         case 'computer_click': {
+          if (args.id == null && args.x != null) return await this.clickAt(runId, args)
           const t = await this.target(args)
           if (typeof t === 'string') return this.text(t, true)
           const { el } = t
@@ -815,15 +891,40 @@ export class ComputerController {
             return this.text('Cleared the marks on screen.')
           }
           if (!this.overlay.supported) return this.text("Worky can't draw on this screen (marks work on Windows and macOS). Describe where it is instead.", true)
+          const style = (['circle', 'box', 'arrow'].includes(args.style) ? args.style : 'circle') as 'circle' | 'box' | 'arrow'
+          const label = String(args.label ?? '').trim().slice(0, 80)
+          if (args.id == null && args.x != null) {
+            const s = this.spot(args)
+            if (typeof s === 'string') return this.text(s, true)
+            void this.overlay.note({ x: s.p.x - 30, y: s.p.y - 22, width: 60, height: 44 }, label, style)
+            this.activity(runId, label ? `Pointed out: ${label}` : 'Pointed something out')
+            return this.text(`Marked the spot at ${s.at} in the picture with a ${style}${label ? ` and "${label}"` : ''}. The user sees it now; it stays until your next action or their next request.`)
+          }
           const found = await this.target(args)
           if (typeof found === 'string') return this.text(found, true)
           const { el } = found
           if (!placed(el)) return this.text(`${normalRole(el.role)} "${el.name}" [${el.id}] doesn't report where it is on screen, so it can't be marked. Describe where it is instead.`, true)
-          const style = (['circle', 'box', 'arrow'].includes(args.style) ? args.style : 'circle') as 'circle' | 'box' | 'arrow'
-          const label = String(args.label ?? '').trim().slice(0, 80)
           void this.overlay.note({ x: el.x, y: el.y, width: el.width, height: el.height }, label, style)
           this.activity(runId, label ? `Pointed out ${el.name || normalRole(el.role)}: ${label}` : `Pointed out ${el.name || normalRole(el.role)}`)
           return this.text(`Marked ${normalRole(el.role)} "${el.name}" [${el.id}] with a ${style}${label ? ` and "${label}"` : ''}. The user sees it now; it stays until your next action or their next request.`)
+        }
+        case 'computer_look': {
+          if (!this.screen) await sleep(350) // Worky just stepped aside
+          // The picture and the accessibility read together: a click by position then knows the
+          // control it lands on, for the pause before a send or a delete.
+          const [pic, screen] = await Promise.all([this.picture(), this.observe()])
+          this.screen = screen
+          const active = screen.active?.title
+          this.activity(runId, 'Looked at the screen')
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `A picture of the screen${active ? ` ("${active}" in front)` : ''}, ${pic.width}×${pic.height} pixels. To click or mark something you see, give computer_click or computer_point its x and y in these pixels, with a label. Use ids from computer_observe instead whenever the control has one.`
+              },
+              pic.image
+            ]
+          } as ToolResult
         }
         case 'computer_focus': {
           const title = String(args.window ?? '').trim()

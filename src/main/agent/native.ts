@@ -30,8 +30,15 @@ export interface NativeContext {
 export interface ToolOutput {
   text: string
   error?: boolean
-  /** Pictures the tool returned (data URLs), for a model that can see them. */
-  images?: string[]
+  /** Pictures the tool returned, for a model that can see them. */
+  images?: Frame[]
+}
+
+/** A picture of the screen for the model: low detail to glance at, original to point into. */
+export interface Frame {
+  /** A data URL. */
+  url: string
+  detail: 'low' | 'original'
 }
 
 const MAX_OUTPUT = 14_000

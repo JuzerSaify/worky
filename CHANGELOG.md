@@ -13,6 +13,13 @@ Worky's releases. Each section becomes that version's GitHub release notes and i
 - **Every session is kept.** The Live page lists earlier sessions. Open one to see each request and what Worky did. Typing a follow-up there carries on in Live.
 - **Settings.** On the Live page and in **Settings → Live and voice**, you can change the shortcut, turn it off, and choose whether Live starts listening when it opens. **Start Live** is also in the tray menu and the command palette (**Ctrl+K**).
 
+### Sees the screen, not only its labels
+- **Clicks what it sees.** Worky reads the screen through accessibility, which names most buttons and fields. For what it doesn't name, like icons in a custom-drawn app, a canvas, or a game, Worky now looks at a sharp picture of the screen and clicks the spot it sees. It still uses named controls whenever there is one, since they are surer.
+- **Still pauses before a send or a delete.** A click on a spot is checked like any other: if the label Worky gives it, or the control under it, is a send, delete or payment, Worky pauses on screen first.
+- **Never clicks an old picture.** If the screen has changed since Worky's last look, it looks again before clicking by position.
+- **Marks a spot it sees.** *"Show me where…"* works for things in a picture too.
+- Pictures need DeepSeek Flash. On V4 Pro, Worky works from the text alone, as before.
+
 ### Faster on every task
 - **Acts while the reply is still being written.** Each tool call now starts as soon as DeepSeek has finished writing it, not after the whole reply. In Worky's timing test with three steps, the first started 0.45 s sooner (1.15 s → 0.70 s) and all three were done 0.37 s sooner (1.80 s → 1.43 s). If the connection drops after steps have started, Worky keeps what ran instead of doing it again.
 

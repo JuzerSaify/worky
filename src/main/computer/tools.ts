@@ -24,17 +24,26 @@ export const COMPUTER_TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: {} }
   },
   {
+    name: 'computer_look',
+    description:
+      "See the screen as a picture. Use it when text isn't enough: to check how something looks (a colour, a layout, an image), or to find something in an app that shows few controls through accessibility. The result gives the picture's size; to click or mark something you see in it, pass its x and y in the picture's pixels to computer_click or computer_point.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'computer_click',
-    description: 'Click a control by id (the user sees a live cursor move there). Returns what changed on screen.',
+    description:
+      'Click a control by id (the user sees a live cursor move there). Returns what changed on screen. For something you can only see in a picture from computer_look (no id for it), give x and y in that picture\'s pixels instead, and a label saying what it is.',
     inputSchema: {
       type: 'object',
       properties: {
         ...id,
+        x: { type: 'number', description: 'Instead of id: x in the latest computer_look picture, in its pixels' },
+        y: { type: 'number', description: 'Instead of id: y in the latest computer_look picture, in its pixels' },
+        label: { type: 'string', description: 'With x and y: what you are clicking, e.g. "Send button", "the blue Play icon"' },
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
         double: { type: 'boolean', description: 'Double-click (open a file or item)' },
         modifiers: { type: 'string', description: 'Keys held during the click, e.g. "ctrl" or "shift"' }
-      },
-      required: ['id']
+      }
     }
   },
   {
@@ -84,6 +93,8 @@ export const COMPUTER_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         id: { type: 'number', description: 'The control to mark, by id' },
+        x: { type: 'number', description: 'Instead of id: x in the latest computer_look picture' },
+        y: { type: 'number', description: 'Instead of id: y in the latest computer_look picture' },
         label: { type: 'string', description: 'A few words shown next to the mark, e.g. "Click here to export"' },
         style: { type: 'string', enum: ['circle', 'box', 'arrow'], description: 'circle (default) for a button or icon, box for an area or field, arrow to point from the side' },
         clear: { type: 'boolean', description: 'Remove every mark instead' }
@@ -92,7 +103,7 @@ export const COMPUTER_TOOLS: ToolDef[] = [
   }
 ]
 
-export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 'computer_read', 'computer_wait', 'computer_point'])
+export const COMPUTER_READ_ONLY = new Set(['computer_observe', 'computer_find', 'computer_read', 'computer_look', 'computer_wait', 'computer_point'])
 
 /** Live sessions: how to work while the person watches and talks. */
 export const LIVE_BRIEF = [
@@ -108,6 +119,7 @@ export const COMPUTER_BRIEF = [
   "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",
   '- You read the screen as text through accessibility. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text. A window that shows almost nothing that way (a game, a canvas, a remote desktop) also comes with a small picture when your model can see pictures.',
   '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
+  '- computer_look shows the screen as a picture. Use it to check how something looks, or when the control you need has no id (a custom-drawn app, a canvas, an icon accessibility does not name): then click it by its x and y in that picture, with a label. Ids are surer, so use them whenever there is one.',
   '- Every action is checked: the report says what changed (new window, dialog, values, focus), and whether a fill really holds the text. Worky already retries a dead click through accessibility and types a fill that did not take; if a report still says "No visible change" or the check failed, try another way instead of repeating it.',
   '- Between your steps Worky keeps watching: a report may start with what changed on screen while you were deciding (a dialog, a notification). Take it into account.',
   "- Ids stay the same while a control stays on screen. If one went stale, Worky finds it again by name and tells you its new id; if it is gone, observe again.",

@@ -641,6 +641,20 @@ describe('live computer use in the loop (b)(d)', () => {
     expect(JSON.stringify(bodies[1].messages.slice(0, -1))).not.toContain('image_url')
   })
 
+  it('sends a picture at original detail when the screen tool asks for it, to point into', async () => {
+    const sharp = { content: [{ type: 'text', text: 'A picture of the screen, 1280×720 pixels.' }, { type: 'image', data: 'QUFBQQ==', mimeType: 'image/jpeg', detail: 'original' }] }
+    const kit = { tools: [tool('computer_look')], call: vi.fn(async () => sharp) }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_look', {})),
+      () => sse([delta({ content: 'I see it.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    const last = bodies[1].messages.at(-1)
+    expect(last.content.find((c: any) => c.type === 'image_url')).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUFBQQ==', detail: 'original' } })
+    expect(JSON.stringify(last.content)).toMatch(/last picture's own pixels/)
+  })
+
   it('gives V4 Pro (no vision) a note instead of the picture', async () => {
     const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => picture) }
     stubFetch(

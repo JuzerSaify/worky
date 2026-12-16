@@ -107,6 +107,8 @@ export const WORKY_NAMES: Record<string, string> = {
   computer_open: 'Open',
   computer_focus: 'Switch window',
   computer_wait: 'Wait',
+  computer_look: 'Look at the screen',
+  computer_point: 'Point out on screen',
   computer_screenshot: 'Look at the screen',
   computer_shot: 'Look at the screen',
   browser_search: 'Search the web',

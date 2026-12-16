@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type RunRequest, type Settings } from '@shared/types'
-import { frameDifference, parseKeys, shotSize, shotToDisplay, toGrey, wantsComputer, windowsVk, xdotoolKey } from '@shared/computer'
+import { elementAt, frameDifference, parseKeys, shotSize, shotToDisplay, toGrey, wantsComputer, windowsVk, xdotoolKey } from '@shared/computer'
 import { assignIds, diffScreens, findElements, normalRole, readScreen, renderScreen, screenHas, type ScreenElement, type ScreenState, type ScreenWindow } from '@shared/screen'
 import { classify, planTask } from '../src/main/agent/router'
 import { COMPUTER_TOOLS } from '../src/main/computer/tools'
@@ -164,6 +164,19 @@ describe('computer use: helpers', () => {
     expect(shotToDisplay({ x: 640, y: 360 }, shot, bounds)).toEqual({ x: 1280, y: 720 })
     expect(shotToDisplay({ x: 5000, y: -3 }, shot, bounds)).toEqual({ x: 2558, y: 0 })
     expect(shotToDisplay({ x: 10, y: 10 }, shot, { x: -1920, y: 0, width: 1920, height: 1080 })).toEqual({ x: -1905, y: 15 })
+  })
+
+  it('finds the control a point lands on: the smallest one that holds it', () => {
+    const els = [
+      { name: 'window', x: 0, y: 0, width: 800, height: 600 },
+      { name: 'toolbar', x: 0, y: 0, width: 800, height: 40 },
+      { name: 'Save', x: 10, y: 8, width: 60, height: 24 },
+      { name: 'hidden', x: 10, y: 8, width: 0, height: 0 }
+    ]
+    expect(elementAt(els, { x: 30, y: 20 })?.name).toBe('Save')
+    expect(elementAt(els, { x: 300, y: 20 })?.name).toBe('toolbar')
+    expect(elementAt(els, { x: 300, y: 300 })?.name).toBe('window')
+    expect(elementAt(els, { x: 900, y: 900 })).toBeUndefined()
   })
 
   it('notices when the screen changed', () => {

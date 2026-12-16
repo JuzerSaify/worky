@@ -86,7 +86,8 @@ export function toolTitle(name: string, input: any): string {
     case 'computer_focus':
       return short(i.window)
     case 'computer_click':
-      return i.id != null ? `#${i.id}` : ''
+    case 'computer_point':
+      return i.label ? short(i.label) : i.id != null ? `#${i.id}` : ''
     case 'computer_wait':
       return i.until ? short(i.until) : ''
     case 'computer_observe':

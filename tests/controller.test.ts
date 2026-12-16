@@ -9,11 +9,13 @@ import { DEFAULT_SETTINGS } from '@shared/types'
 import { FakeDesktop, type FakeOptions } from './perf/fake-desktop'
 
 const shortcuts = new Map<string, () => void>()
+/** The brightness of every captured picture: change it to make the screen look different. */
+let shade = 0
 vi.mock('electron', () => {
   const img = {
     isEmpty: () => false,
     getSize: () => ({ width: 480, height: 270 }),
-    resize: () => ({ toBitmap: () => new Uint8Array(64 * 36 * 4) }),
+    resize: () => ({ toBitmap: () => new Uint8Array(64 * 36 * 4).fill(shade) }),
     toJPEG: () => Buffer.from('jpeg'),
     toPNG: () => Buffer.from('png')
   }
@@ -103,6 +105,7 @@ afterEach(() => {
   overlay.answer = 'go'
   overlay.notes = []
   overlay.cleared = 0
+  shade = 0
 })
 
 describe('each step is checked, and recovered when it didn’t work (b)', () => {
@@ -176,7 +179,8 @@ describe('each step is checked, and recovered when it didn’t work (b)', () => 
     fake.els = [{ key: 'canvas', role: 'Pane', name: '', x: 0, y: 0, width: 800, height: 600, enabled: true }]
     const game = await c.call('computer_observe', {}, 'r1')
     expect(game.content.some((p) => p.type === 'image')).toBe(true)
-    expect(text(game)).toMatch(/small picture of the screen is attached/)
+    expect(text(game)).toMatch(/a picture of the screen is attached, 480×270 pixels/)
+    expect(game.content.find((p) => p.type === 'image')).toMatchObject({ detail: 'original' })
   })
 })
 
@@ -346,6 +350,67 @@ describe('Live sessions (0.9.6)', () => {
     expect(fake.reads).toBe(reads)
     await c.screenNow('r1')
     expect(shortcuts.has('Escape')).toBe(true)
+  })
+
+  it('looks at the screen and clicks what it sees by its position in the picture', async () => {
+    const c = controller()
+    const look = await c.call('computer_look', {}, 'r1')
+    expect(look.content.find((p) => p.type === 'image')).toMatchObject({ detail: 'original' })
+    expect(text(look)).toMatch(/480×270 pixels/)
+    // The picture is 480×270 of a 1920×1080 screen: (10, 8) is (40, 32), on Save.
+    const r = text(await c.call('computer_click', { x: 10, y: 8, label: 'the Save button' }, 'r1'))
+    expect(fake.actions).toEqual(['click Save'])
+    expect(r).toMatch(/Clicked the Save button \(at 10, 8 in the picture\)/)
+    expect(r).toMatch(/Save As/)
+  })
+
+  it('asks for a look before a click by position, and refuses a spot outside the picture', async () => {
+    const c = controller()
+    const blind = await c.call('computer_click', { x: 10, y: 8 }, 'r1')
+    expect(blind.isError).toBe(true)
+    expect(text(blind)).toMatch(/Call computer_look first/)
+    await c.call('computer_look', {}, 'r1')
+    const out = await c.call('computer_click', { x: 900, y: 8 }, 'r1')
+    expect(out.isError).toBe(true)
+    expect(text(out)).toMatch(/outside the picture, which is 480×270/)
+    expect(fake.actions).toEqual([])
+  })
+
+  it('won’t click by position once the screen has changed since the picture', async () => {
+    const c = controller()
+    await c.call('computer_look', {}, 'r1')
+    shade = 200
+    const r = await c.call('computer_click', { x: 10, y: 8, label: 'Save' }, 'r1')
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(/screen has changed since your last computer_look/)
+    expect(fake.actions).toEqual([])
+    // A fresh look makes it good again; after the click, the next one needs another look.
+    await c.call('computer_look', {}, 'r1')
+    await c.call('computer_click', { x: 10, y: 8, label: 'Save' }, 'r1')
+    expect(fake.actions).toEqual(['click Save'])
+    expect(text(await c.call('computer_click', { x: 10, y: 8 }, 'r1'))).toMatch(/Call computer_look first/)
+  })
+
+  it('pauses before a click by position that lands on Delete, whatever the label says', async () => {
+    overlay.supported = true
+    overlay.answer = 'stop'
+    const c = controller()
+    fake.els.push({ key: 'del', role: 'Button', name: 'Delete', x: 420, y: 20, width: 60, height: 24, enabled: true })
+    await c.call('computer_look', {}, 'r1')
+    const r = await c.call('computer_click', { x: 112, y: 8, label: 'that button' }, 'r1')
+    expect(overlay.asked).toHaveLength(1)
+    expect(r.isError).toBe(true)
+    expect(fake.actions).toEqual([])
+  })
+
+  it('points out a spot it sees in the picture', async () => {
+    overlay.supported = true
+    const c = controller()
+    await c.startLive('r1')
+    await c.call('computer_look', {}, 'r1')
+    const r = text(await c.call('computer_point', { x: 10, y: 8, label: 'Here', style: 'box' }, 'r1'))
+    expect(r).toMatch(/Marked the spot at 10, 8 in the picture with a box and "Here"/)
+    expect(overlay.notes[0]).toMatchObject({ r: { x: 10, y: 10 }, label: 'Here', style: 'box' })
   })
 
   it('reads and finds without waiting for the person to finish typing', async () => {

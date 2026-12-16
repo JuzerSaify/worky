@@ -190,6 +190,17 @@ export function shotToDisplay(
   }
 }
 
+/** The smallest control that contains a point (DIPs): what a click there lands on, when accessibility knows. */
+export function elementAt<T extends { x: number; y: number; width: number; height: number }>(elements: Iterable<T>, p: { x: number; y: number }): T | undefined {
+  let best: T | undefined
+  for (const e of elements) {
+    if (!(e.width > 0 && e.height > 0)) continue
+    if (p.x < e.x || p.y < e.y || p.x > e.x + e.width || p.y > e.y + e.height) continue
+    if (!best || e.width * e.height < best.width * best.height) best = e
+  }
+  return best
+}
+
 /** The screenshot size for a display: longest edge at most `max`, aspect kept, never upscaled. */
 export function shotSize(display: { width: number; height: number }, max = 1280): { width: number; height: number } {
   const scale = Math.min(1, max / Math.max(display.width, display.height))

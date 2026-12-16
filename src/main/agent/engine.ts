@@ -6,7 +6,7 @@ import { INIT_REQUEST } from '../connectors/oauth'
 import type { RunConnector } from '../connectors'
 import type { ToolDef, ToolResult } from '../browser/controller'
 import type { PromptResult } from './approvals'
-import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type NativeContext, type ToolOutput } from './native'
+import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type Frame, type NativeContext, type ToolOutput } from './native'
 import { prettyToolName, toolTitle } from './naming'
 import { CallPipeline } from './pipeline'
 import type { Thinking } from '@shared/models'
@@ -126,7 +126,9 @@ interface RemoteTool {
 
 function resultText(result: ToolResult | any): ToolOutput {
   const parts = Array.isArray(result?.content) ? result.content : []
-  const images = parts.filter((c: any) => c?.type === 'image' && typeof c.data === 'string').map((c: any) => `data:${c.mimeType || 'image/png'};base64,${c.data}`)
+  const images: Frame[] = parts
+    .filter((c: any) => c?.type === 'image' && typeof c.data === 'string')
+    .map((c: any) => ({ url: `data:${c.mimeType || 'image/png'};base64,${c.data}`, detail: c.detail === 'original' ? 'original' : 'low' }))
   const text = parts
     .map((c: any) => (c?.type === 'text' ? c.text : c?.type === 'resource' ? (c.resource?.text ?? '[resource]') : ''))
     .filter(Boolean)
@@ -212,7 +214,9 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   const { send, runId, signal } = run
 
   // ── tools ──
-  const remote: RemoteTool[] = run.toolkit ? toolkitTools(run.toolkit) : []
+  // A model that can't see pictures isn't offered the one tool that only returns a picture.
+  const sees = SEES_IMAGES.has(run.live?.().model ?? run.model)
+  const remote: RemoteTool[] = run.toolkit ? toolkitTools(run.toolkit).filter((t) => sees || t.display !== 'computer_look') : []
   const apps = await Promise.allSettled(run.connectors.map((c) => connectorTools(c, signal)))
   apps.forEach((a, i) => {
     if (a.status === 'fulfilled') remote.push(...a.value)
@@ -249,7 +253,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   // Whether each recent step failed, and steps refused as repeats: is the task getting anywhere?
   const outcomes: boolean[] = []
   // Pictures from the last step's tools, shown with the next model call only.
-  let frames: string[] = []
+  let frames: Frame[] = []
   // Code files changed since a command last ran: the answer is checked before it's final.
   const track: Track = { unverified: new Set() }
   // Live: the last step's action on the screen failed, so the next call thinks first.
@@ -534,15 +538,21 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
 }
 
 /** The conversation for one call, with the last step's screen pictures when the model can see them. */
-function withFrames(messages: LoopMessage[], frames: string[], model: string): LoopMessage[] | any[] {
+function withFrames(messages: LoopMessage[], frames: Frame[], model: string): LoopMessage[] | any[] {
   if (!frames.length || !SEES_IMAGES.has(model)) return messages
+  const shown = frames.slice(-2)
   return [
     ...messages,
     {
       role: 'user',
       content: [
-        { type: 'text', text: 'The screen as your last step left it (low detail): this window shows little through accessibility, so here is a picture.' },
-        ...frames.slice(-2).map((url) => ({ type: 'image_url', image_url: { url, detail: 'low' } }))
+        {
+          type: 'text',
+          text: shown.some((f) => f.detail === 'original')
+            ? 'The screen as your last step left it. Positions you give are in the last picture\'s own pixels (its size is in the step\'s result).'
+            : 'The screen as your last step left it (low detail): this window shows little through accessibility, so here is a picture.'
+        },
+        ...shown.map((f) => ({ type: 'image_url', image_url: { url: f.url, detail: f.detail } }))
       ]
     }
   ]
@@ -672,7 +682,7 @@ async function runTool(
   track?: Track,
   state?: TaskState,
   outcomes?: boolean[],
-  frames?: string[]
+  frames?: Frame[]
 ): Promise<string> {
   const { send, runId } = run
   const name = call.function.name

@@ -37,7 +37,7 @@ Tool calls start as soon as each one is written, while the rest of the reply is 
 
 DeepSeek has no live audio or video API, so Live works one request and one reply at a time:
 
-- It reads the screen as text through accessibility (UI Automation, System Events, AT-SPI). A window that doesn't expose its controls is sent as one small, low-detail picture, and only Flash can see pictures.
+- It reads the screen as text through accessibility (UI Automation, System Events, AT-SPI). For what accessibility doesn't name, it can look at a picture of the screen (up to 1280 pixels wide, sent at original detail) and click or mark a spot by its position in that picture. Only Flash can see pictures. If the screen has changed since that picture, Worky won't click by position until it has looked again.
 - It can't hear sound from your computer or follow a video.
 - Speech is written down phrase by phrase by DeepSeek's speech-to-text (see [voice.md](voice.md)); Worky doesn't talk back.
 - Marks on screen need a compositor, so they work on Windows and macOS, not on Linux X11.
