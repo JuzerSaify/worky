@@ -17,7 +17,7 @@ Every session is kept. The Live page lists them under **Earlier sessions**. Open
 | | Live | A chat task on the computer |
 |---|---|---|
 | Model | DeepSeek Flash | DeepSeek Flash |
-| Thinking at Low and Medium | Off; a short think after a step that didn't work | Off at Low, low at Medium |
+| Thinking at Low and Medium | Off; a short think before a request with several parts, and after a step that didn't work | Off at Low, low at Medium |
 | Thinking at High and above | As the effort level says | As the effort level says |
 | Screen at the start of a request | Read fresh and sent with the request | Read on the first `computer_observe` |
 | Final check that the whole request is done | When a request took 6 or more steps | After 3 or more steps, a to-do list, or claims to check |

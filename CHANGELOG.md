@@ -2,6 +2,29 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
+## 0.9.7
+
+### Computer use on Windows: sees menus, reads faster
+- **Sees menus and dropdowns.** On Windows, an open menu, a right-click menu or a dropdown list is a window of its own, and Worky couldn't read those before. So after opening a menu it couldn't see the item it needed. It reads them now, and lists each item once.
+- **Reads a window in one request.** Worky asks Windows for all of a window's controls at once instead of one at a time. On a Windows test machine, reading Notepad took 12 ms. Reading File Explorer took 244 ms, against 494 ms the old way, once each had read it before. Worky does its first, slowest read in the background as it starts, so its first look at your screen is quick.
+- **Every window in the list.** The list of open windows now has every window, such as two Explorer windows or a Save As dialog, not one per app. It takes about 2 ms instead of 10–40 ms.
+- **Places are right on every monitor.** Worky reads positions in each monitor's real pixels, so on a scaled screen it clicks where it means to.
+- **Switching windows.** Worky brings a window to the front without tapping Alt when Windows allows it. If another window stays in front, it says so and tries another way instead of typing into the wrong app.
+- **Tested on a real Windows desktop.** Every push now runs Worky's screen reading, typing, menus and clicks against Notepad and File Explorer on a Windows machine. If the new reader can't start on a PC, Worky uses the old one.
+
+### Smarter Live
+- **Plans before multi-part requests.** A request like *"open Notepad, type the list and save it to the desktop"* gets a short think before the first step, so the first moves are the right ones. One quick action, like *"scroll down"*, still starts at once.
+- **Clicks by name.** When Worky knows a control's name but has no id for it, it clicks or fills it straight away, without a lookup step first. If several controls share the name, it picks by id instead of guessing.
+
+### Steps you can follow at a glance
+- **A step timeline.** Each step shows its icon on a line, a turning ring while it runs, how long it took, and why it failed, right in the list. There's nothing to click open.
+- **Clear names.** A click shows the control it hit (*Clicked Save*), and keys read like keys (*Pressed Ctrl+S*).
+- **Long lists scroll in place.** While Worky works, the newest step stays in view. To always see the whole list, turn on **Settings → Preferences → Show long step lists in full**.
+
+### Fixed
+- After a restart, a step that was running when Worky closed kept spinning. It now shows as stopped. A step cut short by **Stop** also reads *stopped*, not failed.
+- The quick-ask and Live bars kept their own copy of your chats and could save it over newer ones. Only the main window saves chats now.
+
 ## 0.9.6
 
 ### Live: Worky works on your screen while you watch
