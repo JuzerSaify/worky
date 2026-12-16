@@ -655,6 +655,22 @@ describe('live computer use in the loop (b)(d)', () => {
     expect(JSON.stringify(last.content)).toMatch(/last picture's own pixels/)
   })
 
+  it('carries on from the screen as text if DeepSeek refuses the picture', async () => {
+    const sharp = { content: [{ type: 'text', text: 'Controls: [3] button "Save". A picture of the screen is attached, 1280×720 pixels.' }, { type: 'image', data: 'QUFBQQ==', mimeType: 'image/jpeg', detail: 'original' }] }
+    const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => sharp) }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_observe', {})),
+      () => new Response(JSON.stringify({ error: { message: 'image_url is not supported for this request' } }), { status: 400 }),
+      () => sse([delta({ content: 'Save is on screen.' }, 'stop')])
+    )
+    const { events, done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    expect(JSON.stringify(bodies[1].messages)).toContain('image_url')
+    expect(JSON.stringify(bodies[2].messages)).not.toContain('image_url')
+    expect(JSON.stringify(bodies[2].messages)).toContain('[3] button')
+    expect(events.some((e) => e.type === 'log' && /did not accept the picture/.test(e.line))).toBe(true)
+  })
+
   it('gives V4 Pro (no vision) a note instead of the picture', async () => {
     const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => picture) }
     stubFetch(

@@ -244,6 +244,8 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let extensions = 0
   // DeepSeek refused thinking once in this run: stay off whatever the effort says.
   let thinkingRefused = false
+  // DeepSeek refused a picture once in this run: work from the screen's text from then on.
+  let picturesRefused = false
   let steps = 0
   let checks = 0
   let continuations = 0
@@ -357,7 +359,7 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
       })
       try {
         result = await streamChat(
-          { model, messages: withFrames(messages, shown, model), tools, thinking, temperature: 0.2 },
+          { model, messages: picturesRefused ? messages : withFrames(messages, shown, model), tools, thinking, temperature: 0.2 },
           {
             text: (d) => {
               streamed = true
@@ -401,6 +403,12 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
             thinkingRefused = true
             switchThinking(messages, 'off')
             send({ type: 'log', runId, line: 'DeepSeek rejected the thinking request; continuing with thinking off.' })
+            continue
+          }
+          // A picture DeepSeek won't take never fails the task: the screen's text is enough to go on.
+          if (err.kind === 'bad_request' && shown.length && !picturesRefused && SEES_IMAGES.has(model)) {
+            picturesRefused = true
+            send({ type: 'log', runId, line: 'DeepSeek did not accept the picture of the screen; carrying on from the screen as text.' })
             continue
           }
           const transient = err.kind === 'network' || err.kind === 'server' || err.kind === 'rate'

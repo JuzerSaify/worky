@@ -46,17 +46,21 @@ describe('computer use: planning', () => {
     expect(plan.computerUse).toBe(true)
   })
 
-  it('briefs the agent on reading the screen as text, not screenshots', () => {
+  it('briefs the agent, briefly, on looking at the screen and acting on what it sees', () => {
     const plan = planTask(req('Open Notepad and type hello'), settings())
     const text = workyInstructions({ mode: 'cowork', cwd: '/tmp', plan })
-    expect(text).toContain('Computer use (')
+    expect(text).toContain('Computer use:')
+    expect(text).toContain('a picture of the screen')
     expect(text).toContain('computer_observe')
     expect(text).not.toContain('computer_screenshot')
   })
 
   it('gives the agent no picture-only tools', () => {
     expect(COMPUTER_TOOLS.map((t) => t.name)).not.toContain('computer_screenshot')
-    expect(COMPUTER_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(['computer_observe', 'computer_find', 'computer_read', 'computer_click', 'computer_set_value', 'computer_wait']))
+    expect(COMPUTER_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(['computer_observe', 'computer_read', 'computer_click', 'computer_set_value', 'computer_wait']))
+    // Few tools: a click by name replaces find, and every look comes with a picture.
+    expect(COMPUTER_TOOLS.map((t) => t.name)).not.toContain('computer_find')
+    expect(COMPUTER_TOOLS.map((t) => t.name)).not.toContain('computer_look')
   })
 })
 

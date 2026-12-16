@@ -1,23 +1,20 @@
 import type { ToolDef } from '../browser/controller'
 
-const id = { id: { type: 'number', description: 'Element id from computer_observe or computer_find' } }
+const id = { id: { type: 'number', description: 'Control id from computer_observe' } }
 const name = { name: { type: 'string', description: 'Instead of id: the control\'s name exactly as the screen shows it ("Save", "File name"), when you have no id for it' } }
 
 /**
- * Desktop tools. The agent reads the screen as structured text from the accessibility tree (no
- * screenshots): every control has an [id], and every action reports what changed on screen.
+ * Desktop tools, kept few: look (a picture of the screen with its controls and their [id]s), act
+ * (click, fill, type, keys, scroll, open, switch), wait and point. Every action reports what
+ * changed on screen. computer_find and computer_look still answer for older prompts, but aren't
+ * offered: a click by name and the picture in every look do their work.
  */
 export const COMPUTER_TOOLS: ToolDef[] = [
   {
     name: 'computer_observe',
     description:
-      "Read the user's screen as text: the active window, the other open windows, every control in the active window with an [id] (buttons, fields, menus, tabs, links, list items) and its value, and the visible text. Call it first, and again whenever you are unsure what is on screen.",
+      "Look at the user's screen: a picture of it, plus the active window's controls with an [id] (buttons, fields, menus, tabs, links, list items) and their values, the other open windows and the visible text. Call it first, and again whenever you are unsure what is on screen.",
     inputSchema: { type: 'object', properties: {} }
-  },
-  {
-    name: 'computer_find',
-    description: 'Find controls in the active window by what they say or are ("save button", "search", "To field"). Returns the best matches with their ids.',
-    inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
   },
   {
     name: 'computer_read',
@@ -25,22 +22,16 @@ export const COMPUTER_TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: {} }
   },
   {
-    name: 'computer_look',
-    description:
-      "See the screen as a picture. Use it when text isn't enough: to check how something looks (a colour, a layout, an image), or to find something in an app that shows few controls through accessibility. The result gives the picture's size; to click or mark something you see in it, pass its x and y in the picture's pixels to computer_click or computer_point.",
-    inputSchema: { type: 'object', properties: {} }
-  },
-  {
     name: 'computer_click',
     description:
-      'Click a control by id (the user sees a live cursor move there), or by its name when you have no id. Returns what changed on screen. For something you can only see in a picture from computer_look (no id for it), give x and y in that picture\'s pixels instead, and a label saying what it is.',
+      'Click a control by id or by its name (the user sees a live cursor move there). Returns what changed on screen. For something only the picture shows, give x and y in the latest picture\'s pixels instead, and a label saying what it is.',
     inputSchema: {
       type: 'object',
       properties: {
         ...id,
         ...name,
-        x: { type: 'number', description: 'Instead of id: x in the latest computer_look picture, in its pixels' },
-        y: { type: 'number', description: 'Instead of id: y in the latest computer_look picture, in its pixels' },
+        x: { type: 'number', description: 'Instead of id: x in the latest picture of the screen, in its pixels' },
+        y: { type: 'number', description: 'Instead of id: y in the latest picture of the screen, in its pixels' },
         label: { type: 'string', description: 'With x and y: what you are clicking, e.g. "Send button", "the blue Play icon"' },
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
         double: { type: 'boolean', description: 'Double-click (open a file or item)' },
@@ -95,8 +86,8 @@ export const COMPUTER_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         id: { type: 'number', description: 'The control to mark, by id' },
-        x: { type: 'number', description: 'Instead of id: x in the latest computer_look picture' },
-        y: { type: 'number', description: 'Instead of id: y in the latest computer_look picture' },
+        x: { type: 'number', description: 'Instead of id: x in the latest picture of the screen' },
+        y: { type: 'number', description: 'Instead of id: y in the latest picture of the screen' },
         label: { type: 'string', description: 'A few words shown next to the mark, e.g. "Click here to export"' },
         style: { type: 'string', enum: ['circle', 'box', 'arrow'], description: 'circle (default) for a button or icon, box for an area or field, arrow to point from the side' },
         clear: { type: 'boolean', description: 'Remove every mark instead' }
@@ -118,17 +109,11 @@ export const LIVE_BRIEF = [
 ].join('\n')
 
 export const COMPUTER_BRIEF = [
-  "Computer use (you control the user's desktop; they watch a live cursor and can take back control at any time):",
-  '- You read the screen as text through accessibility. computer_observe lists the active window\'s controls with [id]s and the visible text; computer_find finds a control by description; computer_read gives all the text. A window that shows almost nothing that way (a game, a canvas, a remote desktop) also comes with a small picture when your model can see pictures.',
-  '- Act by id: computer_click, computer_set_value (fill a field), computer_scroll. When you know a control\'s name but have no id for it, give its name instead of looking it up first. Use computer_type and computer_key for the keyboard. Prefer the shortest sure path: computer_open for apps, files and URLs, keyboard shortcuts over menus.',
-  '- computer_look shows the screen as a picture. Use it to check how something looks, or when the control you need has no id (a custom-drawn app, a canvas, an icon accessibility does not name): then click it by its x and y in that picture, with a label. Ids are surer, so use them whenever there is one.',
-  '- Every action is checked: the report says what changed (new window, dialog, values, focus), and whether a fill really holds the text. Worky already retries a dead click through accessibility and types a fill that did not take; if a report still says "No visible change" or the check failed, try another way instead of repeating it.',
-  '- Between your steps Worky keeps watching: a report may start with what changed on screen while you were deciding (a dialog, a notification). Take it into account.',
-  "- Ids stay the same while a control stays on screen. If one went stale, Worky finds it again by name and tells you its new id; if it is gone, observe again.",
-  '- The user can move the mouse or type at any time: Worky then pauses and skips that step, and gives you the screen as they left it. Decide again from that; do not assume your step happened. If a step was skipped because an earlier one failed, look before acting.',
-  '- Before a click on Send, Delete and the like, or Enter in a message box, Worky pauses on screen so the user can stop it; payments wait for their explicit OK. If they stop it, do not try another way to do it: tell them it is ready for them to finish.',
-  "- Only describe what the tools reported. Never claim something is on screen, or that a step worked, unless a tool result shows it.",
-  '- Never type passwords, card numbers or personal details you were not given in this chat. Stop and ask the user for sign-ins, captchas and payments.',
-  '- Web tasks: if the Worky browser tools (browser_*) are available and the task is only on the web, use them instead.',
-  '- When done, say what you did and what the screen shows now.'
+  "Computer use: you work on the user's screen while they watch a live cursor.",
+  '- Look first: computer_observe gives a picture of the screen with the active window\'s controls and their [id]s. Look again whenever you are unsure.',
+  '- Act on what you see: computer_click by id, by name, or by x and y in the picture; computer_set_value to fill a field; computer_type and computer_key for the keyboard; computer_scroll; computer_open for apps, files and links; computer_focus to switch windows. Take the shortest sure path: open apps by name, use keyboard shortcuts.',
+  '- Each action reports what changed. If nothing did, try another way instead of repeating it. If the user moves the mouse or types, Worky pauses and gives you the screen as they left it.',
+  '- Only say what the screen shows. Send, Delete and payments wait for the user; if they stop one, tell them it is ready for them to finish. Never type passwords or card details you were not given here; ask the user to sign in or solve a captcha.',
+  '- If the Worky browser tools (browser_*) are available and the task is only on the web, use them instead.',
+  '- When done, say in a sentence what you did and what the screen shows now.'
 ].join('\n')

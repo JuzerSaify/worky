@@ -226,7 +226,7 @@ export function renderScreen(s: ScreenState, max = 140): string {
   if (s.elements === null) {
     lines.push(
       '',
-      "This window doesn't expose its controls to Worky. Work with the keyboard (computer_key, computer_type), computer_open and computer_focus, or tell the user what you need them to do."
+      "This window doesn't expose its controls to Worky. Work from the picture of the screen (click by x and y), the keyboard (computer_key, computer_type), computer_open and computer_focus, or tell the user what you need them to do."
     )
     return lines.join('\n')
   }

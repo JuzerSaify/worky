@@ -523,10 +523,10 @@ export class ComputerController {
    */
   private spot(args: any): { p: { x: number; y: number }; label: string; under?: El; at: string } | string {
     const shot = this.shot
-    if (!shot || Date.now() - shot.at > 10 * 60_000) return 'Call computer_look first: x and y are positions in its picture.'
+    if (!shot || Date.now() - shot.at > 10 * 60_000) return 'Look at the screen first (computer_observe): x and y are positions in its picture.'
     const x = Number(args?.x)
     const y = Number(args?.y)
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return 'Give the id of a control, or x and y in the computer_look picture.'
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return 'Give the id or name of a control, or x and y in the latest picture of the screen.'
     if (x < 0 || y < 0 || x > shot.width || y > shot.height) return `(${Math.round(x)}, ${Math.round(y)}) is outside the picture, which is ${shot.width}×${shot.height} pixels.`
     const p = shotToDisplay({ x, y }, shot, shot.bounds)
     const under = elementAt([...this.elements.values()].filter(placed), p)
@@ -569,7 +569,7 @@ export class ComputerController {
   private async target(args: any): Promise<{ el: El; note?: string } | string> {
     const id = Number(args?.id)
     if (args?.id == null && typeof args?.name === 'string' && args.name.trim()) return this.byName(args.name)
-    if (!Number.isFinite(id)) return 'Give the id of an element from computer_observe or computer_find.'
+    if (!Number.isFinite(id)) return 'Give the id or the name of a control on screen (computer_observe lists them).'
     const el = this.elements.get(id)
     if (el) return { el }
     const known = this.known.get(id)
@@ -583,7 +583,7 @@ export class ComputerController {
   }
 
   /**
-   * A control by the name it shows, when the agent has no id for it: saves a computer_find step.
+   * A control by the name it shows, when the agent has no id for it: saves a look-up step.
    * Only a clear match is used; several of the same name come back as a choice of ids.
    */
   private async byName(raw: string): Promise<{ el: El; note?: string } | string> {
@@ -597,7 +597,7 @@ export class ComputerController {
         .slice(0, 6)
         .map((e) => `[${e.id}] ${normalRole(e.role)} "${e.name}"`)
         .join(', ')}. Give the id of the one you mean.`
-    return `No control named "${raw.trim()}" on screen now. Use computer_find to look for it, or computer_observe.`
+    return `No control named "${raw.trim()}" on screen now. Call computer_observe to see what is there.`
   }
 
   /** The control with keyboard focus, as last read. */
@@ -647,7 +647,7 @@ export class ComputerController {
     const now = await this.grab(shot.width, shot.height).then(thumbGrey, () => null)
     if (now && frameDifference(shot.grey, now) > STALE_PICTURE) {
       this.shot = null
-      return this.text('The screen has changed since your last computer_look, so that position may now be something else. Call computer_look again and click by the new picture.', true)
+      return this.text('The screen has changed since your last look, so that position may now be something else. Call computer_observe again and click by the new picture.', true)
     }
     const button = (['left', 'right', 'middle'].includes(args.button) ? args.button : 'left') as Button
     const before = this.screen
@@ -660,7 +660,7 @@ export class ComputerController {
     const verb = args.double ? 'Double-clicked' : button === 'right' ? 'Right-clicked' : 'Clicked'
     const out = await this.look(QUIET_MS.click)
     this.shot = null // what it showed may have moved: the next click by position needs a new look
-    return this.describe(runId, `${verb} ${s.label} (at ${s.at} in the picture)`, out, before, ['To click by position again, call computer_look first: the screen may have changed.'])
+    return this.describe(runId, `${verb} ${s.label} (at ${s.at} in the picture)`, out, before, ['To click by position again, call computer_observe first: the screen may have changed.'])
   }
 
   private async risky(runId: string, label: string | undefined, what: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string | null> {
@@ -717,12 +717,22 @@ export class ComputerController {
         void this.overlay.clearNotes()
       }
       switch (name) {
-        case 'computer_observe': {
+        // One look: a picture of the screen and its controls together, so the agent understands
+        // the screen as the person sees it and can click by id, by name or by the spot it sees.
+        case 'computer_observe':
+        case 'computer_look': {
           if (!this.screen) await sleep(350) // Worky just stepped aside
-          this.screen = await this.observe()
+          const [pic, screen] = await Promise.all([this.picture().catch(() => null), this.observe()])
+          this.screen = screen
           const look = await this.glance()
-          this.activity(runId, 'Read the screen', look.thumb)
-          return this.withFrame(this.text(renderScreen(this.screen)), this.screen)
+          this.activity(runId, 'Looked at the screen', look.thumb)
+          const lines = [renderScreen(screen)]
+          if (pic)
+            lines.push(
+              '',
+              `A picture of the screen is attached, ${pic.width}×${pic.height} pixels. Click a control by its [id] or name; for something only the picture shows, give computer_click x and y in the picture's pixels, with a label.`
+            )
+          return { content: [{ type: 'text', text: lines.join('\n') }, ...(pic ? [pic.image] : [])] } as ToolResult
         }
         case 'computer_find': {
           const q = String(args.query ?? '').trim()
@@ -926,24 +936,6 @@ export class ComputerController {
           void this.overlay.note({ x: el.x, y: el.y, width: el.width, height: el.height }, label, style)
           this.activity(runId, label ? `Pointed out ${el.name || normalRole(el.role)}: ${label}` : `Pointed out ${el.name || normalRole(el.role)}`)
           return this.text(`Marked ${normalRole(el.role)} "${el.name}" [${el.id}] with a ${style}${label ? ` and "${label}"` : ''}. The user sees it now; it stays until your next action or their next request.`)
-        }
-        case 'computer_look': {
-          if (!this.screen) await sleep(350) // Worky just stepped aside
-          // The picture and the accessibility read together: a click by position then knows the
-          // control it lands on, for the pause before a send or a delete.
-          const [pic, screen] = await Promise.all([this.picture(), this.observe()])
-          this.screen = screen
-          const active = screen.active?.title
-          this.activity(runId, 'Looked at the screen')
-          return {
-            content: [
-              {
-                type: 'text',
-                text: `A picture of the screen${active ? ` ("${active}" in front)` : ''}, ${pic.width}×${pic.height} pixels. To click or mark something you see, give computer_click or computer_point its x and y in these pixels, with a label. Use ids from computer_observe instead whenever the control has one.`
-              },
-              pic.image
-            ]
-          } as ToolResult
         }
         case 'computer_focus': {
           const title = String(args.window ?? '').trim()

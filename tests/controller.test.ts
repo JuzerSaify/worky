@@ -195,15 +195,14 @@ describe('each step is checked, and recovered when it didn’t work (b)', () => 
     expect(fake.actions).toEqual([])
   })
 
-  it('attaches a small picture only for windows accessibility can’t read', async () => {
+  it('every look comes with a sharp picture of the screen as well as its controls', async () => {
     const c = controller()
-    const plain = await c.call('computer_observe', {}, 'r1')
-    expect(plain.content.some((p) => p.type === 'image')).toBe(false)
-    fake.els = [{ key: 'canvas', role: 'Pane', name: '', x: 0, y: 0, width: 800, height: 600, enabled: true }]
-    const game = await c.call('computer_observe', {}, 'r1')
-    expect(game.content.some((p) => p.type === 'image')).toBe(true)
-    expect(text(game)).toMatch(/a picture of the screen is attached, 480×270 pixels/)
-    expect(game.content.find((p) => p.type === 'image')).toMatchObject({ detail: 'original' })
+    const look = await c.call('computer_observe', {}, 'r1')
+    expect(look.content.find((p) => p.type === 'image')).toMatchObject({ detail: 'original' })
+    expect(text(look)).toMatch(/\[\d+\] button "Save"/i)
+    expect(text(look)).toMatch(/A picture of the screen is attached, 480×270 pixels/)
+    // The older name gives the same look.
+    expect(text(await c.call('computer_look', {}, 'r1'))).toMatch(/A picture of the screen is attached/)
   })
 })
 
@@ -391,7 +390,7 @@ describe('Live sessions (0.9.6)', () => {
     const c = controller()
     const blind = await c.call('computer_click', { x: 10, y: 8 }, 'r1')
     expect(blind.isError).toBe(true)
-    expect(text(blind)).toMatch(/Call computer_look first/)
+    expect(text(blind)).toMatch(/Look at the screen first/)
     await c.call('computer_look', {}, 'r1')
     const out = await c.call('computer_click', { x: 900, y: 8 }, 'r1')
     expect(out.isError).toBe(true)
@@ -405,13 +404,13 @@ describe('Live sessions (0.9.6)', () => {
     shade = 200
     const r = await c.call('computer_click', { x: 10, y: 8, label: 'Save' }, 'r1')
     expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/screen has changed since your last computer_look/)
+    expect(text(r)).toMatch(/screen has changed since your last look/)
     expect(fake.actions).toEqual([])
     // A fresh look makes it good again; after the click, the next one needs another look.
     await c.call('computer_look', {}, 'r1')
     await c.call('computer_click', { x: 10, y: 8, label: 'Save' }, 'r1')
     expect(fake.actions).toEqual(['click Save'])
-    expect(text(await c.call('computer_click', { x: 10, y: 8 }, 'r1'))).toMatch(/Call computer_look first/)
+    expect(text(await c.call('computer_click', { x: 10, y: 8 }, 'r1'))).toMatch(/Look at the screen first/)
   })
 
   it('pauses before a click by position that lands on Delete, whatever the label says', async () => {
