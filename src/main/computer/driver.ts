@@ -68,7 +68,11 @@ function run(cmd: string, args: string[], timeout = 15000): Promise<string> {
 
 // ───────────────────────────── Windows ─────────────────────────────
 
-const CSHARP = String.raw`
+/**
+ * The helper as it was up to 0.9.6: walks the accessibility tree one call at a time and lists windows
+ * through Get-Process. Kept only as a fallback for a PC where the current helper doesn't compile.
+ */
+const CSHARP_LEGACY = String.raw`
 using System;
 using System.Text;
 using System.Collections.Generic;
@@ -189,10 +193,370 @@ public static class WK {
 }
 `
 
+
+/**
+ * The Windows helper, compiled once per session by PowerShell (C# 5: no newer syntax here).
+ *  - Reads the accessibility tree in one batched request (CacheRequest + FindAll) instead of one
+ *    cross-process call per property, with the old walk as a fallback for apps that stall it.
+ *  - Lists every top-level window (EnumWindows, front to back), not one per process.
+ *  - Reads open menus, dropdowns and other popups of the app in front, which are separate windows.
+ *  - Works in physical pixels on every monitor (per-monitor DPI), like Electron's screen API.
+ *  - Brings a window to the front without tapping Alt when Windows allows it.
+ */
+const CSHARP = String.raw`
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+
+public static class WK {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
+
+  /** Physical pixels on every monitor, for this thread (Windows 10 1607 and later). */
+  public static void Dpi() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { } }
+
+  static void Send(INPUT i) { SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT))); }
+  static INPUT Mouse(uint flags, uint data) { var i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
+  static INPUT Key(ushort vk, ushort scan, uint flags) { var i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; return i; }
+
+  public static void Move(int x, int y) { Dpi(); SetCursorPos(x, y); }
+  public static void Button(string b, bool down) {
+    uint f = b == "right" ? (down ? 0x0008u : 0x0010u) : b == "middle" ? (down ? 0x0020u : 0x0040u) : (down ? 0x0002u : 0x0004u);
+    Send(Mouse(f, 0));
+  }
+  public static void Wheel(int notches, bool horizontal) { Send(Mouse(horizontal ? 0x01000u : 0x0800u, (uint)(notches * 120))); }
+  public static void KeyDown(int vk, bool ext) { Send(Key((ushort)vk, 0, ext ? 1u : 0u)); }
+  public static void KeyUp(int vk, bool ext) { Send(Key((ushort)vk, 0, (ext ? 1u : 0u) | 2u)); }
+  public static void Text(string s) {
+    foreach (char c in s) {
+      if (c == '\r') continue;
+      if (c == '\n') { KeyDown(0x0D, false); KeyUp(0x0D, false); continue; }
+      Send(Key(0, c, 4u));
+      Send(Key(0, c, 4u | 2u));
+      System.Threading.Thread.Sleep(4);
+    }
+  }
+
+  // ── Windows ──
+
+  static Dictionary<uint, string> procNames = new Dictionary<uint, string>();
+  static string ProcName(uint pid) {
+    string n;
+    if (procNames.TryGetValue(pid, out n)) return n;
+    try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = ""; }
+    if (procNames.Count > 400) procNames.Clear();
+    procNames[pid] = n;
+    return n;
+  }
+  static string Title(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
+  static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
+  static uint Pid(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
+  static bool Cloaked(IntPtr h) { int v = 0; try { DwmGetWindowAttribute(h, 14, out v, 4); } catch { } return v != 0; }
+  static bool HasArea(IntPtr h) { RECT r; return GetWindowRect(h, out r) && r.Right - r.Left > 1 && r.Bottom - r.Top > 1; }
+
+  /** Visible top-level windows, front to back. */
+  static List<IntPtr> TopLevel() {
+    var list = new List<IntPtr>();
+    EnumWindows(delegate (IntPtr h, IntPtr l) { if (IsWindowVisible(h)) list.Add(h); return true; }, IntPtr.Zero);
+    return list;
+  }
+
+  /** Windows a person would switch between: titled, not tool windows, not hidden by the system. */
+  static bool IsAppWindow(IntPtr h) {
+    if ((GetWindowLong(h, -20) & 0x80) != 0) return false; // WS_EX_TOOLWINDOW
+    if (Title(h).Trim().Length == 0 || Cloaked(h) || !HasArea(h)) return false;
+    string c = ClassOf(h);
+    return c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd" && c != "Progman" && c != "WorkerW";
+  }
+
+  public static string Windows() {
+    Dpi();
+    IntPtr fg = GetForegroundWindow();
+    var sb = new StringBuilder();
+    bool sawFg = false;
+    foreach (var h in TopLevel()) {
+      bool active = h == fg;
+      if (!active && !IsAppWindow(h)) continue;
+      if (active) sawFg = true;
+      sb.Append(Clean(Title(h))).Append('\t').Append(ProcName(Pid(h))).Append('\t').Append(active ? "1" : "0").Append('\n');
+    }
+    if (!sawFg && fg != IntPtr.Zero) sb.Append(Clean(Title(fg))).Append('\t').Append(ProcName(Pid(fg))).Append("\t1\n");
+    return sb.ToString();
+  }
+
+  public static bool Focus(IntPtr h) {
+    Dpi();
+    if (IsIconic(h)) ShowWindow(h, 9);
+    if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
+    // Windows only lets the app in front hand over the foreground: borrow its input queue briefly.
+    IntPtr fg = GetForegroundWindow();
+    uint other = 0;
+    if (fg != IntPtr.Zero) { uint pid; other = GetWindowThreadProcessId(fg, out pid); }
+    uint me = GetCurrentThreadId();
+    bool attached = other != 0 && other != me && AttachThreadInput(me, other, true);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    if (attached) AttachThreadInput(me, other, false);
+    if (GetForegroundWindow() == h) return true;
+    // Last resort: an Alt tap counts as input from this process, which allows the switch.
+    KeyDown(0x12, false); KeyUp(0x12, false);
+    SetForegroundWindow(h);
+    return GetForegroundWindow() == h;
+  }
+
+  /** The best window for a name: exact title, then title start, title part, then app name. Front-most wins ties. */
+  public static string FocusTitle(string q) {
+    Dpi();
+    string ql = (q ?? "").Trim().ToLowerInvariant();
+    if (ql.Length == 0) return "";
+    IntPtr best = IntPtr.Zero;
+    int bestScore = 0;
+    foreach (var h in TopLevel()) {
+      if (!IsAppWindow(h)) continue;
+      string t = Title(h).ToLowerInvariant();
+      string p = ProcName(Pid(h)).ToLowerInvariant();
+      int s = t == ql ? 100 : t.StartsWith(ql) ? 80 : t.Contains(ql) ? 60 : p == ql ? 50 : p.Contains(ql) ? 30 : 0;
+      if (s > bestScore) { bestScore = s; best = h; }
+    }
+    if (best == IntPtr.Zero) return "";
+    if (!Focus(best)) return "NOTFRONT\t" + Clean(Title(best));
+    return Clean(Title(best));
+  }
+
+  // ── Accessibility ──
+
+  static string Clean(string s) { return (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim(); }
+  static string Cut(string s, int n) { s = Clean(s); return s.Length > n ? s.Substring(0, n) : s; }
+
+  static List<AutomationElement> last = new List<AutomationElement>();
+
+  public static bool SetValue(int i, string v) {
+    Dpi();
+    if (i < 0 || i >= last.Count) return false;
+    try {
+      object p;
+      if (last[i].TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) { ((ValuePattern)p).SetValue(v); return true; }
+    } catch { }
+    return false;
+  }
+
+  public static bool Press(int i) {
+    Dpi();
+    if (i < 0 || i >= last.Count) return false;
+    try {
+      object p;
+      if (last[i].TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return true; }
+      if (last[i].TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return true; }
+      if (last[i].TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return true; }
+      if (last[i].TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) { ((ExpandCollapsePattern)p).Expand(); return true; }
+    } catch { }
+    return false;
+  }
+
+  static readonly ControlType[] WANTED = new ControlType[] {
+    ControlType.Button, ControlType.Edit, ControlType.MenuItem, ControlType.TabItem, ControlType.Hyperlink, ControlType.CheckBox,
+    ControlType.RadioButton, ControlType.ComboBox, ControlType.ListItem, ControlType.TreeItem, ControlType.SplitButton, ControlType.Slider,
+    ControlType.Document, ControlType.DataItem, ControlType.HeaderItem, ControlType.Header, ControlType.Text, ControlType.Spinner
+  };
+
+  static Condition wanted;
+  static Condition Wanted() {
+    if (wanted != null) return wanted;
+    var list = new List<Condition>();
+    foreach (var t in WANTED) list.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, t));
+    wanted = new AndCondition(new OrCondition(list.ToArray()), new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+    return wanted;
+  }
+
+  static CacheRequest Request() {
+    var c = new CacheRequest();
+    c.Add(AutomationElement.ControlTypeProperty);
+    c.Add(AutomationElement.NameProperty);
+    c.Add(AutomationElement.BoundingRectangleProperty);
+    c.Add(AutomationElement.IsEnabledProperty);
+    c.Add(AutomationElement.HasKeyboardFocusProperty);
+    c.Add(ValuePattern.ValueProperty);
+    c.Add(TogglePattern.ToggleStateProperty);
+    c.TreeScope = TreeScope.Element;
+    c.AutomationElementMode = AutomationElementMode.Full;
+    return c;
+  }
+
+  class Row { public AutomationElement El; public string Type; public string Name; public string Value; public System.Windows.Rect R; public bool Enabled; public bool Focused; }
+
+  static Row FromCache(AutomationElement el) {
+    var r = new Row();
+    r.El = el;
+    var ct = el.Cached.ControlType;
+    r.Type = ct == null ? "" : ct.ProgrammaticName.Replace("ControlType.", "");
+    r.Name = el.Cached.Name ?? "";
+    r.R = el.Cached.BoundingRectangle;
+    r.Enabled = el.Cached.IsEnabled;
+    r.Focused = el.Cached.HasKeyboardFocus;
+    object v = el.GetCachedPropertyValue(ValuePattern.ValueProperty, true);
+    r.Value = v == AutomationElement.NotSupported ? "" : (v as string ?? "");
+    if (r.Value.Length == 0) {
+      object tg = el.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
+      if (tg is ToggleState) r.Value = (ToggleState)tg == ToggleState.On ? "on" : "off";
+    }
+    return r;
+  }
+
+  static Row FromCurrent(AutomationElement el) {
+    var r = new Row();
+    r.El = el;
+    var info = el.Current;
+    r.Type = info.ControlType == null ? "" : info.ControlType.ProgrammaticName.Replace("ControlType.", "");
+    r.Name = info.Name ?? "";
+    r.R = info.BoundingRectangle;
+    r.Enabled = info.IsEnabled;
+    r.Focused = info.HasKeyboardFocus;
+    r.Value = "";
+    try { object p; if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) r.Value = ((ValuePattern)p).Current.Value ?? ""; } catch { }
+    try { object tg; if (r.Value.Length == 0 && el.TryGetCurrentPattern(TogglePattern.Pattern, out tg)) r.Value = ((TogglePattern)tg).Current.ToggleState == ToggleState.On ? "on" : "off"; } catch { }
+    return r;
+  }
+
+  static bool Keep(Row r) {
+    if (r.R.IsEmpty || r.R.Width <= 1 || r.R.Height <= 1) return false;
+    if (r.Type == "Text" && string.IsNullOrWhiteSpace(r.Name)) return false;
+    return true;
+  }
+
+  /** One batched read of a window's controls; null when the app didn't answer in time. */
+  static List<Row> Batch(AutomationElement root, int ms) {
+    AutomationElementCollection found = null;
+    var t = new System.Threading.Thread(delegate () {
+      Dpi();
+      try { using (Request().Activate()) { found = root.FindAll(TreeScope.Descendants, Wanted()); } } catch { }
+    });
+    t.IsBackground = true;
+    t.Start();
+    if (!t.Join(ms) || found == null) return null;
+    var rows = new List<Row>();
+    foreach (AutomationElement el in found) {
+      try { var r = FromCache(el); if (Keep(r)) rows.Add(r); } catch { }
+    }
+    return rows;
+  }
+
+  /** The old way, one element at a time, for an app whose provider stalls the batched read. */
+  static List<Row> Walk(AutomationElement root, int limit, int ms) {
+    var rows = new List<Row>();
+    var walker = TreeWalker.ControlViewWalker;
+    var queue = new Queue<KeyValuePair<AutomationElement, int>>();
+    queue.Enqueue(new KeyValuePair<AutomationElement, int>(root, 0));
+    int visited = 0;
+    var started = DateTime.UtcNow;
+    var want = new Dictionary<string, bool>();
+    foreach (var c in WANTED) want[c.ProgrammaticName.Replace("ControlType.", "")] = true;
+    while (queue.Count > 0 && rows.Count < limit && visited < 4000 && (DateTime.UtcNow - started).TotalMilliseconds < ms) {
+      var pair = queue.Dequeue();
+      visited++;
+      try {
+        if (pair.Value > 0 && !pair.Key.Current.IsOffscreen) {
+          var r = FromCurrent(pair.Key);
+          if (want.ContainsKey(r.Type) && Keep(r)) rows.Add(r);
+        }
+        if (pair.Value < 25) {
+          var child = walker.GetFirstChild(pair.Key);
+          while (child != null) { queue.Enqueue(new KeyValuePair<AutomationElement, int>(child, pair.Value + 1)); child = walker.GetNextSibling(child); }
+        }
+      } catch { }
+    }
+    return rows;
+  }
+
+  static List<Row> Read(IntPtr h, int limit, int ms) {
+    AutomationElement root;
+    try { root = AutomationElement.FromHandle(h); } catch { return new List<Row>(); }
+    var rows = Batch(root, ms);
+    return rows ?? Walk(root, limit, ms);
+  }
+
+  /** Open menus, dropdown lists and other popups of the app in front: they are windows of their own. */
+  static List<IntPtr> Popups(IntPtr fg) {
+    var list = new List<IntPtr>();
+    uint pid = Pid(fg);
+    foreach (var h in TopLevel()) {
+      if (h == fg || !HasArea(h)) continue;
+      string c = ClassOf(h);
+      if (c == "tooltips_class32" || c == "SysShadow" || c == "IME" || c == "MSCTFIME UI") continue;
+      bool menu = c == "#32768" || c == "ComboLBox" || c == "DropDown" || c.Contains("Popup") || c == "Xaml_WindowedPopupClass";
+      bool owned = GetWindow(h, 4) == fg;
+      bool popupStyle = (GetWindowLong(h, -16) & unchecked((int)0x80000000)) != 0;
+      if ((menu && (Pid(h) == pid || c == "#32768")) || (owned && popupStyle && Title(h).Trim().Length == 0 && Pid(h) == pid)) list.Add(h);
+      if (list.Count >= 4) break;
+    }
+    return list;
+  }
+
+  public static string Elements(int limit) {
+    Dpi();
+    last.Clear();
+    IntPtr fg = GetForegroundWindow();
+    if (fg == IntPtr.Zero) return "";
+    var rows = new List<Row>();
+    // Popups first: they sit on top, and they're what the next click is usually for.
+    foreach (var p in Popups(fg)) rows.AddRange(Read(p, limit, 800));
+    rows.AddRange(Read(fg, limit, 2500));
+    // Over the limit: keep every control before plain text, in screen order.
+    var keep = new bool[rows.Count];
+    int n = 0;
+    for (int i = 0; i < rows.Count && n < limit; i++) if (rows[i].Type != "Text") { keep[i] = true; n++; }
+    for (int i = 0; i < rows.Count && n < limit; i++) if (!keep[i]) { keep[i] = true; n++; }
+    var sb = new StringBuilder();
+    for (int i = 0; i < rows.Count; i++) {
+      if (!keep[i]) continue;
+      var r = rows[i];
+      string value = r.Value;
+      if (r.Type == "Document" && value.Length == 0) {
+        try { object tp; if (r.El.TryGetCurrentPattern(TextPattern.Pattern, out tp)) value = ((TextPattern)tp).DocumentRange.GetText(4000); } catch { }
+      }
+      last.Add(r.El);
+      sb.Append(r.Type).Append('\t').Append(Cut(r.Name, 300)).Append('\t').Append(Cut(value, r.Type == "Document" || r.Type == "Edit" ? 4000 : 300)).Append('\t')
+        .Append((int)r.R.X).Append('\t').Append((int)r.R.Y).Append('\t').Append((int)r.R.Width).Append('\t').Append((int)r.R.Height).Append('\t')
+        .Append(r.Enabled ? "1" : "0").Append('\t').Append(r.Focused ? "1" : "0").Append('\n');
+    }
+    return sb.ToString();
+  }
+}
+`
+
 const PS_WINDOWS =
   "$fg = [WK]::GetForegroundWindow(); Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { $a = '0'; if ($_.MainWindowHandle -eq $fg) { $a = '1' }; ($_.MainWindowTitle -replace \"`t\", ' ') + \"`t\" + $_.ProcessName + \"`t\" + $a }"
 
 class WindowsDriver implements InputDriver {
+  /** 'fast' once the current helper compiled; 'legacy' when this PC could only compile the old one. */
+  mode: 'fast' | 'legacy' | null = null
   private ps: ChildProcessWithoutNullStreams | null = null
   private buffer = ''
   private queue: Promise<unknown> = Promise.resolve()
@@ -229,13 +593,20 @@ class WindowsDriver implements InputDriver {
         this.pending?.reject(new Error('The Windows input helper stopped.'))
         this.pending = null
       })
-      const boot = [
-        '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
-        `$src = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(CSHARP)}'))`,
-        "Add-Type -TypeDefinition $src -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase",
-        '[void][WK]::SetProcessDPIAware()'
-      ].join('; ')
-      this.raw(boot, 30000).then(() => resolve(), reject)
+      const boot = (source: string) =>
+        [
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+          `$src = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(source)}'))`,
+          'Add-Type -TypeDefinition $src -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase',
+          '[void][WK]::SetProcessDPIAware()'
+        ].join('; ')
+      // The old helper stays as a fallback: a PC whose compiler rejects the current one still works.
+      // WORKY_WIN_HELPER=legacy runs the old helper, to compare the two (tests/windows-desktop.test.ts).
+      const first = process.env.WORKY_WIN_HELPER === 'legacy' ? Promise.reject(new Error('legacy asked for')) : this.raw(boot(CSHARP), 45000)
+      first
+        .then(() => (this.mode = 'fast'))
+        .catch(() => this.raw(boot(CSHARP_LEGACY), 45000).then(() => (this.mode = 'legacy')))
+        .then(() => resolve(), reject)
     })
     return this.ready
   }
@@ -312,13 +683,19 @@ class WindowsDriver implements InputDriver {
     await this.exec(`Start-Process ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(target)}')))`, 20000)
   }
   async focus(title: string) {
+    if (this.mode === 'fast' || (await this.start().then(() => this.mode === 'fast'))) {
+      const out = (await this.exec(`Write-Output ([WK]::FocusTitle([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(title)}'))))`)).trim()
+      // NOTFRONT: the window exists, but Windows didn't let it come to the front.
+      return out.replace(/^NOTFRONT\t/, '') || null
+    }
     const out = await this.exec(
       `$q = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(title)}')); $p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like "*$q*" -or $_.ProcessName -like "*$q*") } | Select-Object -First 1; if ($p) { [void][WK]::Focus($p.MainWindowHandle); Write-Output $p.MainWindowTitle }`
     )
     return out.trim() || null
   }
   async windows() {
-    const out = await this.exec(PS_WINDOWS)
+    await this.start()
+    const out = await this.exec(this.mode === 'fast' ? 'Write-Output ([WK]::Windows())' : PS_WINDOWS)
     return out
       .split(/\r?\n/)
       .filter((l) => l.includes('\t'))

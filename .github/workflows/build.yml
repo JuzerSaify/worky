@@ -31,6 +31,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Computer use on a real Windows desktop: the helper that reads the screen, types and opens
+  # menus, against Notepad and File Explorer (tests/windows-desktop.test.ts).
+  windows-desktop:
+    name: Computer use on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npx vitest run tests/windows-desktop.test.ts --reporter=verbose
+
   # Before a release, check that Worky still works against the real DeepSeek API. Only on main
   # and v* tags (where the secret is available and a release can go out); elsewhere it's skipped.
   live:

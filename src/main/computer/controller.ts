@@ -930,7 +930,11 @@ export class ComputerController {
           const title = String(args.window ?? '').trim()
           const hit = title ? await this.input.focus(title) : null
           if (!hit) return this.text(`No window matches "${title}". Call computer_observe to list the open windows.`, true)
-          return await this.report(runId, `Switched to "${hit}"`, QUIET_MS.focus)
+          const out = await this.report(runId, `Switched to "${hit}"`, QUIET_MS.focus)
+          const front = this.screen?.active?.title ?? ''
+          if (front && front !== hit && !front.includes(hit) && !hit.includes(front))
+            out.content[0] = { type: 'text', text: `${(out.content[0] as { text: string }).text}\n\nNote: "${front}" is still in front, so the switch didn't take. Try computer_open with the app's name, or click the window if you can see it.` }
+          return out
         }
       }
       return this.text(`Unknown tool ${name}`, true)
