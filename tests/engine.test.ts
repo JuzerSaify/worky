@@ -669,6 +669,22 @@ describe('live computer use in the loop (b)(d)', () => {
     expect(JSON.stringify(bodies[2].messages)).not.toContain('image_url')
     expect(JSON.stringify(bodies[2].messages)).toContain('[3] button')
     expect(events.some((e) => e.type === 'log' && /did not accept the picture/.test(e.line))).toBe(true)
+    // The look asked for a picture before the refusal only.
+    expect(kit.call.mock.calls[0]).toEqual(['computer_observe', {}])
+  })
+
+  it('asks for no picture of the screen once DeepSeek has refused one', async () => {
+    const sharp = { content: [{ type: 'text', text: 'Controls: [3] button "Save".' }, { type: 'image', data: 'QUFBQQ==', mimeType: 'image/jpeg', detail: 'original' }] }
+    const kit = { tools: [tool('computer_observe')], call: vi.fn(async () => sharp) }
+    stubFetch(
+      () => sse(toolCall('c1', 'computer_observe', {})),
+      () => new Response(JSON.stringify({ error: { message: 'image_url is not supported for this request' } }), { status: 400 }),
+      () => sse(toolCall('c2', 'computer_observe', { again: true })),
+      () => sse([delta({ content: 'Done.' }, 'stop')])
+    )
+    const { done } = run({ toolkit: kit as any })
+    expect(await done).toBe('ok')
+    expect(kit.call.mock.calls[1]).toEqual(['computer_observe', { again: true, picture: false }])
   })
 
   it('gives V4 Pro (no vision) a note instead of the picture', async () => {
@@ -682,6 +698,8 @@ describe('live computer use in the loop (b)(d)', () => {
     const sent = JSON.stringify(bodies[1].messages)
     expect(sent).not.toContain('image_url')
     expect(sent).toContain("A picture was returned that this model can't see")
+    // A look doesn't spend time on a picture this model can't use.
+    expect(kit.call.mock.calls[0]).toEqual(['computer_observe', { picture: false }])
   })
 
   it('doesn’t run the rest of a turn blind after a screen action fails', async () => {

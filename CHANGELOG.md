@@ -2,15 +2,13 @@
 
 Worky's releases. Each section becomes that version's GitHub release notes and its "What's new" in the app.
 
-## 0.9.8
+## 0.9.7
 
 ### Simpler computer use that looks at your screen
 - **Sees the screen like you do.** Every time Worky looks, it gets a sharp picture of the screen together with the list of buttons and fields. It works from what it sees, and clicks a button by its name, by its number in the list, or by the spot in the picture.
 - **Fewer tools, shorter instructions.** Worky now has fewer screen tools: look, read, click, fill, type, keys, scroll, open, switch window, wait and point. Its instructions for working on your screen are about half as long. Finding a control and looking at a picture are now part of every look, so the agent has fewer choices to get wrong.
-- **Never stuck on a picture.** If DeepSeek ever doesn't accept a picture, Worky carries on from the screen's text instead of stopping.
+- **Never stuck on a picture.** If DeepSeek ever doesn't accept a picture, Worky carries on from the screen's text instead of stopping. On V4 Pro, which can't see pictures, Worky doesn't take them, so each look is quicker.
 - The quiet checks stay: Worky still pauses before Send, Delete and payments, stops when you move the mouse, and tells the agent what changed after each action.
-
-## 0.9.7
 
 ### Computer use on Windows: sees menus, reads faster
 - **Sees menus and dropdowns.** On Windows, an open menu, a right-click menu or a dropdown list is a window of its own, and Worky couldn't read those before. So after opening a menu it couldn't see the item it needed. It reads them now, and lists each item once.

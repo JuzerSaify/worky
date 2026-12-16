@@ -204,6 +204,14 @@ describe('each step is checked, and recovered when it didn’t work (b)', () => 
     // The older name gives the same look.
     expect(text(await c.call('computer_look', {}, 'r1'))).toMatch(/A picture of the screen is attached/)
   })
+
+  it('takes no picture when the model can’t see one', async () => {
+    const c = controller()
+    const look = await c.call('computer_observe', { picture: false }, 'r1')
+    expect(look.content.some((p) => p.type === 'image')).toBe(false)
+    expect(text(look)).toMatch(/\[\d+\] button "Save"/i)
+    expect(text(look)).not.toMatch(/picture of the screen is attached/)
+  })
 })
 
 describe('the person stays in charge (d)', () => {

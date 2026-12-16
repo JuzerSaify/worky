@@ -140,12 +140,13 @@ function resultText(result: ToolResult | any): ToolOutput {
 /** Only DeepSeek Flash sees images; V4 Pro reads a note instead. */
 const SEES_IMAGES = new Set(['deepseek-flash'])
 
-function toolkitTools(kit: Toolkit): RemoteTool[] {
+/** Worky's own tools. A look skips the picture when the model can't use one: it only costs time. */
+function toolkitTools(kit: Toolkit, pictures: () => boolean): RemoteTool[] {
   return kit.tools.map((t) => ({
     spec: { type: 'function', function: { name: fnName(t.name), description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } },
     display: t.name,
     readOnly: true, // Worky's own tools carry their own guardrails (browser and computer confirmations).
-    call: async (args) => resultText(await kit.call(t.name, args))
+    call: async (args) => resultText(await kit.call(t.name, t.name === 'computer_observe' && !pictures() ? { ...args, picture: false } : args))
   }))
 }
 
@@ -217,7 +218,10 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   // ── tools ──
   // A model that can't see pictures isn't offered the one tool that only returns a picture.
   const sees = SEES_IMAGES.has(run.live?.().model ?? run.model)
-  const remote: RemoteTool[] = run.toolkit ? toolkitTools(run.toolkit).filter((t) => sees || t.display !== 'computer_look') : []
+  // DeepSeek refused a picture once in this run: work from the screen's text from then on.
+  let picturesRefused = false
+  const pictures = () => !picturesRefused && SEES_IMAGES.has(run.live?.().model ?? run.model)
+  const remote: RemoteTool[] = run.toolkit ? toolkitTools(run.toolkit, pictures).filter((t) => sees || t.display !== 'computer_look') : []
   const apps = await Promise.allSettled(run.connectors.map((c) => connectorTools(c, signal)))
   apps.forEach((a, i) => {
     if (a.status === 'fulfilled') remote.push(...a.value)
@@ -244,8 +248,6 @@ export async function runEngine(run: EngineRun): Promise<EngineOutcome> {
   let extensions = 0
   // DeepSeek refused thinking once in this run: stay off whatever the effort says.
   let thinkingRefused = false
-  // DeepSeek refused a picture once in this run: work from the screen's text from then on.
-  let picturesRefused = false
   let steps = 0
   let checks = 0
   let continuations = 0

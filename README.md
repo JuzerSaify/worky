@@ -11,7 +11,7 @@ It reads, writes, runs, browses and works in your desktop apps, and checks its a
 [![Build](https://github.com/JuzerSaify/worky/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JuzerSaify/worky/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.8](CHANGELOG.md#098) · [Build from source](#build-from-source)
+**[Download for Windows](https://github.com/JuzerSaify/worky/releases/latest)** · [What's new in 0.9.7](CHANGELOG.md#097) · [Build from source](#build-from-source)
 
 </div>
 

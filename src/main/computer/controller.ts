@@ -722,7 +722,9 @@ export class ComputerController {
         case 'computer_observe':
         case 'computer_look': {
           if (!this.screen) await sleep(350) // Worky just stepped aside
-          const [pic, screen] = await Promise.all([this.picture().catch(() => null), this.observe()])
+          // The engine passes picture: false for a model that can't see pictures.
+          const wanted = args?.picture !== false
+          const [pic, screen] = await Promise.all([wanted ? this.picture().catch(() => null) : null, this.observe()])
           this.screen = screen
           const look = await this.glance()
           this.activity(runId, 'Looked at the screen', look.thumb)
