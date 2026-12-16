@@ -68,6 +68,10 @@ describe.runIf(onWindows)('computer use on a real Windows desktop', () => {
     const els = await timed('read Notepad', () => d.elements())
     console.log(show(els).join('\n'))
     expect(els?.some((e) => /^(Edit|Document)$/.test(e.role))).toBe(true)
+    // Scroll bar arrows are left out: they're noise to the agent.
+    expect(els?.some((e) => /by small amount/i.test(e.name))).toBe(false)
+    const again = await timed('read Notepad (again)', () => d.elements())
+    expect(again?.length).toBe(els?.length)
     // Places are physical pixels on the screen.
     const field = els!.find((e) => /^(Edit|Document)$/.test(e.role))!
     expect(field.width).toBeGreaterThan(50)
@@ -91,12 +95,29 @@ describe.runIf(onWindows)('computer use on a real Windows desktop', () => {
     }, 8_000)
     console.log('menu:', show(els.filter((e) => e.role === 'MenuItem')).join(' | '))
     expect(els.filter((x) => x.role === 'MenuItem').length).toBeGreaterThan(3)
-    await d.keys(['escape'], 2)
+    // Each item once, though Windows shows an open menu both as a popup and under its menu bar item.
+    expect(els.filter((x) => x.role === 'MenuItem' && x.name === 'Save')).toHaveLength(1)
+    await d.keys(['esc'], 2)
+  }, 30_000)
+
+  it('clicks where a control is: the File menu opens', async () => {
+    const els = await d.elements()
+    const file = els!.find((e) => e.role === 'MenuItem' && e.name === 'File')!
+    await d.click(file.x + file.width / 2, file.y + file.height / 2, 'left', 1, [])
+    const after = await until('the menu, opened by a click', async () => {
+      const e = await d.elements()
+      return e?.some((x) => x.role === 'MenuItem' && /^save$/i.test(x.name)) && e
+    }, 8_000)
+    expect(after.some((x) => x.role === 'MenuItem' && /^exit$/i.test(x.name))).toBe(true)
+    await d.keys(['esc'], 2)
   }, 30_000)
 
   it('reads a busy window quickly: File Explorer', async () => {
     spawn('explorer.exe', ['C:\\Windows'], { detached: true, stdio: 'ignore' }).unref()
-    await until('Explorer in front', async () => (await d.windows()).find((w) => w.active && /explorer/i.test(w.app) && /windows/i.test(w.title)), 20_000)
+    const ex = await until('Explorer open', async () => (await d.windows()).find((w) => /explorer/i.test(w.app) && /windows/i.test(w.title)), 20_000)
+    await timed('windows', () => d.windows())
+    expect(await d.focus(ex.title)).toBeTruthy()
+    await until('Explorer in front', async () => (await d.windows()).find((w) => w.active && /explorer/i.test(w.app)), 10_000)
     await sleep(1_500)
     const first = await timed('read Explorer (first)', () => d.elements())
     const again = await timed('read Explorer (again)', () => d.elements())

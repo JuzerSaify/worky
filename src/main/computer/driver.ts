@@ -403,6 +403,7 @@ public static class WK {
     c.Add(AutomationElement.BoundingRectangleProperty);
     c.Add(AutomationElement.IsEnabledProperty);
     c.Add(AutomationElement.HasKeyboardFocusProperty);
+    c.Add(AutomationElement.AutomationIdProperty);
     c.Add(ValuePattern.ValueProperty);
     c.Add(TogglePattern.ToggleStateProperty);
     c.TreeScope = TreeScope.Element;
@@ -410,7 +411,18 @@ public static class WK {
     return c;
   }
 
-  class Row { public AutomationElement El; public string Type; public string Name; public string Value; public System.Windows.Rect R; public bool Enabled; public bool Focused; }
+  class Row { public AutomationElement El; public string Type; public string Name; public string Value; public string Id; public System.Windows.Rect R; public bool Enabled; public bool Focused; }
+
+  /** Scroll bar arrows and page areas: noise to the agent (it scrolls with computer_scroll). */
+  static readonly string[] SCROLL_PARTS = new string[] {
+    "SmallDecrement", "SmallIncrement", "LargeDecrement", "LargeIncrement", "LineUp", "LineDown", "PageUp", "PageDown", "LineLeft", "LineRight", "PageLeft", "PageRight",
+    "VerticalSmallDecrease", "VerticalSmallIncrease", "VerticalLargeDecrease", "VerticalLargeIncrease",
+    "HorizontalSmallDecrease", "HorizontalSmallIncrease", "HorizontalLargeDecrease", "HorizontalLargeIncrease", "UpButton", "DownButton"
+  };
+  static readonly string[] SCROLL_NAMES = new string[] {
+    "back by small amount", "forward by small amount", "back by large amount", "forward by large amount",
+    "line up", "line down", "page up", "page down", "line left", "line right", "page left", "page right", "column left", "column right"
+  };
 
   static Row FromCache(AutomationElement el) {
     var r = new Row();
@@ -421,6 +433,7 @@ public static class WK {
     r.R = el.Cached.BoundingRectangle;
     r.Enabled = el.Cached.IsEnabled;
     r.Focused = el.Cached.HasKeyboardFocus;
+    r.Id = el.Cached.AutomationId ?? "";
     object v = el.GetCachedPropertyValue(ValuePattern.ValueProperty, true);
     r.Value = v == AutomationElement.NotSupported ? "" : (v as string ?? "");
     if (r.Value.Length == 0) {
@@ -439,6 +452,7 @@ public static class WK {
     r.R = info.BoundingRectangle;
     r.Enabled = info.IsEnabled;
     r.Focused = info.HasKeyboardFocus;
+    r.Id = info.AutomationId ?? "";
     r.Value = "";
     try { object p; if (el.TryGetCurrentPattern(ValuePattern.Pattern, out p)) r.Value = ((ValuePattern)p).Current.Value ?? ""; } catch { }
     try { object tg; if (r.Value.Length == 0 && el.TryGetCurrentPattern(TogglePattern.Pattern, out tg)) r.Value = ((TogglePattern)tg).Current.ToggleState == ToggleState.On ? "on" : "off"; } catch { }
@@ -448,8 +462,14 @@ public static class WK {
   static bool Keep(Row r) {
     if (r.R.IsEmpty || r.R.Width <= 1 || r.R.Height <= 1) return false;
     if (r.Type == "Text" && string.IsNullOrWhiteSpace(r.Name)) return false;
+    if (r.Type == "Button") {
+      if (Array.IndexOf(SCROLL_PARTS, r.Id) >= 0) return false;
+      if (Array.IndexOf(SCROLL_NAMES, (r.Name ?? "").Trim().ToLowerInvariant()) >= 0) return false;
+    }
     return true;
   }
+
+  static string KeyOf(Row r) { return r.Type + "|" + r.Name + "|" + (int)r.R.X + "|" + (int)r.R.Y + "|" + (int)r.R.Width; }
 
   /** One batched read of a window's controls; null when the app didn't answer in time. */
   static List<Row> Batch(AutomationElement root, int ms) {
@@ -526,8 +546,10 @@ public static class WK {
     if (fg == IntPtr.Zero) return "";
     var rows = new List<Row>();
     // Popups first: they sit on top, and they're what the next click is usually for.
-    foreach (var p in Popups(fg)) rows.AddRange(Read(p, limit, 800));
-    rows.AddRange(Read(fg, limit, 2500));
+    var seen = new Dictionary<string, bool>();
+    foreach (var p in Popups(fg)) foreach (var r in Read(p, limit, 800)) { string k = KeyOf(r); if (!seen.ContainsKey(k)) { seen[k] = true; rows.Add(r); } }
+    // An open Win32 menu also shows under its menu bar item in the window's own tree: list it once.
+    foreach (var r in Read(fg, limit, 2500)) { string k = KeyOf(r); if (!seen.ContainsKey(k)) { seen[k] = true; rows.Add(r); } }
     // Over the limit: keep every control before plain text, in screen order.
     var keep = new bool[rows.Count];
     int n = 0;
