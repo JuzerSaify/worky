@@ -261,6 +261,57 @@ svg.icon {
   animation: shimmer 2.2s linear infinite;
 }
 
+/* ───────────── Step timeline ───────────── */
+/* The line that joins the steps runs through the centre of their marks (22px wide). */
+.step-line > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 10.5px;
+  top: 22px;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+/* A running step: a ring that turns around its mark. */
+.step-ring {
+  background: conic-gradient(from 0deg, transparent 0deg, var(--foreground) 300deg, transparent 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+  animation: step-turn 0.9s linear infinite;
+  opacity: 0.75;
+}
+@keyframes step-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.step-in {
+  animation: step-in 220ms var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+/* A long list scrolls in place; its bottom edge fades, and its top once it has scrolled. */
+.step-fade {
+  -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+  mask: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+}
+.step-fade.step-fade-top {
+  -webkit-mask: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  mask: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-ring {
+    animation-duration: 2.4s;
+  }
+  .step-in {
+    animation: none;
+  }
+}
+
 /* ───────────── Markdown (assistant responses) ───────────── */
 .md {
   font-size: 15px;

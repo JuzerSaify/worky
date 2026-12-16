@@ -122,7 +122,11 @@ describe.runIf(onWindows)('computer use on a real Windows desktop', () => {
     const first = await timed('read Explorer (first)', () => d.elements())
     const again = await timed('read Explorer (again)', () => d.elements())
     console.log(`Explorer: ${first?.length} then ${again?.length} elements`)
-    expect(again?.some((e) => /system32/i.test(e.name))).toBe(true)
+    console.log(show(again).filter((l) => l.startsWith('ListItem')).slice(0, 10).join(' | '))
+    // The folder's own items, as a list (the ones scrolled out of view are left out).
+    const items = again!.filter((e) => e.role === 'ListItem' && e.name.trim())
+    console.log(`Explorer list items: ${items.length}; roles: ${[...new Set(again!.map((e) => e.role))].join(', ')}`)
+    expect(items.length).toBeGreaterThan(5)
     await d.keys(['alt', 'f4'], 1)
   }, 60_000)
 })

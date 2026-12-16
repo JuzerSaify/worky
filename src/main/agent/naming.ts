@@ -6,7 +6,6 @@ import { TOOL_NAMES, WORKY_NAMES, humanTool } from '@shared/steps'
  * "Linear · Create issue") and a short title for what it acted on (a path, a command, a query).
  */
 
-
 /** Names of the connectors a run can use (catalog and custom). */
 const connectorNames = new Map<string, string>(CONNECTORS.map((c) => [c.id, c.name]))
 export function registerConnectors(list: Array<{ id: string; name: string }>) {
@@ -21,6 +20,27 @@ export function prettyToolName(name: string): string {
     return `${connectorNames.get(server) ?? server} · ${humanTool(rest.join('__'))}`
   }
   return TOOL_NAMES[name] ?? humanTool(name)
+}
+
+/** "ctrl+shift+s" → "Ctrl+Shift+S", "enter" → "Enter". */
+export function prettyKeys(keys: string): string {
+  return keys
+    .split(/\s*\+\s*/)
+    .filter(Boolean)
+    .map((k) => (k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1).toLowerCase()))
+    .join('+')
+}
+
+/**
+ * A better title once a step has run: a click by id says only "#12" up front, and its result names
+ * the control ("Clicked button "Save""). Undefined when the first title was already right.
+ */
+export function doneTitle(name: string, input: unknown, output: string): string | undefined {
+  const i = (input ?? {}) as Record<string, any>
+  if (!/^computer_(click|point|set_value)$/.test(name) || i.label) return undefined
+  const first = output.split('\n')[0] ?? ''
+  const m = /"([^"]{1,80})"/.exec(first)
+  return m ? m[1] : undefined
 }
 
 function short(v: unknown): string {
@@ -82,7 +102,7 @@ export function toolTitle(name: string, input: any): string {
     case 'computer_set_value':
       return short(i.text)
     case 'computer_key':
-      return short(i.keys)
+      return prettyKeys(String(i.keys ?? ''))
     case 'computer_focus':
       return short(i.window)
     case 'computer_click':

@@ -1,105 +1,14 @@
 import { create } from 'zustand'
 import { titleFromPrompt } from '@shared/composer'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { AgentEvent, ApprovalRequest, ArtifactPayload, ArtifactType, ChangedFile, RunPlan, ToolStatus, WorkMode, Attachment } from '@shared/types'
-import type { FailureCode } from '@shared/failures'
+import type { AgentEvent, ArtifactPayload, RunPlan, WorkMode, Attachment } from '@shared/types'
 import { uid } from '@/lib/utils'
+import { settleAfterRestart } from './settle'
+import type { ToolCall, Part, Artifact, Message, Thread } from './thread-types'
 
-export interface ToolCall {
-  id: string
-  name: string
-  title?: string
-  input?: string
-  output?: string
-  status: ToolStatus
-  startedAt: number
-  endedAt?: number
-  /** The connected app this tool belongs to. */
-  connector?: string
-}
-
-export type Part =
-  | { kind: 'text'; text: string }
-  | { kind: 'thinking'; text: string }
-  | { kind: 'tool'; tool: ToolCall }
-  | { kind: 'notice'; level: 'info' | 'warn'; text: string }
-  | { kind: 'approval'; request: ApprovalRequest; state: ApprovalState; rule?: string; note?: string }
-  | { kind: 'artifact'; id: string; version: number }
-  /** Something the person added while the task ran; the agent took it in at its next step. */
-  | { kind: 'steer'; text: string }
-
-export interface ArtifactVersion {
-  content: string
-  createdAt: number
-  runId?: string
-}
-
-/** A deliverable shown in the Artifacts panel. Each publish with the same id adds a version. */
-export interface Artifact {
-  id: string
-  title: string
-  type: ArtifactType
-  language?: string
-  path?: string
-  versions: ArtifactVersion[]
-  createdAt: number
-  updatedAt: number
-}
+export type { ToolCall, Part, ArtifactVersion, Artifact, ApprovalState, RunStatus, Message, Thread } from './thread-types'
 
 const MAX_VERSIONS = 20
-
-export type ApprovalState = 'pending' | 'allowed' | 'denied' | 'expired'
-
-export type RunStatus = 'running' | 'success' | 'error' | 'canceled'
-
-export interface Message {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  parts: Part[]
-  createdAt: number
-  runId?: string
-  plan?: RunPlan
-  status?: RunStatus
-  error?: string
-  errorCode?: FailureCode
-  durationMs?: number
-  usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number; costUsd?: number }
-  logs?: string[]
-  /** Files and images the person attached to this message. */
-  attachments?: Attachment[]
-  /** Files this run changed (from the workspace checkpoint) and which of them were undone. */
-  changes?: ChangedFile[]
-  undone?: string[]
-}
-
-export interface Thread {
-  id: string
-  title: string
-  createdAt: number
-  updatedAt: number
-  workspace: string | null
-  /** Starred chats stay at the top of the sidebar. */
-  pinned?: boolean
-  /** The bot this chat belongs to: a bot keeps one ongoing chat. */
-  botId?: string
-  /** A private chat: never saved, gone once you leave it, and kept out of memory. */
-  private?: boolean
-  mode: WorkMode
-  /** From before Worky had one agent: each agent's session. No longer used. */
-  sessions: Record<string, string>
-  lastProvider?: string
-  /** Actions the user chose to always allow in this chat (permission rules). */
-  allowRules?: string[]
-  artifacts?: Record<string, Artifact>
-  /** A follow-up typed while an agent was working: sent when the run ends. */
-  queued?: { text: string; attachments: Attachment[] }
-  /** A Live session's chat: each request is a turn, and a new message here goes on in Live. */
-  live?: boolean
-  /** While the session is open: working on a request, or waiting for the next. */
-  liveState?: 'working' | 'waiting'
-  messages: Message[]
-}
 
 interface ThreadState {
   threads: Record<string, Thread>
@@ -134,6 +43,12 @@ interface ThreadState {
  * Persists chats to a JSON file in the app data folder. The state is serialized only once the
  * stream goes quiet (and on close), never per token, so long chats stay smooth.
  */
+/**
+ * The quick-ask and Live bars load this same page (and so this store) but never change chats:
+ * only the main window saves them, so a bar's older copy can't overwrite the chats on disk.
+ */
+const SAVES_CHATS = typeof window === 'undefined' || !/^#(quick|live)$/.test(window.location.hash)
+
 function fileStorage<T>(): PersistStorage<T> {
   let timer: ReturnType<typeof setTimeout> | null = null
   let pending: [string, StorageValue<T>] | null = null
@@ -155,11 +70,14 @@ function fileStorage<T>(): PersistStorage<T> {
       }
     },
     setItem: (k, v) => {
+      if (!SAVES_CHATS) return
       pending = [k, v]
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 800)
     },
-    removeItem: (k) => void window.worky.store.set(k, '{}')
+    removeItem: (k) => {
+      if (SAVES_CHATS) void window.worky.store.set(k, '{}')
+    }
   }
 }
 
@@ -442,7 +360,15 @@ export const useThreads = create<ThreadState>()(
                 // Close any tool rows the agent never reported back on.
                 m.parts = m.parts.map((p) =>
                   p.kind === 'tool' && p.tool.status === 'running'
-                    ? { kind: 'tool', tool: { ...p.tool, status: e.status === 'success' ? 'done' : 'error', endedAt: Date.now() } }
+                    ? {
+                        kind: 'tool',
+                        tool: {
+                          ...p.tool,
+                          status: e.status === 'success' ? 'done' : 'error',
+                          output: e.status === 'canceled' ? 'Stopped before this step finished.' : p.tool.output,
+                          endedAt: Date.now()
+                        }
+                      }
                     : p.kind === 'approval' && p.state === 'pending'
                       ? { ...p, state: 'expired' }
                       : p
@@ -467,16 +393,16 @@ export const useThreads = create<ThreadState>()(
         activeId: s.activeId && s.threads[s.activeId]?.private ? null : s.activeId
       }),
       onRehydrateStorage: () => (state) => {
-        // Runs can't survive a restart; mark anything left running as canceled.
-        if (!state) return
-        for (const t of Object.values(state.threads)) {
-          delete t.liveState
-          t.messages = t.messages.map((m) =>
-            m.status === 'running'
-              ? { ...m, status: 'canceled', parts: m.parts.map((p) => (p.kind === 'approval' && p.state === 'pending' ? { ...p, state: 'expired' } : p)) }
-              : m
-          )
+        // Runs can't survive a restart: settle what was left running. This runs after the first
+        // render, so it must set new objects (changing them in place would never reach the screen).
+        if (!state || !SAVES_CHATS) return
+        let changed = false
+        const threads: Record<string, Thread> = {}
+        for (const [id, t] of Object.entries(state.threads)) {
+          threads[id] = settleAfterRestart(t)
+          if (threads[id] !== t) changed = true
         }
+        if (changed) useThreads.setState({ threads })
       }
     }
   )

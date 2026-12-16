@@ -186,8 +186,8 @@ function Preferences() {
         <Field label="Show time, tokens and cost" description="Under each reply.">
           <Switch checked={p.showUsage} onCheckedChange={(v) => set({ showUsage: v })} aria-label="Show time, tokens and cost" />
         </Field>
-        <Field label="Keep the work log open" description="Show every step after a reply finishes, not just the summary line.">
-          <Switch checked={p.expandWork} onCheckedChange={(v) => set({ expandWork: v })} aria-label="Keep the work log open" />
+        <Field label="Show long step lists in full" description="Every step is always shown. Off: a long list scrolls in its own area. On: it shows at full length.">
+          <Switch checked={p.expandWork} onCheckedChange={(v) => set({ expandWork: v })} aria-label="Show long step lists in full" />
         </Field>
       </Group>
 

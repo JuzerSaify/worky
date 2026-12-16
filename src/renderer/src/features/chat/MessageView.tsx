@@ -231,7 +231,13 @@ export const AssistantMessage = memo(function AssistantMessage({ message, thread
             <Markdown text={b.text} className="bubble-md answer-md" />
           </div>
         ) : b.kind === 'work' ? (
-          <WorkGroup key={i} parts={b.parts} running={running && i === blocks.length - 1} root={workspace} />
+          <WorkGroup
+            key={i}
+            parts={b.parts}
+            running={running && i === blocks.length - 1}
+            finished={running || message.status === 'success' || i < blocks.length - 1}
+            root={workspace}
+          />
         ) : b.kind === 'artifacts' ? (
           <div key={i} className={cn('rise-in my-1 grid w-full gap-2', b.items.length > 1 ? 'sm:grid-cols-2' : 'max-w-md')}>
             {b.items.map((a) => (

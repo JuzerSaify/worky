@@ -628,7 +628,12 @@ class WindowsDriver implements InputDriver {
       first
         .then(() => (this.mode = 'fast'))
         .catch(() => this.raw(boot(CSHARP_LEGACY), 45000).then(() => (this.mode = 'legacy')))
-        .then(() => resolve(), reject)
+        .then(() => {
+          resolve()
+          // Warm up: the first accessibility read pays for loading and compiling its code (about a
+          // second); doing it now, while nothing waits on it, makes the agent's first look quick.
+          if (this.mode === 'fast') void this.exec('[void][WK]::Elements(5); [void][WK]::Windows()', 20000).catch(() => {})
+        }, reject)
     })
     return this.ready
   }

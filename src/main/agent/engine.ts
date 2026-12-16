@@ -7,7 +7,7 @@ import type { RunConnector } from '../connectors'
 import type { ToolDef, ToolResult } from '../browser/controller'
 import type { PromptResult } from './approvals'
 import { NATIVE_NAMES, NATIVE_TOOLS, clip, runNative, type Frame, type NativeContext, type ToolOutput } from './native'
-import { prettyToolName, toolTitle } from './naming'
+import { doneTitle, prettyToolName, toolTitle } from './naming'
 import { CallPipeline } from './pipeline'
 import type { Thinking } from '@shared/models'
 import {
@@ -735,6 +735,7 @@ async function runTool(
     if (frames && SEES_IMAGES.has(run.live?.().model ?? run.model)) frames.push(...out.images)
     else out = { ...out, text: `${out.text}\n[A picture was returned that this model can't see; rely on the text above.]` }
   }
-  send({ type: 'tool', runId, toolId: call.id, name: pretty, connector: tool?.connector, output: clip(out.text, 8000), status: out.error ? 'error' : 'done' })
+  const named = out.error ? undefined : doneTitle(display, args, out.text)
+  send({ type: 'tool', runId, toolId: call.id, name: pretty, connector: tool?.connector, output: clip(out.text, 8000), status: out.error ? 'error' : 'done', ...(named ? { title: named } : {}) })
   return out.error ? `${out.text}\n[This step failed. Read the message above and adjust; do not claim it worked.]` : out.text
 }

@@ -1,17 +1,17 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  AppWindow,
   ArrowDownUp,
   Bell,
   BookOpenText,
   Bot,
   Brain,
   Camera,
-  ChevronRight,
   ChevronsUpDown,
   CircleX,
-  Copy,
   Check,
   ExternalLink,
+  Eye,
   FilePen,
   FilePlus,
   FileText,
@@ -20,7 +20,6 @@ import {
   Hammer,
   Hourglass,
   Keyboard,
-  Lightbulb,
   ListTodo,
   MousePointer2,
   MousePointerClick,
@@ -32,8 +31,7 @@ import {
   SquareTerminal,
   TextCursorInput,
   TextSearch,
-  Undo2,
-  Wrench
+  Undo2
 } from '@/components/icons'
 import { appById } from '@shared/apps'
 import { describeStep, parsePlan, plainToolName, stepTarget, summarizeSteps, type StepKind, type StepView } from '@shared/steps'
@@ -42,8 +40,6 @@ import { useConnectors } from '@/store/connectors'
 import { useApp } from '@/store/app'
 import { ConnectorLogo } from '../connectors/ConnectorLogo'
 import type { Part, ToolCall } from '@/store/threads'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Spinner } from '@/components/form'
 import { cn, formatDuration } from '@/lib/utils'
 
 /** Browser actions have their own icons; everything else is drawn by the kind of step. */
@@ -65,7 +61,21 @@ const BROWSER_ICONS: Record<string, ReactNode> = {
   'Go back': <Undo2 />,
   'Go forward': <Undo2 className="-scale-x-100" />,
   'Reload page': <RotateCw />,
-  'Handed you the browser': <Globe />
+  'Handed you the browser': <Globe />,
+  // Computer use
+  'Read the screen': <ScanSearch />,
+  'Find on screen': <Search />,
+  'Read text on screen': <TextSearch />,
+  'Look at the screen': <Eye />,
+  'Click on screen': <MousePointerClick />,
+  'Point out on screen': <MousePointer2 />,
+  'Fill in': <TextCursorInput />,
+  'Type on screen': <Keyboard />,
+  'Press keys': <Keyboard />,
+  'Scroll on screen': <ArrowDownUp />,
+  Open: <AppWindow />,
+  'Switch window': <AppWindow />,
+  Wait: <Hourglass />
 }
 
 const KIND_ICONS: Record<StepKind, ReactNode> = {
@@ -129,177 +139,199 @@ function stepTime(t: ToolCall): string | null {
   return ms >= 1500 ? formatDuration(ms) : null
 }
 
-/** Small actions on a finished step: open what it touched, copy what it returned. */
+/** Small links on a finished step: open the file or page it touched. */
 function StepActions({ tool, root }: { tool: ToolCall; root?: string | null }) {
   const showFile = useApp((s) => s.showFile)
   const openInBrowser = useApp((s) => s.openInBrowser)
-  const [copied, setCopied] = useState(false)
   if (tool.status === 'running') return null
   const target = stepTarget(tool)
   if (target.file && root && !/^([a-zA-Z]:[\\/]|[\\/]|~)/.test(target.file)) target.file = `${root.replace(/[\\/]+$/, '')}/${target.file}`
-  const text = tool.output || tool.input
   const btn = 'flex size-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground [&_svg]:size-3.5'
-  const stop = (fn: () => void) => (e: React.MouseEvent) => {
-    e.stopPropagation()
-    fn()
-  }
+  if (!(target.file && tool.status === 'done') && !target.url) return null
   return (
     <span className="flex shrink-0 items-center opacity-0 transition-opacity group-hover/step:opacity-100 group-focus-within/step:opacity-100">
       {target.file && tool.status === 'done' && (
-        <span role="button" tabIndex={0} title="Open file" aria-label="Open file" className={btn} onClick={stop(() => showFile(target.file!))}>
+        <button type="button" title="Open file" aria-label="Open file" className={btn} onClick={() => showFile(target.file!)}>
           <FileText />
-        </span>
+        </button>
       )}
       {target.url && (
-        <span role="button" tabIndex={0} title="Open page in the browser" aria-label="Open page" className={btn} onClick={stop(() => openInBrowser(target.url!))}>
+        <button type="button" title="Open page in the browser" aria-label="Open page" className={btn} onClick={() => openInBrowser(target.url!)}>
           <ExternalLink />
-        </span>
-      )}
-      {text && (
-        <span
-          role="button"
-          tabIndex={0}
-          title={tool.output ? 'Copy result' : 'Copy input'}
-          aria-label="Copy"
-          className={btn}
-          onClick={stop(() => {
-            void navigator.clipboard.writeText(text)
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1200)
-          })}
-        >
-          {copied ? <Check /> : <Copy />}
-        </span>
+        </button>
       )}
     </span>
   )
 }
 
-function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
-  const [open, setOpen] = useState(false)
-  const view = describeStep(tool, root)
-  const plan = /^(Update plan|Read plan)$/.test(plainToolName(tool.name)) ? parsePlan(tool) : []
-  if (plan.length) view.target = `${plan.filter((i) => i.status === 'done').length} of ${plan.length} done`
-  const detail = Boolean(tool.input || tool.output)
-  const running = tool.status === 'running'
-  const failed = tool.status === 'error'
-  const time = stepTime(tool)
-  return (
-    <div className="rise-in">
-      <button
-        onClick={() => detail && setOpen(!open)}
-        aria-expanded={detail ? open : undefined}
-        title={tool.title ? relativeTo(tool.title, root) : undefined}
-        className={cn('group/step flex h-7 w-full items-center gap-2.5 rounded-md text-left text-[13px]', detail ? 'cursor-pointer' : 'cursor-default')}
-      >
-        <span className={cn('flex size-4 shrink-0 items-center justify-center [&_svg]:size-[15px]', failed ? 'text-destructive' : 'text-muted-foreground')}>
-          {running ? <Spinner className="size-3.5 text-muted-foreground" /> : failed ? <CircleX /> : tool.connector ? <AppMark id={tool.connector} /> : toolIcon(tool.name)}
-        </span>
-        <StepText view={view} className={cn('min-w-0', detail && 'group-hover/step:[&>span:first-child]:text-foreground')} />
-        {failed && <span className="shrink-0 text-[12px] text-destructive/85">Failed</span>}
-        <span className="flex-1" />
-        <StepActions tool={tool} root={root} />
-        {time && <span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">{time}</span>}
-        {detail && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />}
-      </button>
-      {open && plan.length > 0 && (
-        <ul className="mt-0.5 mb-2 ml-[26px] space-y-1">
-          {plan.map((it, i) => (
-            <li key={i} className="flex items-start gap-2.5 text-[13px]">
-              <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-                <PlanMark status={running ? it.status : it.status === 'active' ? 'todo' : it.status} />
-              </span>
-              <span className={cn('min-w-0', it.status === 'done' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : 'text-foreground/80')}>{it.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {open && detail && !plan.length && (
-        <div className="mt-0.5 mb-2 ml-[26px] space-y-1.5">
-          {tool.input && (
-            <pre className="selectable scroll-thin max-h-40 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {tool.input}
-            </pre>
-          )}
-          {tool.output && (
-            <pre
-              className={cn(
-                'selectable scroll-thin max-h-64 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap',
-                failed ? 'text-destructive' : 'text-muted-foreground'
-              )}
-            >
-              {tool.output}
-            </pre>
-          )}
-        </div>
-      )}
-    </div>
-  )
+/** Why a step failed, in one line: the first thing it said that isn't boilerplate. */
+function failReason(tool: ToolCall): string {
+  const line = (tool.output ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l && !/^\[This step failed/.test(l))
+  return line ? (line.length > 160 ? `${line.slice(0, 159)}…` : line) : 'It didn’t work.'
 }
-
-function ThoughtRow({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
-  const first = text.trim().split('\n')[0]?.replace(/^[#*\s]+|\*+$/g, '').slice(0, 140) || 'Thinking'
-  return (
-    <div>
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="group/step flex h-7 w-full items-center gap-2.5 text-left text-[13px]">
-        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-[15px]">
-          <Brain />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground group-hover/step:text-foreground">{first}</span>
-        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60 opacity-0 transition group-hover/step:opacity-100', open && 'rotate-90 opacity-100')} />
-      </button>
-      {open && <div className="selectable mt-0.5 mb-2 ml-[26px] text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{text.trim()}</div>}
-    </div>
-  )
-}
-
-/** Long runs show the latest steps; the rest are one click away. */
-const VISIBLE_WHILE_RUNNING = 6
 
 /**
- * The agent's work (tool calls and thinking). While it works: what it's doing right now and for
- * how long, with the latest steps under it. When it's done: one line that says what it did,
- * collapsed until you want the detail.
+ * A step's mark on the timeline: its kind's icon in a small disc, a turning ring while it runs,
+ * and a red cross when it failed.
  */
-export function WorkGroup({ parts, running, root }: { parts: Part[]; running: boolean; root?: string | null }) {
+/** A step cut short by Stop (or by Worky closing): not a failure, just unfinished. */
+const wasStopped = (tool: ToolCall) => tool.status === 'error' && /^Stopped /.test(tool.output ?? '')
+
+function StepMark({ tool, thought }: { tool?: ToolCall; thought?: boolean }) {
+  const running = tool?.status === 'running'
+  const failed = tool?.status === 'error' && !wasStopped(tool)
+  return (
+    <span
+      className={cn(
+        'relative z-10 flex size-[22px] shrink-0 items-center justify-center rounded-full border bg-background [&_svg]:size-3',
+        failed ? 'border-destructive/40 text-destructive' : running ? 'border-transparent text-foreground' : 'border-border text-muted-foreground'
+      )}
+    >
+      {running && <span className="step-ring absolute inset-[-1px] rounded-full" aria-hidden />}
+      {failed ? <CircleX /> : thought ? <Brain /> : tool?.connector ? <AppMark id={tool.connector} /> : tool ? toolIcon(tool.name) : null}
+    </span>
+  )
+}
+
+/** One step: what it did, how long it took, and why it failed when it did. Nothing to open or click. */
+function ToolRow({ tool, root }: { tool: ToolCall; root?: string | null }) {
+  const running = tool.status === 'running'
+  const stopped = wasStopped(tool)
+  // A stopped step reads as what it was doing ("Clicking Font… stopped"), not as done.
+  const view = describeStep(stopped ? { ...tool, status: 'running' } : tool, root)
+  const plan = /^(Update plan|Read plan)$/.test(plainToolName(tool.name)) ? parsePlan(tool) : []
+  if (plan.length) view.target = `${plan.filter((i) => i.status === 'done').length} of ${plan.length} done`
+  const failed = tool.status === 'error' && !stopped
+  const time = stepTime(tool)
+  return (
+    <li className="step-in group/step relative flex gap-3" title={tool.title ? relativeTo(tool.title, root) : undefined}>
+      <StepMark tool={tool} />
+      <div className="min-w-0 flex-1 pt-[2px] pb-1.5">
+        <div className="flex h-[18px] items-center gap-2 text-[13px]">
+          <StepText view={view} className={cn('min-w-0', running && '[&>span:first-child]:text-foreground')} />
+          {running && <span className="shrink-0 text-[11.5px] text-muted-foreground">now</span>}
+          {stopped && <span className="shrink-0 text-[11.5px] text-muted-foreground">stopped</span>}
+          <span className="flex-1" />
+          <StepActions tool={tool} root={root} />
+          {time && <span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">{time}</span>}
+        </div>
+        {failed && <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-destructive/85">{failReason(tool)}</div>}
+        {plan.length > 0 && (
+          <ul className="mt-1 space-y-0.5">
+            {plan.map((it, i) => (
+              <li key={i} className="flex items-start gap-2 text-[12.5px]">
+                <span className="flex h-[18px] w-3.5 shrink-0 items-center justify-center">
+                  <PlanMark status={running ? it.status : it.status === 'active' ? 'todo' : it.status} />
+                </span>
+                <span className={cn('min-w-0', it.status === 'done' ? 'text-muted-foreground line-through decoration-muted-foreground/40' : 'text-foreground/80')}>{it.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function ThoughtRow({ text, live }: { text: string; live: boolean }) {
+  const body = text.trim().replace(/^[#*\s]+/, '').replace(/\s+/g, ' ')
+  return (
+    <li className="step-in relative flex gap-3">
+      <StepMark thought />
+      <div className="min-w-0 flex-1 pt-[2px] pb-1.5">
+        <div className={cn('line-clamp-2 text-[12.5px] leading-[18px] text-muted-foreground', live && 'shimmer-text')}>{body || 'Thinking'}</div>
+      </div>
+    </li>
+  )
+}
+
+/** "1m 12s" from the first step's start to the last one's end. */
+function spanOf(tools: ToolCall[]): string | null {
+  if (!tools.length) return null
+  const start = Math.min(...tools.map((t) => t.startedAt))
+  const end = Math.max(...tools.map((t) => t.endedAt ?? t.startedAt))
+  return end - start >= 1500 ? formatDuration(end - start) : null
+}
+
+function Ticker({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return <span className="tabular-nums">{formatDuration(Math.max(0, now - since))}</span>
+}
+
+/**
+ * The agent's work as a timeline: every step in order, each with its state (running, done,
+ * failed) and how long it took. Always shown, nothing to expand. A long run scrolls inside its
+ * own area, following the newest step while it works.
+ */
+export function WorkGroup({
+  parts,
+  running,
+  finished = true,
+  root
+}: {
+  parts: Part[]
+  running: boolean
+  /** False when the run was stopped or failed after these steps: no check mark then. */
+  finished?: boolean
+  root?: string | null
+}) {
   // A plan is rewritten as the agent goes; only its latest version is worth a row.
   const isPlan = (p: Part) => p.kind === 'tool' && /^(Update plan|Read plan)$/.test(plainToolName(p.tool.name))
   const lastPlan = parts.reduce((at, p, i) => (isPlan(p) ? i : at), -1)
   const steps = parts.filter((p, i) => (p.kind === 'tool' || p.kind === 'thinking') && (!isPlan(p) || i === lastPlan)) as Step[]
-  const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool')
-  const hasTools = tools.length > 0
-  const keepOpen = useApp((s) => s.settings?.prefs?.expandWork === true)
-  // While it works the list opens, unless the one step so far is already the title.
-  const several = steps.length > 1
-  const [open, setOpen] = useState(hasTools && ((running && several) || keepOpen))
-  const [all, setAll] = useState(false)
-  useEffect(() => setOpen(hasTools && ((running && several) || keepOpen)), [running, hasTools, keepOpen, several])
+  const tools = steps.filter((s): s is { kind: 'tool'; tool: ToolCall } => s.kind === 'tool').map((s) => s.tool)
+  const showAll = useApp((s) => s.settings?.prefs?.expandWork === true)
   const custom = useConnectors((s) => s.custom)
+  const list = useRef<HTMLOListElement>(null)
+  const [scrolled, setScrolled] = useState(false)
 
-  const apps = [...new Set(tools.map((s) => s.tool.connector).filter((c): c is string => Boolean(c)))]
+  // While it works, keep the newest step in view.
+  useEffect(() => {
+    const el = list.current
+    if (running && el) el.scrollTop = el.scrollHeight
+  }, [running, steps.length])
 
-  // Header: the live step while working, a summary of the run once it's done.
-  const current = [...tools].reverse().find((s) => s.tool.status === 'running')?.tool
-  const lastThought = steps.at(-1)?.kind === 'thinking'
-  let label: ReactNode
-  if (running) {
-    const doing = current ? describeStep(current, root) : null
-    label = <span className="shimmer-text truncate">{doing ? [doing.verb, doing.target].filter(Boolean).join(' ') : lastThought || !hasTools ? 'Thinking' : 'Working'}</span>
-  } else {
-    label = <span className="truncate">{hasTools ? summarizeSteps(tools.map((s) => s.tool), (id) => appById(id, custom)?.name ?? id) : 'Thought'}</span>
-  }
-  const hidden = running && !all ? Math.max(0, steps.length - VISIBLE_WHILE_RUNNING) : 0
-  const visible = hidden ? steps.slice(-VISIBLE_WHILE_RUNNING) : steps
+  if (!steps.length) return null
+  // Steps cut short by a stop aren't failures the agent worked around.
+  const failed = tools.filter((t) => t.status === 'error' && !wasStopped(t)).length
+  const apps = [...new Set(tools.map((t) => t.connector).filter((c): c is string => Boolean(c)))]
+  const started = tools.length ? Math.min(...tools.map((t) => t.startedAt)) : null
+  const took = spanOf(tools)
+  const summary = tools.length ? summarizeSteps(tools, (id) => appById(id, custom)?.name ?? id) : 'Thought it through'
 
-  const icon = running ? <Spinner className="size-3.5" /> : hasTools ? <Wrench /> : <Lightbulb />
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rise-in w-full min-w-0">
-      <CollapsibleTrigger className="group flex h-8 max-w-full items-center gap-2 rounded-lg text-left text-[14px] text-muted-foreground transition-colors hover:text-foreground">
-        <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-[15px]">{icon}</span>
-        <span className="flex min-w-0 flex-1">{label}</span>
+    <section className="rise-in w-full min-w-0" aria-label={running ? 'Steps so far' : 'Steps taken'}>
+      <div className="flex h-7 items-center gap-2 text-[13px] text-muted-foreground">
+        {running ? (
+          <span className="shimmer-text font-medium">Working</span>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            {finished && <Check className="size-3.5 shrink-0 text-success" />}
+            <span className="truncate text-foreground/80">{summary}</span>
+          </span>
+        )}
+        {running && tools.length > 0 && <span className="shrink-0 tabular-nums">{SEP.trim()} {tools.length} step{tools.length === 1 ? '' : 's'}</span>}
+        {!running && finished && failed > 0 && (
+          <span className="shrink-0">
+            {SEP.trim()} {failed} {failed === 1 ? 'step' : 'steps'} retried
+          </span>
+        )}
+        {running && started ? (
+          <span className="shrink-0">
+            {SEP.trim()} <Ticker since={started} />
+          </span>
+        ) : (
+          took && <span className="shrink-0 tabular-nums">{SEP.trim()} {took}</span>
+        )}
         {apps.length > 0 && (
-          <span className="flex shrink-0 items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
+          <span className="ml-1 flex shrink-0 items-center -space-x-1" aria-label={`Used ${apps.length} connected app${apps.length === 1 ? '' : 's'}`}>
             {apps.slice(0, 4).map((id) => (
               <span key={id} className="rounded-[5px] ring-2 ring-background">
                 <AppMark id={id} />
@@ -307,18 +339,20 @@ export function WorkGroup({ parts, running, root }: { parts: Part[]; running: bo
             ))}
           </span>
         )}
-        {(hasTools || steps.length > 0) && <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="mt-1 mb-1 ml-[7px] border-l border-border pl-4">
-          {hidden > 0 && (
-            <button onClick={() => setAll(true)} className="flex h-7 items-center text-[12.5px] text-muted-foreground hover:text-foreground">
-              {hidden} earlier step{hidden === 1 ? '' : 's'}
-            </button>
-          )}
-          {visible.map((s, i) => (s.kind === 'tool' ? <ToolRow key={s.tool.id} tool={s.tool} root={root} /> : <ThoughtRow key={'th' + i} text={s.text} />))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </div>
+      <ol
+        ref={list}
+        className={cn(
+          'step-line scroll-thin relative mt-1 mb-1 space-y-0',
+          !showAll && steps.length > 8 && 'step-fade max-h-[264px] overflow-y-auto pr-1',
+          scrolled && 'step-fade-top'
+        )}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
+      >
+        {steps.map((s, i) =>
+          s.kind === 'tool' ? <ToolRow key={s.tool.id} tool={s.tool} root={root} /> : <ThoughtRow key={'th' + i} text={s.text} live={running && i === steps.length - 1} />
+        )}
+      </ol>
+    </section>
   )
 }
