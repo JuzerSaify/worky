@@ -149,7 +149,7 @@ jobs:
         run: node scripts/release-notes.mjs
       - name: Publish GitHub release
         if: steps.released.outputs.exists == 'false'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: Worky ${{ steps.version.outputs.version }}
